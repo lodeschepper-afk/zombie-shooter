@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Schets: de shooter</title>
+<meta name="claude:search" content="Een realistische 3D zombie-shooter in de browser, alleen of samen online met tot vier spelers. Je houdt een verlaten industrieterrein bij laag zonlicht, golf na golf, met geweer, pistool, hagelgeweer en scherpschuttersgeweer, medkits, extra levens en safe houses met een wapenkist. Speelbaar met muis en toetsenbord of met touch. Ook wel: zombie survival, co-op FPS, wave shooter.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#17130f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="./style.css">
+<script>window.PUBLIC_URL = 'https://lodeschepper-afk.github.io/zombie-shooter/'; // address of the public website, shown where playing together needs a Claude account</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body data-state="loading">
+<canvas id="game" aria-label="Speelveld"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div id="vignette"></div><div id="flash"></div>
+  <div id="compass"><div id="strip"></div><i></i></div>
+  <div id="wave"><b id="waveN"></b><span id="squad"></span></div>
+  <div id="team"></div>
+  <div id="score"><b id="scoreN">0</b><div id="feed"></div></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><u></u></div>
+  <div id="hit"><i></i><i></i><i></i><i></i></div>
+  <div id="dirs"></div>
+  <div id="banner"><b></b><span></span></div>
+  <div id="spec"></div>
+  <div id="heal"><span>Verband aanleggen</span><div class="bar"><i id="healBar"></i></div></div>
+  <div id="prompt"><kbd>E</kbd><span id="promptT"></span></div>
+  <div id="carry"><span id="medN"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M9 6V3.5h6V6M12 10v6M9 13h6"/></svg><b>0</b></span><span id="lifeN"><svg viewBox="0 0 24 24"><path d="M12 20C5 15 3 11.5 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 11.5 19 15 12 20z"/></svg><b>0</b></span></div>
+  <div id="slots"></div>
+  <div id="health"><b id="hpN">100</b><div class="bar"><i id="hpBar"></i></div></div>
+  <div id="ammo"><b id="magN">40</b><span id="resN">0</span><em id="ammoMsg"></em></div>
+</div>
+
+<div id="touch" aria-hidden="true">
+  <div id="stick"><i></i></div>
+  <button type="button" class="tb" id="tPause" data-act="pause" aria-label="Pauze"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button type="button" class="tb" id="tFire" data-act="fire" aria-label="Schieten"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.5-7 3-9 1.5 2 3 5 3 9v9zM9 17h6"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 21V6M12 6h-4M12 6h4M8 2.5C4.5 4 4.5 10 8 11.5zM16 2.5c3.5 1.5 3.5 7.5 0 9zM10 21h4"/></svg></button>
+  <button type="button" class="tb" id="tFire2" data-act="fire" aria-label="Schieten met links"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.5-7 3-9 1.5 2 3 5 3 9v9zM9 17h6"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 21V6M12 6h-4M12 6h4M8 2.5C4.5 4 4.5 10 8 11.5zM16 2.5c3.5 1.5 3.5 7.5 0 9zM10 21h4"/></svg></button>
+  <button type="button" class="tb" id="tAds" data-act="ads" aria-label="Richten"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v7M12 15v7M2 12h7M15 12h7"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 3v13M6.5 11l5.5 6 5.5-6M5 21h14"/></svg></button>
+  <button type="button" class="tb" id="tMelee" data-act="melee" aria-label="Steken met de bajonet" hidden><svg viewBox="0 0 24 24"><path d="M3 21l4-4M5.5 14.5l4 4M8 17L20 3l1 1L9.5 18z"/></svg></button>
+  <button type="button" class="tb" id="tReload" data-act="reload" aria-label="Herladen"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M17.5 2.5V7.5H12.5"/></svg></button>
+  <button type="button" class="tb" id="tJump" data-act="jump" aria-label="Springen"><svg viewBox="0 0 24 24"><path d="M6 13l6-6 6 6M6 19l6-6 6 6"/></svg></button>
+  <button type="button" class="tb" id="tSwap" data-act="next" aria-label="Ander wapen"><svg viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg></button>
+  <button type="button" class="tb" id="tMed" data-act="medkit" aria-label="Medkit gebruiken"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><b id="tMedN">0</b></button>
+  <button type="button" id="tUse" data-act="use" hidden></button>
+  <button type="button" class="tb" id="tCrouch" data-act="crouch" aria-label="Hurken"><svg viewBox="0 0 24 24"><path d="M6 8l6 6 6-6M5 19h14"/></svg></button>
+</div>
+
+<main id="panel">
+  <div class="inner">
+    <h1 id="title">Schets: de shooter</h1>
+    <p id="lead">Zombies hebben het terrein overgenomen. Overleef golf na golf, alleen of met vrienden.</p>
+
+    <div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Laden"><div class="bar"><i id="loadBar"></i></div><span id="loadT">Laden</span></div>
+
+    <dl id="stats"></dl>
+
+    <label id="who" for="nick"><span>Je naam</span><input type="text" id="nick" maxlength="14" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Speler"></label>
+
+    <section id="join" aria-label="Samen spelen">
+      <button type="button" id="mk">Nieuwe kamer maken</button>
+      <form id="codeF"><label for="code">Of vul de code van een vriend in</label><div><input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Code"><button type="submit" id="codeGo">Meedoen</button></div></form>
+    </section>
+    <section id="inv" aria-label="Uitnodiging">
+      <p>Je vrienden zitten in kamer <b id="invO"></b>.</p>
+      <button type="button" id="invGo">Meedoen</button>
+    </section>
+    <section id="room" aria-label="Kamer">
+      <p>Code van deze kamer</p>
+      <div id="codeRow"><output id="codeO"></output><button type="button" id="copy" class="quiet">Kopieer</button></div>
+      <button type="button" id="share" hidden>Kopieer uitnodigingslink</button>
+      <output id="linkO" hidden></output>
+      <ul id="roster"></ul>
+    </section>
+    <p id="netMsg" role="status"></p>
+    <p id="invite">Tot vier spelers. Vrienden hebben een Claude-account nodig en een uitnodiging van de eigenaar van deze pagina, via Delen.</p>
+
+    <div id="acts">
+      <button type="button" id="go">Alleen spelen</button>
+      <button type="button" id="coop">Samen spelen</button>
+      <button type="button" id="again" class="quiet">Opnieuw beginnen</button>
+      <button type="button" id="quit" class="quiet">Terug</button>
+    </div>
+    <p id="best"></p>
+
+    <div id="help">
+      <ul class="kb">
+        <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Lopen</li>
+        <li><span><kbd>Shift</kbd></span>Rennen</li>
+        <li><span><kbd>Klik</kbd></span>Schieten of slaan</li>
+        <li><span><kbd>Rechtsklik</kbd></span>Richten, of hard slaan</li>
+        <li><span><kbd>V</kbd></span>Steken met de bajonet</li>
+        <li><span><kbd>R</kbd></span>Herladen</li>
+        <li><span><kbd>Spatie</kbd></span>Springen</li>
+        <li><span><kbd>C</kbd></span>Hurken</li>
+        <li><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>Wapen kiezen</li>
+        <li><span><kbd>E</kbd></span>Deur, kist, oppakken</li>
+        <li><span><kbd>H</kbd></span>Medkit</li>
+        <li><span><kbd>Esc</kbd></span>Pauze</li>
+      </ul>
+      <ul class="tc">
+        <li><span>Linkerduim</span>Lopen, ver naar voren is rennen</li>
+        <li><span>Rechterduim</span>Rondkijken</li>
+        <li><span>Kogelknop</span>Schieten of slaan, slepen richt mee</li>
+        <li><span>Vizierknop</span>Richten, met de bijl hard slaan</li>
+        <li><span>Mesknop</span>Steken met de bajonet</li>
+        <li><span>Pijlenknop</span>Ander wapen</li>
+        <li><span>Plusknop</span>Medkit gebruiken</li>
+      </ul>
+      <p id="rotate">Draai je telefoon voor een breder beeld.</p>
+    </div>
+
+    <details id="settings"><summary>Instellingen</summary>
+      <fieldset><legend>Beeldkwaliteit</legend>
+        <div class="seg" id="qual"><label><input type="radio" name="q" value="low" id="qLow"><span>Laag</span></label><label><input type="radio" name="q" value="medium" id="qMed"><span>Middel</span></label><label><input type="radio" name="q" value="high" id="qHigh"><span>Hoog</span></label></div>
+      </fieldset>
+      <div class="row"><label for="sens">Gevoeligheid</label><input type="range" id="sens" min="0.2" max="3" step="0.1" value="1"><output id="sensO" for="sens">1,0</output></div>
+      <label class="row" for="snd"><span>Geluid</span><input type="checkbox" id="snd" class="sw" checked></label>
+    </details>
+  </div>
+</main>
+
+<div id="locker" role="dialog" aria-labelledby="lockT" hidden>
+  <div class="box">
+    <h2 id="lockT">Wapenkist</h2>
+    <div class="cols"><section><h3>In de kist</h3><ul id="lockS"></ul></section><section><h3>Bij je</h3><ul id="lockC"></ul></section></div>
+    <button type="button" id="lockX">Sluiten</button>
+  </div>
+</div>
+
+<div id="error" role="alert" hidden><p></p><button type="button" id="reloadPage">Opnieuw laden</button></div>
+<noscript>Zet JavaScript aan om te spelen.</noscript>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

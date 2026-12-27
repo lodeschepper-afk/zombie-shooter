@@ -1,0 +1,7 @@
+All images in this folder are derived from Poly Haven assets (https://polyhaven.com), licence CC0 1.0 (https://polyhaven.com/license).
+Textures obtained via the "polyhaven-textures-1k" mirror on Hugging Face (hanshuo123i), resized / repacked to WebP:
+  gA dry_ground_rocks, gB rocky_trail, gC cracked_concrete, conc concrete_wall_008, plaster worn_plaster_wall,
+  brick broken_brick_wall, rust rust_coarse_01, roof worn_corrugated_iron, wood brown_planks_09, sack hessian_230,
+  rock rock_boulder_dry, paint green_metal_rust, paintR rusty_painted_metal, paintB blue_metal_plate
+Sky and light: goegap_road HDRI (4k mirror on Hugging Face, ZhengGuangze/HDRI): sky_4k, sky_2k, env.bin
+Everything else (geometry, grass, chain link) is generated in code.

@@ -1,0 +1,4 @@
+three.js r180 (MIT), see vendor/LICENSE.txt
+Soldier base model: "Vanguard" by T. Choonyung, from Mixamo, as shipped in the three.js examples; modified.
+World textures and sky: Poly Haven (CC0), see assets/world/CREDITS.txt
+Weapon and sounds: made for this game; weapon textures partly from Poly Haven (CC0)

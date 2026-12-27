@@ -1,0 +1,183 @@
+// Remote team mates: the soldier rig from enemies.js as a puppet, driven by interpolated network states.
+import * as THREE from 'three';
+import { createEnemies } from './enemies.js';
+
+const V3 = THREE.Vector3, PI = Math.PI;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const num = (v, a, b, d = 0) => (Number.isFinite(v) ? clamp(v, a, b) : d);
+const wrap = (a) => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
+const MAX = 3, DELAY = 0.1; // seconds behind the newest state, so there is nearly always a next state to move towards
+
+// How each weapon is held, relative to its grip: shoulder point and support hand.
+const HOLD = {
+  rifle: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.04, -0.33) },
+  bayonet: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.035, -0.32) },
+  heavy: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.03, -0.36) },
+  drum: { butt: new V3(0.035, 0.03, 0.5), gripL: new V3(-0.028, -0.05, 0.0) },
+  axe: { butt: new V3(), gripL: new V3(0, 0, 0.2), axe: true },
+};
+// The axe in both hands and the bayonet lunge: [time, yaw, pitch, roll of the shaft, right, up, forward, turn of the body].
+const REST = [0, 0.75, 0.95, 0.3, 0.0, -0.3, 0.3, 0], MOVES = {
+  light: [REST, [0.17, -1.0, 0.75, 0.1, 0.08, -0.1, 0.18, -0.45], [0.27, 0.15, 0.1, 0, -0.08, -0.16, 0.45, 0.05], [0.36, 1.25, -0.1, 0, -0.25, -0.24, 0.36, 0.45], [0.62, ...REST.slice(1)]],
+  heavy: [REST, [0.4, 0.1, 2.35, 1.5, -0.08, 0.28, 0.12, 0.1], [0.55, 0.05, 0.35, 1.57, -0.12, -0.05, 0.5, 0], [0.68, 0.05, -0.45, 1.57, -0.12, -0.3, 0.46, 0], [1.1, ...REST.slice(1)]],
+  stab: [[0, 0, 0, 0, 0, 0, 0, 0], [0.09, 0, 0, 0, 0, -0.02, -0.1, -0.1], [0.19, 0, 0, 0, -0.04, 0, 0.32, 0.12], [0.5, 0, 0, 0, 0, 0, 0, 0]],
+};
+const pose = new Float32Array(7), euler = new THREE.Euler(0, 0, 0, 'YXZ');
+function moveAt(keys, t) {
+  let i = 0; while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1]; let k = clamp((t - a[0]) / (b[0] - a[0]), 0, 1); k = k * k * (3 - 2 * k);
+  for (let j = 0; j < 7; j++) pose[j] = a[j + 1] + (b[j + 1] - a[j + 1]) * k;
+}
+
+export async function createAvatars({ scene, world, quality, weaponModel, onProgress }) {
+  const rig = await createEnemies({ scene, world, quality, onProgress, puppets: MAX });
+  const list = new Map(), empty = new THREE.BufferGeometry();
+  empty.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  const free = rig.pool.map((body) => ({ body, tag: makeTag(), models: new Map(), mats: null, turn: new THREE.Quaternion(), shift: new V3(), move: null, moveT: 0, axe: false }));
+
+  function makeTag() {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+    s.renderOrder = 5; s.visible = false; s.center.set(0.5, 0); scene.add(s);
+    return { s, c, t, text: '' };
+  }
+  function drawTag(a, name, color) {
+    const key = name + color; if (a.tag.text === key) return; a.tag.text = key;
+    const { c, t } = a.tag, x = c.getContext('2d');
+    x.clearRect(0, 0, c.width, c.height); x.font = '600 58px "Barlow Condensed", "Arial Narrow", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.lineJoin = 'round'; x.lineWidth = 9; x.strokeStyle = 'rgba(12,10,8,.75)'; x.strokeText(name, 256, 42, 490); x.fillStyle = color; x.fillText(name, 256, 42, 490);
+    x.beginPath(); x.moveTo(242, 78); x.lineTo(270, 78); x.lineTo(256, 92); x.closePath(); x.fill();
+    t.needsUpdate = true;
+  }
+  function tint(a, color) { // own copy of the uniform material with a hint of the player's colour
+    if (a.color === color) return; a.color = color;
+    const e = a.body, src = e.mesh.userData.src || (e.mesh.userData.src = e.mesh.material);
+    if (!a.mat) { a.mat = src.clone(); a.mat.onBeforeCompile = src.onBeforeCompile; a.mat.customProgramCacheKey = src.customProgramCacheKey; }
+    a.mat.color.set('#ffffff').lerp(new THREE.Color(color), 0.4).multiplyScalar(1.25); e.mesh.material = a.mat;
+  }
+  function arm(a, id) {
+    if (a.weapon === id) return; a.weapon = id;
+    if (a.model) a.model.visible = false;
+    let m = a.models.get(id);
+    if (m === undefined) {
+      m = null; try { m = weaponModel?.(id) || null; } catch { /* unknown weapon: keep the standard rifle */ }
+      if (m) {
+        m.position.set(0, 0, 0); m.rotation.set(id === 'axe' ? -PI / 2 : 0, 0, 0); // the axe stands upright, its shaft goes where a barrel points
+        m.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(m), u = m.userData.muzzle;
+        m.userData.tip = u && u.isVector3 ? u.clone() : new V3((b.min.x + b.max.x) / 2, Math.min(b.max.y, 0.08), b.min.z);
+        m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        a.body.gun.add(m);
+      }
+      a.models.set(id, m);
+    }
+    a.model = m; const g = a.body.gun; g.userData.geo ||= g.geometry;
+    if (m) { m.visible = true; g.geometry = empty; } else g.geometry = g.userData.geo;
+    const h = (m && HOLD[id]) || HOLD.rifle; a.axe = !!h.axe; a.move = null; a.body.turn = a.axe ? a.turn : null; a.body.shift = a.axe ? a.shift : null;
+    a.body.butt = h.butt; a.body.gripL = h.gripL;
+  }
+
+  const at = new V3(), va = new V3();
+  function start(a, s) {
+    const e = a.body; e.start(s.x, s.z, s.yaw, 0, 0, 0);
+    e.pos.set(s.x, s.y, s.z); e.vel.set(0, 0, 0); e.legYaw = e.aimYaw = s.yaw; e.aimPitch = s.pitch; e.gun.scale.setScalar(1);
+    a.color = null; tint(a, a.tint); a.down = false; e.pose(0);
+  }
+
+  const api = {
+    /** Feed the newest state; call it once per received state or every frame with the same one. */
+    set(id, st) {
+      if (!st || typeof st !== 'object') return;
+      let a = list.get(id);
+      if (!a) {
+        if (!Number.isFinite(st.x) || !Number.isFinite(st.z)) return;
+        a = free.pop(); if (!a) return; list.set(id, a);
+        a.id = id; a.clock = 0; a.fireT = 9; a.weapon = null; a.buf = []; a.raw = null; a.fresh = true; a.swim = 0;
+      }
+      a.tint = typeof st.color === 'string' && /^#[0-9a-f]{6}$/i.test(st.color) ? st.color : '#ffffff';
+      drawTag(a, String(st.name || 'Speler').slice(0, 14), a.tint);
+      arm(a, typeof st.weapon === 'string' ? st.weapon : 'rifle');
+      const p = a.raw || (a.raw = {}), x = num(st.x, -500, 500, p.x || 0), y = num(st.y, -50, 100, p.y ?? world.heightAt(x, 0)), z = num(st.z, -500, 500, p.z || 0), yaw = num(st.yaw, -1e4, 1e4), pitch = num(st.pitch, -1.5, 1.5);
+      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone;
+      const vx = num(st.vx, -12, 12), vz = num(st.vz, -12, 12);
+      if (p.x === x && p.y === y && p.z === z && p.yaw === yaw && p.pitch === pitch && a.buf.length) return;
+      const jump = !a.fresh && Math.hypot(x - p.x, z - p.z) > 5; p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.pitch = pitch;
+      if (a.fresh || jump) { a.buf.length = 0; }
+      const n = a.buf.length >= 12 ? a.buf.shift() : {}; n.t = a.clock; n.x = x; n.y = y; n.z = z; n.yaw = yaw; n.pitch = pitch; n.vx = vx; n.vz = vz; a.buf.push(n);
+      if (a.fresh || jump) { a.fresh = false; start(a, p); if (a.wantDown) { a.body.vel.set(0, 0, 0); } }
+    },
+    /** kind: 'light' | 'heavy' (axe) or 'stab' (bayonet). */
+    swing(id, kind) { const a = list.get(id); if (!a || a.axe === (kind === 'stab')) return; a.move = MOVES[kind] || MOVES.light; a.moveT = 0; a.side = kind === 'light' ? -(a.side || -1) : 1; },
+    fire(id) { const a = list.get(id); if (a) { a.fireT = 0; a.body.kick = 1; } },
+    muzzle(id, out) {
+      const a = list.get(id); if (!a || a.down) return false;
+      if (a.model) out.copy(a.model.userData.tip).applyQuaternion(a.body.gunQ).add(a.body.gunP); else a.body.muzzle(out);
+      return true;
+    },
+    has(id) { return list.has(id); },
+    /** World position of the head, for name lists or spectating. */
+    head(id, out) { const a = list.get(id); if (!a) return false; out.copy(a.body.wp[5]); return true; },
+    remove(id) {
+      const a = list.get(id); if (!a) return; list.delete(id);
+      a.body.release(); a.tag.s.visible = false; if (a.model) a.model.visible = false; a.weapon = null; a.model = null; free.push(a);
+    },
+    update(dt, camera) {
+      dt = Math.min(dt, 0.05); if (dt <= 0) return;
+      for (const a of list.values()) {
+        const e = a.body; a.clock += dt; a.fireT += dt;
+        if (!a.buf.length) continue;
+        // two states around the render time, or a short extrapolation past the newest one
+        const t = a.clock - DELAY, B = a.buf; let i = B.length - 1; while (i > 0 && B[i].t > t) i--;
+        const s = B[i], n = B[i + 1]; let yaw, pitch;
+        if (n && t >= s.t) { const k = clamp((t - s.t) / Math.max(n.t - s.t, 1e-3), 0, 1); at.set(s.x + (n.x - s.x) * k, s.y + (n.y - s.y) * k, s.z + (n.z - s.z) * k); yaw = s.yaw + wrap(n.yaw - s.yaw) * k; pitch = s.pitch + (n.pitch - s.pitch) * k; }
+        else { const k = clamp(t - s.t, 0, 0.2); at.set(s.x + s.vx * k, s.y, s.z + s.vz * k); yaw = s.yaw; pitch = s.pitch; }
+
+        if (a.wantDown && !a.down) { a.down = true; e.die(null, 'body'); }
+        else if (!a.wantDown && a.down) { start(a, a.raw); }
+        if (a.down) {
+          if (e.deadT < 4.5) e.updateDead(dt);
+          at.copy(e.rp[0]); tagAt(a, at.x, at.y + 0.55, at.z, camera); continue;
+        }
+        // smooth out what is left, measure the speed that is really shown so that the feet match the ground
+        const f = 1 - Math.exp(-22 * dt), px = e.pos.x, pz = e.pos.z;
+        e.pos.lerp(at, f); va.set((e.pos.x - px) / dt, 0, (e.pos.z - pz) / dt);
+        const g = 1 - Math.exp(-12 * dt); e.vel.x += (va.x - e.vel.x) * g; e.vel.z += (va.z - e.vel.z) * g;
+        const sp = Math.hypot(e.vel.x, e.vel.z);
+        e.aimYaw = wrap(e.aimYaw + wrap(yaw - e.aimYaw) * f); e.aimPitch += (pitch - e.aimPitch) * f;
+        const want = a.axe || a.move || a.fireT < 1.2 || a.ads ? 1 : sp > 5.2 ? 0 : 0.85;
+        e.aim += (want - e.aim) * (1 - Math.exp(-(want > e.aim ? 12 : 6) * dt)); e.crouch += (a.crouch - e.crouch) * (1 - Math.exp(-9 * dt)); e.kick *= Math.exp(-16 * dt);
+        // legs follow the movement, backwards when that is closer; the torso twists to the aim
+        let ly = e.legYaw; e.legDir = 1;
+        if (sp > 0.35) {
+          const mv = Math.atan2(-e.vel.x, -e.vel.z), rel = Math.abs(wrap(mv - e.aimYaw)); e.back = rel > (e.back ? 1.4 : 1.85);
+          if (e.back) { e.legDir = -1; ly = mv + PI; } else ly = mv;
+          ly = e.aimYaw + clamp(wrap(ly - e.aimYaw), -1.25, 1.25);
+        } else if (Math.abs(wrap(e.aimYaw - 0.3 - e.legYaw)) > 0.55 || e.turning) { ly = e.aimYaw - 0.3; e.turning = Math.abs(wrap(ly - e.legYaw)) > 0.08; }
+        e.legYaw = wrap(e.legYaw + wrap(ly - e.legYaw) * (1 - Math.exp(-9 * dt)));
+        let twist = 0;
+        if (a.axe || a.move) twist = swingPose(a, dt); else e.turn = e.shift = null;
+        e.aimYaw += twist; e.pose(dt); e.aimYaw -= twist;
+        tagAt(a, e.wp[5].x, e.wp[5].y + 0.34, e.wp[5].z, camera);
+      }
+    },
+    reset() { for (const id of [...list.keys()]) api.remove(id); },
+    /** Shows everything once so that shaders can be compiled in advance. */
+    prewarm(on) { rig.prewarm(on); for (const a of free) a.tag.s.visible = on; },
+  };
+  function swingPose(a, dt) {
+    const e = a.body, keys = a.move;
+    if (keys) { a.moveT += dt; moveAt(keys, a.moveT); if (a.moveT >= keys[keys.length - 1][0]) a.move = null; } else moveAt(MOVES.light, 0);
+    // every second swing comes from the other side, blending out of and back into the carrying pose
+    if (keys === MOVES.light && a.side < 0) { const w = clamp(Math.min(a.moveT / 0.12, (0.62 - a.moveT) / 0.2), 0, 1); pose[0] += (-pose[0] - pose[0]) * w; pose[6] = -pose[6]; pose[3] += (-0.12 - 2 * pose[3]) * w; }
+    a.turn.setFromEuler(euler.set(pose[1], pose[0], pose[2])); a.shift.set(pose[3], pose[4], pose[5]);
+    e.turn = a.turn; e.shift = a.shift;
+    return pose[6];
+  }
+  function tagAt(a, x, y, z, camera) {
+    const s = a.tag.s; s.visible = true; s.position.set(x, y, z);
+    const d = camera ? camera.getWorldPosition(va).distanceTo(s.position) : 8, k = clamp(d * 0.075, 0.28, 3); // about the same size on screen
+    s.scale.set(k * 2.4, k * 0.45, 1); s.material.opacity = d < 1.2 ? 0 : 1;
+  }
+  return api;
+}

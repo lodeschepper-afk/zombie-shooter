@@ -1,0 +1,829 @@
+// Zombies: MakeHuman (CC0) bodies on a 23 bone rig that is posed completely by hand written code (gait, leg and arm IK,
+// attacks, crawling, ragdolls), flow field navigation, capsule hitboxes and compact network snapshots.
+import * as THREE from 'three';
+import { fetchBinary } from './bin.js';
+
+const DIR = './assets/zombies/';
+const V3 = THREE.Vector3, Q4 = THREE.Quaternion, PI = Math.PI, TAU = PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+const wrap = (a) => { a = (a + PI) % TAU; return a < 0 ? a + PI : a - PI; };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const frac = (x) => x - Math.floor(x);
+const hash = (n) => frac(Math.sin(n * 127.1 + 311.7) * 43758.5453);
+// smooth pseudo random wobble in -1..1
+const wob = (t, s) => Math.sin(t * 1.31 + s * 7.1) * 0.5 + Math.sin(t * 2.17 + s * 3.3) * 0.3 + Math.sin(t * 3.7 + s * 11.9) * 0.2;
+
+const BONES = ['hips', 'spine', 'spine2', 'chest', 'neck', 'head', 'jaw',
+  'clav.L', 'uparm.L', 'foarm.L', 'hand.L', 'fingers.L', 'thigh.L', 'shin.L', 'foot.L',
+  'clav.R', 'uparm.R', 'foarm.R', 'hand.R', 'fingers.R', 'thigh.R', 'shin.R', 'foot.R'];
+const PARENT = [-1, 0, 1, 2, 3, 4, 5, 3, 7, 8, 9, 10, 0, 12, 13, 3, 15, 16, 17, 18, 0, 20, 21];
+const NB = BONES.length;
+const HIPS = 0, SP1 = 1, SP2 = 2, CHEST = 3, NECK = 4, HEAD = 5, JAW = 6;
+const CLAV = [7, 15], UPARM = [8, 16], FOARM = [9, 17], HAND = [10, 18], FING = [11, 19], THIGH = [12, 20], SHIN = [13, 21], FOOT = [14, 22];
+
+export const TYPES = {
+  walker: { hp: 100, points: 100, name: 'Zombie', speed: [0.95, 1.55], dmg: 13, door: 8, reach: 1.3, atk: 1.15, models: ['shirt', 'tee', 'suit'] },
+  runner: { hp: 75, points: 150, name: 'Renner', speed: [4.6, 5.5], dmg: 10, door: 9, reach: 1.3, atk: 0.8, models: ['runner'] },
+  brute: { hp: 480, points: 400, name: 'Bruut', speed: [1.5, 2.1], dmg: 30, door: 42, reach: 1.75, atk: 1.5, models: ['brute'] },
+  deceiver: { hp: 160, points: 300, name: 'Bedrieger', speed: [8, 8.4], dmg: 20, door: 12, reach: 1.35, atk: 0.75, models: ['jacket'] },
+  shooter: { hp: 90, points: 200, name: 'Schutter', speed: [1.35, 1.9], dmg: 11, door: 8, reach: 1.3, atk: 1.15, models: ['shirt', 'tee', 'suit'], shot: [7, 10] },
+};
+const TYPE_LIST = ['walker', 'runner', 'brute', 'deceiver', 'shooter'];
+const MODELS = ['shirt', 'tee', 'suit', 'runner', 'brute', 'jacket'];
+const SCALE = { shirt: 1.02, tee: 1.05, suit: 1, runner: 1.05, brute: 1.17, jacket: 1.04 };
+const TINTS = { // multiplies the colour of the upper garment
+  shirt: [[1, 1, 1], [0.72, 0.8, 0.95], [1.05, 0.8, 0.62]], tee: [[1, 1, 1], [0.62, 0.8, 0.78], [1.15, 0.72, 0.6]], suit: [[1, 1, 1], [1.25, 1.12, 0.95], [0.85, 0.95, 1.2]],
+  runner: [[1, 1, 1], [0.52, 0.6, 0.7], [0.85, 0.55, 0.42]], brute: [[1, 1, 1], [0.8, 0.62, 0.5], [0.7, 0.8, 0.95]], jacket: [[1, 1, 1], [0.7, 0.85, 1.1], [1.1, 0.75, 0.6]],
+};
+// states (order is part of the network format)
+const S_CHASE = 0, S_ATTACK = 1, S_DOOR = 2, S_ACT = 3, S_WAVE = 4, S_REVEAL = 5, S_DEAD = 6, S_DEADHEAD = 7, S_AIM = 8;
+const GUNS = ['drum', 'rifle'], RAISE = 0.85; // seconds from lifting the gun to the first shot
+
+// capsules: bone a, bone b (or -1 for an end point), radius, part
+const CAPS = [[HEAD, 'head', 0.1, 'head'], [NECK, HEAD, 0.075, 'head'], [HIPS, CHEST, 0.155, 'body'], [CHEST, NECK, 0.15, 'body'], [UPARM[0], UPARM[1], 0.1, 'body']];
+for (const s of [0, 1]) CAPS.push([UPARM[s], FOARM[s], 0.06, 'limb'], [FOARM[s], HAND[s], 0.05, 'limb'], [HAND[s], s ? 'tipR' : 'tipL', 0.045, 'limb'], [THIGH[s], SHIN[s], 0.09, 'limb'], [SHIN[s], FOOT[s], 0.065, 'limb'], [FOOT[s], s ? 'toeR' : 'toeL', 0.055, 'limb']);
+
+// ragdoll particles
+const RP = [HIPS, CHEST, HEAD, UPARM[0], UPARM[1], FOARM[0], FOARM[1], HAND[0], HAND[1], THIGH[0], THIGH[1], SHIN[0], SHIN[1], FOOT[0], FOOT[1]];
+const RR = [0.13, 0.14, 0.11, 0.09, 0.09, 0.055, 0.055, 0.045, 0.045, 0.11, 0.11, 0.07, 0.07, 0.065, 0.065];
+const RM = [0.5, 0.5, 1, 0.8, 0.8, 1.6, 1.6, 2, 2, 0.8, 0.8, 1, 1, 1.4, 1.4]; // inverse mass
+const LINKS = [];
+{ const t = [0, 1, 3, 4, 9, 10]; for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) LINKS.push([t[i], t[j]]); }
+LINKS.push([1, 2], [3, 5], [5, 7], [4, 6], [6, 8], [9, 11], [11, 13], [10, 12], [12, 14]);
+const MINS = [[2, 3, 0.2], [2, 4, 0.2], [2, 0, 0.5], [3, 7, 0.24], [4, 8, 0.24], [9, 13, 0.42], [10, 14, 0.42], [11, 12, 0.17], [13, 14, 0.18], [7, 0, 0.24], [8, 0, 0.24], [7, 1, 0.24], [8, 1, 0.24], [5, 0, 0.24], [6, 0, 0.24], [5, 1, 0.2], [6, 1, 0.2], [11, 1, 0.42], [12, 1, 0.42], [7, 8, 0.12]];
+
+const v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3(), v5 = new V3(), v6 = new V3(), q1 = new Q4(), q2 = new Q4(), q3 = new Q4(), m4 = new THREE.Matrix4(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
+const euler = (x, y, z, out) => out.setFromEuler(eu.set(x, y, z, 'YXZ'));
+const bx = new V3(), by = new V3(), bz = new V3();
+/** Orientation with x along the limb and z along the hinge. */
+function limbQ(dir, hinge, out) {
+  bx.copy(dir).normalize(); bz.copy(hinge).addScaledVector(bx, -hinge.dot(bx)); if (bz.lengthSq() < 1e-8) bz.set(bx.y, -bx.x, 0.01); bz.normalize(); by.crossVectors(bz, bx);
+  return out.setFromRotationMatrix(m4.makeBasis(bx, by, bz));
+}
+function rayCapsule(ro, rd, a, b, r) { // distance or -1
+  const bax = b.x - a.x, bay = b.y - a.y, baz = b.z - a.z, ox = ro.x - a.x, oy = ro.y - a.y, oz = ro.z - a.z;
+  const baba = bax * bax + bay * bay + baz * baz, bard = bax * rd.x + bay * rd.y + baz * rd.z, baoa = bax * ox + bay * oy + baz * oz;
+  const rdoa = rd.x * ox + rd.y * oy + rd.z * oz, oaoa = ox * ox + oy * oy + oz * oz, A = baba - bard * bard;
+  let B = baba * rdoa - baoa * bard, C = baba * oaoa - baoa * baoa - r * r * baba, h = B * B - A * C, y = 0;
+  if (A > 1e-7) { if (h < 0) return -1; const t = (-B - Math.sqrt(h)) / A; y = baoa + t * bard; if (y > 0 && y < baba) return t; } else y = bard > 0 ? 0 : baba;
+  const cx = y <= 0 ? ox : ro.x - b.x, cy = y <= 0 ? oy : ro.y - b.y, cz = y <= 0 ? oz : ro.z - b.z;
+  B = rd.x * cx + rd.y * cy + rd.z * cz; C = cx * cx + cy * cy + cz * cz - r * r; h = B * B - C;
+  return h > 0 ? -B - Math.sqrt(h) : -1;
+}
+
+// ---------- navigation: half metre grid with one flow field per player ----------
+const CS = 0.5, NBUCKET = 128;
+class Nav {
+  constructor(world) {
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    const inc = (p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); };
+    world.enemySpawns.forEach(inc); world.coverPoints.forEach(inc); (world.pickups || []).forEach(inc); inc(world.playerStart.pos); (world.doors || []).forEach((d) => inc(d.pos));
+    x0 = this.x0 = Math.max(Math.floor(x0) - 8, -110); z0 = this.z0 = Math.max(Math.floor(z0) - 8, -110);
+    x1 = Math.min(Math.ceil(x1) + 8, 110); z1 = Math.min(Math.ceil(z1) + 8, 110);
+    const w = this.w = Math.round((x1 - x0) / CS), h = this.h = Math.round((z1 - z0) / CS), n = this.n = w * h;
+    const raw = new Uint8Array(n), base = new Float32Array(n), p = new V3();
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const x = x0 + (i + 0.5) * CS, z = z0 + (j + 0.5) * CS, y = world.heightAt(x, z);
+      p.set(x, y, z); const r = world.collide(p, 0.36, 1.75); base[j * w + i] = r.floorY;
+      raw[j * w + i] = Math.hypot(p.x - x, p.z - z) < 0.07 && Math.abs(r.floorY - y) < 0.45 ? 1 : 0;
+    }
+    this.free = new Uint8Array(n); // connected to the player start
+    let s = -1, bd = 1e9; const ps = world.playerStart.pos;
+    for (let k = 0; k < n; k++) if (raw[k]) { const d = Math.hypot(this.cx(k) - ps.x, this.cz(k) - ps.z); if (d < bd) { bd = d; s = k; } }
+    const st = [s]; if (s >= 0) this.free[s] = 1;
+    while (st.length) {
+      const k = st.pop(), i = k % w, j = (k / w) | 0;
+      const go = (m) => { if (raw[m] && !this.free[m]) { this.free[m] = 1; st.push(m); } };
+      if (i > 0) go(k - 1); if (i < w - 1) go(k + 1); if (j > 0) go(k - w); if (j < h - 1) go(k + w);
+    }
+    for (let k = 0; k < n; k++) if (k % w === 0 || k % w === w - 1 || k < w || k >= n - w) this.free[k] = 0; // border, so neighbours never need range checks
+    this.cost = new Uint8Array(n);
+    for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const k = j * w + i; let c = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (!this.free[k + b * w + a]) c = 3; this.cost[k] = c; }
+    // cells in the doorways; a closed door is passable for the field, at a price
+    this.door = new Uint8Array(n); this.closed = [0];
+    (world.doors || []).forEach((d, q) => {
+      this.closed[q + 1] = 0; const c = d.collider, ax = Math.abs(d.normal.x) > 0.5, ex = ax ? 0.3 : -0.1, ez = ax ? -0.1 : 0.3;
+      for (let k = 0; k < n; k++) { const x = this.cx(k), z = this.cz(k); if (x > c.minX - ex && x < c.maxX + ex && z > c.minZ - ez && z < c.maxZ + ez) this.door[k] = q + 1; }
+    });
+    this.off = [1, -1, w, -w, w + 1, w - 1, -w + 1, -w - 1]; this.oc = [5, 5, 5, 5, 7, 7, 7, 7];
+    this.levels(world, base);
+    const N = this.total; this.fields = []; this.job = null; this.head = new Int32Array(NBUCKET); this.next = new Int32Array(N * 6); this.node = new Int32Array(N * 6);
+    this.epoch = 0;
+  }
+  /** Raised places a player can get onto (stairs, upper floors, crates) become extra nodes with explicit links to their neighbours. */
+  levels(world, base) {
+    const { n, w } = this, STEP = 0.5, CLIMB = 1.45, p = new V3(), at = this.exAt = new Map(), X = [], Z = [], Y = [], cellOf = [];
+    for (const c of world.colliders) {
+      if (c.maxY < -100 || c.maxX - c.minX > 60) continue;
+      const i0 = Math.floor((c.minX - 0.1 - this.x0) / CS), i1 = Math.floor((c.maxX + 0.1 - this.x0) / CS), j0 = Math.floor((c.minZ - 0.1 - this.z0) / CS), j1 = Math.floor((c.maxZ + 0.1 - this.z0) / CS);
+      for (let j = Math.max(1, j0); j <= Math.min(this.h - 2, j1); j++) for (let i = Math.max(1, i0); i <= Math.min(w - 2, i1); i++) {
+        const k = j * w + i, x = this.x0 + (i + 0.5) * CS, z = this.z0 + (j + 0.5) * CS, y = c.maxY; if (y < world.heightAt(x, z) + 0.45 || y > world.heightAt(x, z) + 8) continue;
+        const had = at.get(k); if (had && had.some((q) => Math.abs(Y[q - n] - y) < 0.12)) continue;
+        p.set(x, y, z); const r = world.collide(p, 0.3, 1.6); if (Math.hypot(p.x - x, p.z - z) > 0.07 || Math.abs(r.floorY - y) > 0.12) continue;
+        const id = n + X.length; X.push(x); Z.push(z); Y.push(y); cellOf.push(k); if (had) had.push(id); else at.set(k, [id]);
+      }
+    }
+    // links[a] = [b, cost a to b, cost b to a, ...]; a cost of 0 means that way is impossible
+    const links = this.links = new Map(), yOf = (k) => (k < n ? base[k] : Y[k - n]), cost = (up) => (up > CLIMB ? 0 : up > STEP ? 45 : up < -STEP ? 14 : 5), join = (a, b, c, d) => { let l = links.get(a); if (!l) links.set(a, l = []); l.push(b, c, d); };
+    // a drop counts only where a body really falls to that level, so never through an upper floor
+    const falls = (m, from, to) => { const x = this.x0 + (m % w + 0.5) * CS, z = this.z0 + (((m / w) | 0) + 0.5) * CS; p.set(x, from, z); const f = world.collide(p, 0.2, 1.6).floorY; return f < to + 0.3 && Math.hypot(p.x - x, p.z - z) < 0.15; };
+    for (let q = 0; q < X.length; q++) {
+      const a = n + q, k = cellOf[q];
+      for (const o of [0, 1, -1, w, -w]) {
+        const m = k + o, near = o ? (at.get(m) || []) : at.get(k).filter((b) => b !== a);
+        for (const b of near) { if (!o) continue; const up = yOf(b) - Y[q], c = up < -STEP && !falls(m, Y[q], yOf(b)) ? 0 : cost(up), d = up > STEP && !falls(k, yOf(b), Y[q]) ? 0 : cost(-up); if (c || d) join(a, b, c, d); }
+        if (o && this.free[m]) { const up = base[m] - Y[q], c = up < -STEP && !falls(m, Y[q], base[m]) ? 0 : cost(up), d = cost(-up); if (c || d) { join(a, m, c, d); join(m, a, d, c); } }
+      }
+    }
+    // keep what can be reached from the ground
+    const ok = new Uint8Array(X.length), st = []; for (const [a, l] of links) if (a < n) for (let i = 0; i < l.length; i += 3) if (l[i] >= n && l[i + 1] && !ok[l[i] - n]) { ok[l[i] - n] = 1; st.push(l[i]); }
+    while (st.length) { const l = links.get(st.pop()); for (let i = 0; l && i < l.length; i += 3) if (l[i] >= n && l[i + 1] && !ok[l[i] - n]) { ok[l[i] - n] = 1; st.push(l[i]); } }
+    const N = this.total = n + X.length, grow = (a) => { const b = new Uint8Array(N); b.set(a); return b; };
+    this.free = grow(this.free); this.cost = grow(this.cost); this.door = grow(this.door); for (let q = 0; q < ok.length; q++) this.free[n + q] = ok[q];
+    this.X = Float32Array.from(X); this.Z = Float32Array.from(Z); this.Y = new Float32Array(N); this.Y.set(base); this.Y.set(Y, n);
+  }
+  /** Node for somebody standing at height y. */
+  nodeAt(x, y, z, R = 30) {
+    const w = this.w, c = this.cell(x, z); let b = -1, bd = 1.6; if (c < 0) return this.nearest(x, z, R);
+    if (y > this.Y[c] + 0.4 || !this.free[c]) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const l = this.exAt.get(c + j * w + i); if (l) for (const k of l) if (this.free[k]) { const dy = Math.abs(this.Y[k] - y), d = Math.hypot(this.cx(k) - x, this.cz(k) - z) + dy * 2; if (d < bd) { bd = d; b = k; } } }
+    return b >= 0 ? b : this.nearest(x, z, R);
+  }
+  cx(k) { if (k >= this.n) return this.X[k - this.n]; return this.x0 + (k % this.w + 0.5) * CS; }
+  cz(k) { if (k >= this.n) return this.Z[k - this.n]; return this.z0 + (((k / this.w) | 0) + 0.5) * CS; }
+  cell(x, z) { const i = Math.floor((x - this.x0) / CS), j = Math.floor((z - this.z0) / CS); return i < 0 || j < 0 || i >= this.w || j >= this.h ? -1 : j * this.w + i; }
+  nearest(x, z, R = 30) {
+    const w = this.w, h = this.h, ci = clamp(Math.floor((x - this.x0) / CS), 0, w - 1), cj = clamp(Math.floor((z - this.z0) / CS), 0, h - 1);
+    if (this.free[cj * w + ci]) return cj * w + ci;
+    for (let r = 1; r < R; r++) {
+      let best = -1, bd = 1e9;
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue; const a = ci + i, b = cj + j;
+        if (a < 0 || b < 0 || a >= w || b >= h || !this.free[b * w + a]) continue;
+        const d = (this.cx(b * w + a) - x) ** 2 + (this.cz(b * w + a) - z) ** 2; if (d < bd) { bd = d; best = b * w + a; }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+  open(x, z) { const k = this.cell(x, z); return k >= 0 && this.free[k] === 1 && !this.closed[this.door[k]]; }
+  clear(ax, az, tx, tz) {
+    const dx = tx - ax, dz = tz - az, l = Math.hypot(dx, dz); if (l < 1e-3) return true;
+    const n = Math.ceil(l / 0.25), px = (-dz / l) * 0.2, pz = (dx / l) * 0.2;
+    for (let i = 1; i <= n; i++) { const x = ax + (dx * i) / n, z = az + (dz * i) / n; if (!this.open(x + px, z + pz) || !this.open(x - px, z - pz)) return false; }
+    return true;
+  }
+  field(id) { for (const f of this.fields) if (f.id === id) return f; return null; }
+  /** Keeps one field per living player; at most `budget` cells are expanded in one call. */
+  update(players, now, budget) {
+    for (const p of players) {
+      if (!p.alive) continue;
+      let f = this.field(p.id);
+      if (!f) {
+        if (this.fields.length < 6) this.fields.push(f = { dist: new Int32Array(this.total), back: new Int32Array(this.total) }); else { f = this.fields[0]; for (const g of this.fields) if (g.seen < f.seen) f = g; if (this.job === f) this.job = null; }
+        f.id = p.id; f.goal = -1; f.ready = false; f.at = -9; f.epoch = -1;
+      }
+      f.seen = now; f.want = this.nodeAt(p.pos.x, p.feet ?? p.pos.y - 1.6, p.pos.z);
+    }
+    let left = budget;
+    while (left > 0) {
+      if (!this.job) {
+        let pick = null;
+        for (const f of this.fields) if (f.seen === now && f.want >= 0 && (f.want !== f.goal || f.epoch !== this.epoch) && (!f.ready || now - f.at > 0.22) && (!pick || f.at < pick.at)) pick = f;
+        if (!pick) return; this.start(pick, now);
+      }
+      left = this.expand(left);
+    }
+  }
+  start(f, now) {
+    this.job = f; f.at = now; f.goal = f.want; f.epoch = this.epoch; f.back.fill(1e9); this.head.fill(-1); this.nn = 0; this.cur = 0; this.idle = 0;
+    f.back[f.goal] = 0; this.push(f.goal, 0);
+  }
+  push(k, d) { if (this.nn >= this.node.length) return; const b = d % NBUCKET; this.node[this.nn] = k; this.next[this.nn] = this.head[b]; this.head[b] = this.nn++; }
+  expand(left) {
+    const f = this.job, D = f.back, { n, links, free, cost, door, closed, off, oc, head, next, node } = this;
+    while (this.idle < NBUCKET) {
+      const b = this.cur % NBUCKET, q = head[b];
+      if (q < 0) { this.cur++; this.idle++; continue; }
+      this.idle = 0; head[b] = next[q]; const k = node[q], d = this.cur; if (D[k] !== d) continue;
+      const l = links.get(k); if (l) for (let i = 0; i < l.length; i += 3) if (l[i + 2] && free[l[i]]) { const m = l[i], c = d + l[i + 2]; if (c < D[m]) { D[m] = c; this.push(m, c); } }
+      if (k < n) for (let e = 0; e < 8; e++) {
+        const o = off[e], m = k + o; if (!free[m]) continue;
+        if (e > 3 && (!free[k + (e === 4 || e === 6 ? 1 : -1)] || !free[k + (e < 6 ? this.w : -this.w)])) continue;
+        const c = d + oc[e] + cost[m] + (closed[door[m]] ? 40 : 0);
+        if (c < D[m]) { D[m] = c; this.push(m, c); }
+      }
+      if (--left <= 0) return 0;
+    }
+    f.back = f.dist; f.dist = D; f.ready = true; this.job = null; return left;
+  }
+}
+
+// ---------- model loading ----------
+async function loadModel(name, low, tex) {
+  const [buf, d, n] = await Promise.all([fetchBinary(DIR + name + '.json'), tex(name + '_d.webp', true, low), tex(name + '_n.webp', false, low)]);
+  const L = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, L))), at = 4 + L, nv = h.nv, g = (k, T) => new T(buf.slice(at + h.segs[k][0], at + h.segs[k][0] + h.segs[k][1] * T.BYTES_PER_ELEMENT));
+  const P = g('pos', Uint16Array), N = g('nor', Int8Array), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), ro = new Uint8Array(nv * 4);
+  for (let i = 0; i < nv; i++) {
+    for (let c = 0; c < 3; c++) { pos[i * 3 + c] = h.lo[c] + (P[i * 4 + c] / 65535) * (h.hi[c] - h.lo[c]); nor[i * 4 + c] = N[i * 4 + c]; }
+    ro[i * 4] = N[i * 4 + 3] * 2; ro[i * 4 + 1] = P[i * 4 + 3] === 0 ? 255 : 0; ro[i * 4 + 2] = P[i * 4 + 3] === 4 ? 255 : 0; // roughness, is skin, is eye
+  }
+  const attrs = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 4, true), uv: new THREE.BufferAttribute(g('uv', Uint16Array), 2, true), mat3v: new THREE.BufferAttribute(ro, 4, true), skinIndex: new THREE.BufferAttribute(g('jn', Uint8Array), 4), skinWeight: new THREE.BufferAttribute(g('wt', Uint8Array), 4, true) };
+  const lods = ['i0', 'i1'].map((k) => { const q = new THREE.BufferGeometry(); for (const a in attrs) q.setAttribute(a, attrs[a]); q.setIndex(new THREE.BufferAttribute(g(k, Uint16Array), 1)); q.boundingSphere = new THREE.Sphere(new V3(0, 0.9, 0), 1.9); return q; });
+  const J = h.joints.map((j) => new V3(...j)), E = {}; for (const k in h.ends) E[k] = new V3(...h.ends[k]);
+  const limb = (a, b, c, leg) => {
+    const d1 = J[b].clone().sub(J[a]), d2 = J[c].clone().sub(J[b]), l1 = d1.length(), l2 = d2.length(), hinge = leg ? new V3(1, 0, 0) : d1.clone().cross(d2);
+    return { l1, l2, i1: limbQ(d1, hinge, new Q4()).invert(), i2: limbQ(d2, hinge, new Q4()).invert() };
+  };
+  return {
+    name, J, E, height: h.height, lods, maps: { d, n }, rel: J.map((j, i) => (i ? j.clone().sub(J[PARENT[i]]) : j.clone())),
+    arm: [0, 1].map((s) => limb(UPARM[s], FOARM[s], HAND[s])), leg: [0, 1].map((s) => limb(THIGH[s], SHIN[s], FOOT[s], 1)),
+    handDir: [0, 1].map((s) => E[s ? 'tipR' : 'tipL'].clone().sub(J[HAND[s]])), foreDir: [0, 1].map((s) => J[HAND[s]].clone().sub(J[FOARM[s]]).normalize()),
+    palm: [0, 1].map((s) => J[FOARM[s]].clone().sub(J[UPARM[s]]).cross(J[HAND[s]].clone().sub(J[FOARM[s]])).normalize()), foot: Math.hypot(E.toeL.z - J[FOOT[0]].z, 0), mats: [],
+  };
+}
+const GLSL_V = 'attribute vec4 mat3v;varying vec4 vMat;\n';
+function makeMaterial(M, tint) {
+  const m = new THREE.MeshStandardMaterial({ map: M.maps.d, normalMap: M.maps.n, normalScale: new THREE.Vector2(1, -1), roughness: 1, metalness: 0, alphaTest: 0.24, side: THREE.DoubleSide, envMapIntensity: 0.9 });
+  const uT = { value: new THREE.Color(...tint) };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uTint = uT;
+    s.vertexShader = GLSL_V + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat=mat3v;');
+    s.fragmentShader = 'varying vec4 vMat;uniform vec3 uTint;\n' + s.fragmentShader
+      .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor.rgb*=mix(vec3(1.),uTint,smoothstep(.55,.95,diffuseColor.a));diffuseColor.a=1.;')
+      // wet patches where the skin is dark
+      .replace('#include <roughnessmap_fragment>', 'float lum0=dot(diffuseColor.rgb,vec3(.333));float roughnessFactor=clamp(vMat.x+vMat.y*(lum0*.55-.1),.08,1.);')
+      // light bleeding through thin skin softens the terminator
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        { float w=dot(normal,directionalLights[0].direction);
+          reflectedLight.directDiffuse+=vMat.y*diffuseColor.rgb*vec3(.55,.32,.22)*directionalLights[0].color*RECIPROCAL_PI*max(0.,.32-abs(w+.02))*.55; }
+        #endif
+        reflectedLight.indirectSpecular*=smoothstep(.004,.05,lum0);reflectedLight.directSpecular*=smoothstep(.002,.03,lum0);`);
+  };
+  m.customProgramCacheKey = () => 'zombie1';
+  return m;
+}
+
+// ---------- compact numbers for snapshots ----------
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', DEC = new Int8Array(128).fill(-1);
+for (let i = 0; i < 64; i++) DEC[ABC.charCodeAt(i)] = i;
+const FIELDS = [10, 12, 12, 7, 6, 3, 4, 1, 3, 2, 4, 8]; // id x z yaw speed type state crawl attack flinch deathdir height = 72 bits (whole characters of 6)
+const ZCHARS = 12, PERSTR = 84;
+
+export async function createZombies({ scene, world, quality = {}, weaponModel = null, onProgress = () => {}, hooks = {} }) {
+  const tier = quality.tier || 'high', cap = { high: 24, medium: 18, low: 12 }[tier] ?? 18, MAXDEAD = tier === 'low' ? 5 : tier === 'medium' ? 8 : 12, POOL = cap + MAXDEAD;
+  const LOD_D = tier === 'low' ? 7 : tier === 'medium' ? 10 : 12;
+  let done = 0; const step = () => onProgress(Math.min(1, ++done / 18));
+  const tex = async (f, srgb, low) => {
+    const r = await fetch(DIR + f); if (!r.ok) throw new Error(`${f} ${r.status}`); const blob = await r.blob();
+    const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }; if (low) { o.resizeWidth = o.resizeHeight = 512; o.resizeQuality = 'high'; }
+    const t = new THREE.Texture(await createImageBitmap(blob, o)); t.flipY = false; t.premultiplyAlpha = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = Math.min(8, quality.anisotropy || 4); t.needsUpdate = true; step(); return t;
+  };
+  const models = {};
+  await Promise.all(MODELS.map(async (n) => { const M = models[n] = await loadModel(n, tier === 'low', tex); M.mats = TINTS[n].map((t) => makeMaterial(M, t)); step(); }));
+  const nav = new Nav(world);
+
+  const list = [], pool = [], api = {};
+  const doors = () => world.doors || [];
+  let maxAimers = 2, authority = true, now = 0, nextId = 1, lodEye = null, stepOffset = 0;
+  const inHouse = (x, z, m = 0.6) => { for (const h of world.safehouses || []) { v6.set(x, h.center.y, z); if (h.contains(v6, m)) return true; } return false; };
+  const eyeLos = (a, b) => world.lineOfSight(a, b);
+
+  // ================================================================ one zombie
+  class Zombie {
+    constructor() {
+      const bones = Array.from({ length: NB }, () => new THREE.Bone());
+      const sk = this.skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())); sk.computeBoneTexture();
+      sk.update = function () { if (this.dirty) { this.dirty = false; this.boneTexture.needsUpdate = true; } };
+      const mesh = this.mesh = new THREE.SkinnedMesh(models.shirt.lods[0], models.shirt.mats[0]);
+      mesh.bindMode = 'detached'; mesh.bind(sk, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.visible = false; mesh.name = 'zombie'; mesh.matrixAutoUpdate = false; mesh.boundingSphere = new THREE.Sphere(new V3(0, 0.9, 0), 1.9);
+      scene.add(mesh);
+      this.wq = Array.from({ length: NB }, () => new Q4()); this.wp = Array.from({ length: NB }, () => new V3()); // relative to pos, in model units
+      this.pos = new V3(); this.vel = new V3(); this.head = new V3(); this.way = new V3();
+      this.dq = this.wq.map(() => new Q4()); this.dp = this.wp.map(() => new V3());
+      this.rp = RP.map(() => new V3()); this.ro = RP.map(() => new V3()); this.rest = new Float32Array(LINKS.length); this.near = [];
+      this.B0 = new Q4(); this.R = new Q4(); this.hipOff = new V3(); this.guns = {}; this.gun = null; this.gunP = new V3(); this.gunQ = new Q4(); this.gunV = new V3(); this.aimP = new V3(); this.mz = new V3(); this.snaps = Array.from({ length: 4 }, () => ({ t: -1, x: 0, z: 0, yaw: 0, sp: 0 }));
+      this.busy = false; this.alive = false;
+    }
+    init(id, type, x, z, yaw) {
+      const T = TYPES[type]; this.id = id; this.type = type; this.T = T; this.busy = this.alive = true;
+      const h = (k) => hash(id * 3.7 + k * 17.3); this.h = h;
+      const name = T.models[Math.floor(h(1) * T.models.length)], M = this.M = models[name]; this.variant = Math.floor(h(2) * 3);
+      this.scale = SCALE[name] * (0.96 + 0.08 * h(3)); this.lod = -1; this.setLod(0);
+      this.mesh.material = M.mats[this.variant]; this.mesh.visible = true; this.mesh.castShadow = true;
+      this.pos.set(x, world.heightAt(x, z), z); this.floor = this.pos.y; this.vel.set(0, 0, 0); this.yaw = yaw; this.speed = 0;
+      // personal style
+      const g = type === 'shooter', w = type === 'walker' || g, b = type === 'brute';
+      this.bad = h(4) < 0.5 ? 0 : 1; this.limp = w ? 0.45 + 0.55 * h(5) : b ? 0.25 : type === 'runner' ? 0.15 : 0; this.lean = w ? 0.18 + 0.2 * h(6) : b ? 0.2 : 0.26; this.side = (h(7) - 0.5) * (w ? 0.24 : 0.1);
+      this.tilt = (h(8) < 0.5 ? -1 : 1) * (w ? 0.16 + 0.3 * h(9) : b ? 0.1 : 0.14); this.reachL = w ? h(10) : 0.35; this.reachR = w ? h(11) : 0.35; if (w && this.reachL + this.reachR < 0.6) this.reachL = 0.8;
+      this.seed = h(12) * 40; this.width = b ? 1.25 : 1;
+      this.maxHp = this.hp = T.hp; this.human = type === 'deceiver' ? 1 : 0; this.state = type === 'deceiver' ? S_ACT : S_CHASE; this.stateT = 0; this.crawl = 0; this.wCrawl = 0; this.limbHurt = 0;
+      this.ph = h(13); this.reach = 0; this.wWave = 0; this.wCall = 0; this.runW = 0; this.atk = -1; this.atkN = 0; this.atkDur = T.atk; this.hit = false; this.cool = rnd(0.2, 0.6); this.flinchN = 0;
+      this.fx = this.fz = this.fy = this.vx = this.vz = this.vy = 0; this.slow = 0; this.jaw = 0; this.growl = 0; this.twitch = 0; this.twT = rnd(1, 3); this.lookY = 0; this.lookP = 0;
+      this.groanT = rnd(1, 7); this.helpT = rnd(0.5, 2); this.stepL = 0; this.pace = T.speed[0] + (T.speed[1] - T.speed[0]) * h(14);
+      this.target = null; this.think = rnd(0, 0.2); this.retarget = 0; this.doorIx = 0; this.climbT = -1; this.rise = 0; this.below = 0; this.fallV = 0; this.stuck = 0; this.ax = x; this.az = z; this.fails = 0; this.detour = 0; this.dist = 99; this.pathDist = 1e9; this.los = false; this.losT = 0; this.way.set(x, 0, z); this.revealAt = rnd(12, 15); this.actT = 0;
+      this.deadT = 0; this.sink = 0; this.asleep = false; this.acc = 0; this.deathDir = 0; this.headshot = false; this.killer = null; this.ns = 0; this.lift = 0; this.gone = false; this.killAt = 0; this.skip = 0; this.born = now;
+      this.wAim = 0; this.kick = 0; this.glint = false; this.shots = 0; this.nextShot = 0; this.sideT = 0; this.sideD = h(15) < 0.5 ? -1 : 1; this.hold = false; this.range = 12 + 9 * h(16); this.gunDown = false;
+      if (this.gun) this.gun.visible = false; this.gun = null;
+      if (g) { this.limp *= 0.6; this.cool = rnd(0.6, 1.8); this.gun = this.gunFor(GUNS[h(17) < 0.5 ? 0 : 1]); this.gun.visible = true; }
+      for (const s of this.snaps) s.t = -1;
+      return this;
+    }
+    setLod(l) { if (l !== this.lod) { this.lod = l; this.mesh.geometry = this.M.lods[l]; } }
+    gunFor(id) {
+      let o = this.guns[id]; if (o) return o; o = weaponModel?.(id) || new THREE.Group(); o.userData.muzzle ||= new V3(0, 0.05, -0.5); o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
+      o.matrixAutoUpdate = true; o.name = 'zombie-gun'; scene.add(o); return (this.guns[id] = o);
+    }
+    muzzle(out) { return out.copy(this.gun ? this.gun.userData.muzzle : v1.set(0, 0, 0)).applyQuaternion(this.gunQ).add(this.gunP); }
+    free() { this.busy = this.alive = false; this.mesh.visible = false; if (this.gun) this.gun.visible = false; const i = list.indexOf(this); if (i >= 0) list.splice(i, 1); }
+
+    // -------------------------------------------------------------- pose
+    fk(i) { const p = PARENT[i]; this.wp[i].copy(this.M.rel[i]).applyQuaternion(this.wq[p]).add(this.wp[p]); }
+    set(i, x, y, z) { const p = PARENT[i]; this.fk(i); this.wq[i].multiplyQuaternions(this.wq[p], euler(x, y, z, q1)); }
+    /** Two bone IK; `pole` is the direction in which the middle joint bends. */
+    ik(a, b, c, L, target, pole) {
+      const A = this.wp[a]; v1.subVectors(target, A); const max = (L.l1 + L.l2) * 0.998, min = Math.abs(L.l1 - L.l2) + 0.08; let d = v1.length() || 1e-3; v1.multiplyScalar(1 / d); d = clamp(d, min, max);
+      v2.copy(pole).addScaledVector(v1, -pole.dot(v1)); if (v2.lengthSq() < 1e-6) v2.set(0, 0, 1); v2.normalize();
+      const x = (L.l1 * L.l1 - L.l2 * L.l2 + d * d) / (2 * d), y = Math.sqrt(Math.max(0, L.l1 * L.l1 - x * x));
+      v3.crossVectors(v2, v1); // hinge
+      this.wp[b].copy(A).addScaledVector(v1, x).addScaledVector(v2, y); this.wp[c].copy(A).addScaledVector(v1, d);
+      v4.subVectors(this.wp[b], A); limbQ(v4, v3, this.wq[a]).multiply(L.i1); v4.subVectors(this.wp[c], this.wp[b]); limbQ(v4, v3, this.wq[b]).multiply(L.i2);
+    }
+    animate(dt) {
+      const M = this.M, t = now + this.seed, sc = this.scale, W = this.wq, P = this.wp, hu = this.human, sp = this.speed / sc, cr = this.wCrawl = damp(this.wCrawl, this.crawl, 5, dt);
+      const run = this.runW = damp(this.runW, smooth((sp - 2.4) / 1.8), 8, dt), mv = smooth(sp / 0.4), limp = this.limp * (1 - run) * (1 - hu);
+      // ---- gait phase
+      const Lc = run > 0.5 ? 1.45 + 0.3 * sp : hu > 0.5 ? 0.9 + 0.42 * sp : 0.62 + 0.5 * sp, oldPh = this.ph; this.ph += (sp * dt) / Lc;
+      if (Math.floor(this.ph * 2) !== Math.floor(oldPh * 2) && sp > 0.3) this.footfall();
+      const ph = this.ph, c1 = Math.cos(TAU * ph), s1 = Math.sin(TAU * ph);
+      // ---- attack envelope
+      const a = this.atk >= 0 ? this.atk : 0, wu = this.atk >= 0 ? smooth(a / 0.28) * (1 - smooth((a - 0.28) / 0.14)) : 0, sk = this.atk >= 0 ? smooth((a - 0.28) / 0.13) * (1 - smooth((a - 0.58) / 0.42)) : 0, kind = this.state === S_DOOR ? 1 + (this.atkN & 1) : this.atkN % 3;
+      const rv = this.state === S_REVEAL ? smooth(this.stateT / 0.12) * (1 - smooth((this.stateT - 0.42) / 0.2)) : 0;
+      // ---- hips
+      const bump = Math.max(0, Math.cos(TAU * (ph + this.bad * 0.5 - 0.28))), crouch = lerp(0.045, 0.075, run) * (1 - hu * 0.6) + limp * 0.02 + sk * 0.05 + wu * 0.02 + rv * 0.07;
+      let hy = M.rel[0].y - crouch - mv * (lerp(0.012, 0.035, run) * Math.cos(2 * TAU * ph + 0.5) + limp * 0.05 * bump) + (1 - mv) * 0.006 * Math.sin(t * 1.7), hx = mv * Math.cos(TAU * (ph - 0.3)) * lerp(0.032 + 0.02 * limp, 0.015, run) + (1 - mv) * (1 - hu * 0.6) * 0.035 * wob(t * 0.55, 1), hz = M.rel[0].z + 0.14 * sk - 0.06 * wu + run * 0.04;
+      hy = lerp(hy, 0.17, cr); const lean = lerp(this.lean, 0.44, run) * (1 - hu) + sk * 0.3 - wu * 0.16 + rv * 0.3;
+      euler(lerp(lean * 0.4, 1.38, cr), this.yaw - mv * c1 * lerp(0.09, 0.2, run) * (1 - cr) + cr * 0.12 * s1, lerp(-hx * 1.6 + this.side * 0.4 * (1 - hu), 0.1 * s1, cr), W[0]);
+      const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), place = (o, x, y, z) => o.set(x * cy + z * sy, y, -x * sy + z * cy);
+      place(P[0], hx, hy, hz);
+      // ---- spine, with flinch springs
+      const kS = 130, cS = 13; this.vx += (-kS * this.fx - cS * this.vx) * dt; this.vz += (-kS * this.fz - cS * this.vz) * dt; this.vy += (-kS * this.fy - cS * this.vy) * dt; this.fx = clamp(this.fx + this.vx * dt, -0.9, 0.9); this.fz = clamp(this.fz + this.vz * dt, -0.8, 0.8); this.fy = clamp(this.fy + this.vy * dt, -0.9, 0.9);
+      const br = Math.sin(t * lerp(1.6, 4, run)) * 0.018, up = 1 - cr, tw = mv * c1 * lerp(0.1, 0.26, run) * up, sx = (lean * 0.75 + (1 - hu) * 0.05 * wob(t * 0.7, 2) - limp * mv * 0.05 * bump) * up - cr * 0.42 + this.fx, sz = (this.side + 0.045 * wob(t * 0.6, 3)) * (1 - hu) + limp * mv * 0.09 * bump * (this.bad ? -1 : 1) + this.fz, syw = tw * 1.6 + this.fy + (kind === 1 ? 0.35 : kind === 2 ? -0.35 : 0) * (wu - sk) * 1;
+      this.set(SP1, sx * 0.3, syw * 0.3, sz * 0.3); this.set(SP2, sx * 0.33, syw * 0.35, sz * 0.35); this.set(CHEST, sx * 0.37 + br, syw * 0.35, sz * 0.35);
+      // ---- head looks at the target, hangs to one side, and jerks now and then
+      if ((this.twT -= dt) < 0) { this.twT = hu > 0.5 ? rnd(1.1, 3.4) : rnd(1.5, 6); this.twitch = rnd(0.5, 1) * (Math.random() < 0.5 ? -1 : 1); }
+      this.twitch = damp(this.twitch, 0, 11, dt); const T = this.twitch * (hu > 0.5 ? 0.3 : 0.42);
+      const lw = lerp(0.9, 1, hu), hyaw = this.yaw + this.lookY * lw + 0.12 * (1 - hu) * wob(t * 0.8, 4) + T * 0.6, hp = lerp(-this.lookP, -0.12, cr) + (1 - hu) * (0.1 * (1 - run) + 0.06 * wob(t * 0.9, 5)) - wu * 0.25 + sk * 0.12 - rv * 0.35 + this.fx * 1.3 + mv * 0.03 * Math.cos(2 * TAU * ph);
+      euler(hp, hyaw, (this.tilt * (0.75 + 0.35 * wob(t * 0.5, 6))) * (1 - hu * 0.75) + T + this.fz * 1.2 + rv * 0.3 * Math.sin(this.stateT * 60), q3);
+      this.fk(NECK); W[NECK].slerpQuaternions(W[CHEST], q3, 0.45); this.fk(HEAD); W[HEAD].copy(q3);
+      this.growl = Math.max(0, this.growl - dt); const talk = this.wCall * Math.max(0, Math.sin(t * 9) * 0.6 + Math.sin(t * 5.3) * 0.4) * 0.2; this.jaw = damp(this.jaw, (1 - hu) * (0.05 + 0.04 * wob(t, 7)) + (this.growl > 0 ? 0.3 : 0) * (1 - hu) + talk + 0.36 * Math.max(sk, wu) + rv * 0.5, 14, dt); this.set(JAW, this.jaw, 0, 0);
+      // ---- arms
+      const rch = this.reach = damp(this.reach, this.wantReach || 0, 3, dt), wv = this.wWave = damp(this.wWave, this.state === S_WAVE ? 1 : 0, 5, dt), call = this.wCall = damp(this.wCall, this.state === S_WAVE && this.calling ? 1 : 0, 6, dt);
+      for (let s = 0; s < 2; s++) {
+        const e = s ? -1 : 1, L = M.arm[s], len = L.l1 + L.l2, base = s ? this.reachR : this.reachL, r = clamp(Math.max(rch, base * 0.85), 0, 1) * (1 - hu) * (1 - run) * up, sw = (s ? c1 : -c1), rr = run * (1 - hu) * up, lame = !hu && s === this.bad && this.limp > 0.4 ? 1 : 0;
+        // hanging
+        let o = 0.17 + 0.05 * hu + 0.03 * wob(t * 0.9, 8 + s), u = -0.94 + 0.03 * Math.abs(sw), f = lerp(0.13, 0.05, hu) + sw * mv * lerp(0.07, 0.2, hu) * (1 - lame * 0.6), px = 0.35, py = -0.1, pz = -1, twist = lerp(0.25, 0.1, hu), wr = 0.12;
+        const mix = (k, O, U, F, X, Y, Z, w2, wrist) => { if (k <= 0) return; o = lerp(o, O, k); u = lerp(u, U, k); f = lerp(f, F, k); px = lerp(px, X, k); py = lerp(py, Y, k); pz = lerp(pz, Z, k); twist = lerp(twist, w2, k); wr = lerp(wr, wrist, k); };
+        mix(r, 0.02 + 0.09 * wob(t * 1.1, 10 + s), -0.04 + 0.24 * (base - 0.5) + 0.09 * wob(t * 1.3, 12 + s) + 0.03 * mv * c1 * e, 0.84 + 0.07 * wob(t * 0.9, 14 + s), 0.75, -1, -0.15, 0.55, 0.35);
+        mix(rr, 0.12 + 0.1 * wob(t * 2.4, 16 + s), -0.12 + 0.16 * sw + 0.1 * wob(t * 3, 18 + s), 0.6 + 0.27 * sw, 0.8, -0.9, -0.3, 0.5, 0.25);
+        mix(run * hu, 0.15, -0.5 + 0.2 * sw, 0.3 + 0.35 * sw, 0.3, -0.5, -1, 0.1, 0);
+        if (s === 1) mix(wv, 0.3 - 0.24 * Math.sin(t * 7.2) , 0.78 + 0.05 * Math.cos(t * 14.4), 0.16, 1, -0.5, 0.1, -1.25, 0.95); else mix(call, -0.22, 0.2, 0.42, 0.8, -1, 0, 0.9, 0);
+        const m = kind === 0 ? 1 : kind === 1 + s ? 1 : 0.35;
+        mix(wu * m, 0.2, 0.42, 0.42, 0.9, 0.1, -0.5, 0.3, -0.5); mix(sk * m, -0.1 * m, this.state === S_DOOR ? 0.12 : -0.1, 0.97, 0.7, -1, 0, 0.7, 0.45); mix(rv, 0.55, -0.35, 0.45, 0.8, 0.2, -0.6, 0.4, 0.5);
+        if (s === 1 && this.gun) { // one hand on the gun: it hangs, or is lifted in a few jerks
+          const free = 1 - Math.max(wu, sk); mix(free, 0.13 + 0.02 * wob(t, 31), -0.70 + 0.03 * Math.abs(sw) * mv, 0.40 + 0.05 * sw * mv, 0.5, -0.4, -1, 0.05, 0);
+          const A = this.wAim, j = 0.045 * (1 - A) + 0.016; mix(A * free, -0.10 + j * wob(t * 5, 32), -0.10 + 0.06 * this.kick + j * wob(t * 6.3, 33), 0.70 - 0.10 * this.kick, 0.9, -0.75, -0.25, 0.0, 0);
+        } else if (this.gun) mix(this.wAim, 0.16, -0.46, 0.5 + 0.05 * wob(t * 2, 34), 0.8, -0.7, -0.2, 0.6, 0.3); // the other arm gropes along
+        const raise = clamp((u + 0.6) * 0.5, 0, 1) * 0.3; this.set(CLAV[s], 0, 0, e * raise * up); this.fk(UPARM[s]); const A = P[UPARM[s]];
+        place(v5, o * e * len, u * len, f * len).add(A);
+        if (cr > 0.01) { const cyc = Math.cos(TAU * (ph + (s ? 0.5 : 0))), lift = Math.max(0, -Math.sin(TAU * (ph + (s ? 0.5 : 0)))); place(v6, e * 0.1 * len, 0, (0.62 + 0.3 * cyc) * len).add(A); v6.y = 0.06 + 0.1 * lift * mv; v5.lerp(v6, cr); px = lerp(px, 1, cr); py = lerp(py, 0.6, cr); pz = lerp(pz, -0.2, cr); twist = lerp(twist, 0.4, cr); wr = lerp(wr, 0.1, cr); }
+        place(v6, px * e, py, pz); this.ik(UPARM[s], FOARM[s], HAND[s], L, v5, v6);
+        // pronation: half in the forearm, the rest in the wrist
+        W[FOARM[s]].multiply(q1.setFromAxisAngle(M.foreDir[s], twist * e * 0.5)); W[HAND[s]].copy(W[FOARM[s]]).multiply(q1.setFromAxisAngle(M.foreDir[s], twist * e * 0.5));
+        v4.crossVectors(M.foreDir[s], M.palm[s]); W[HAND[s]].multiply(q1.setFromAxisAngle(v4, wr * 0.8 + 0.12 * (1 - hu) * wob(t * 1.7, 20 + s)));
+        this.fk(FING[s]); W[FING[s]].copy(W[HAND[s]]).multiply(q1.setFromAxisAngle(v4, (s ? 0.7 * wv : 0) - 0.25 * Math.max(r, wu) + 0.1 * wob(t * 2.1, 22 + s) * (s && this.gun ? 0 : 1) + (s && this.gun ? 1.15 : 0)));
+      }
+      // ---- legs
+      const ground = this.lod === 0 && Math.abs(this.floor - world.heightAt(this.pos.x, this.pos.z)) < 0.05;
+      for (let s = 0; s < 2; s++) {
+        const e = s ? -1 : 1, L = M.leg[s], drag = s === this.bad ? limp : 0, p = frac(ph + s * 0.5 + drag * 0.05), st = lerp(0.62 + (s === this.bad ? -0.1 : 0.08) * limp, 0.36, run), amp = Math.min(Lc * st * 0.5, 0.46);
+        let z, y = 0, pit = 0;
+        if (p < st) { const u = p / st; z = amp * (1 - 2 * u); pit = -0.3 * (1 - smooth(u / 0.18)) * (1 - drag) * (1 - run) + smooth((u - 0.62) / 0.38) * lerp(0.42, 0.75, run) * (1 - 0.3 * drag); } else {
+          const u = (p - st) / (1 - st); z = amp * (-1 + 2 * smooth(u)); y = Math.sin(PI * Math.pow(u, 0.75)) * lerp(lerp(0.075, 0.012, drag), 0.25, run); pit = lerp(lerp(0.42, 0.75, run), -0.3 * (1 - run), smooth(u * 1.05)) * (1 - drag) + drag * 0.42 * (1 - 0.6 * u);
+        }
+        const toe = (0.12 + 0.55 * drag) * e, x0 = M.J[THIGH[s]].x * lerp(0.92, 0.7, run) + e * (0.045 * drag + 0.02 * this.width), idle = (s === this.bad ? -0.09 : 0.05) * (1 - hu);
+        z = lerp(idle, z, mv); y *= mv; pit *= mv; if (s === this.bad && sk > 0) z -= 0.12 * sk; else if (sk > 0) z += 0.16 * sk * (1 - mv);
+        const lift = pit > 0 ? Math.sin(pit) * M.foot * 0.8 : -Math.sin(pit) * 0.05;
+        place(v5, x0 + hx * 0.15, M.J[FOOT[s]].y + y + lift, z + M.J[FOOT[s]].z - 0.02 + run * 0.06);
+        if (ground && cr < 0.5) v5.y += clamp((world.heightAt(this.pos.x + v5.x * sc, this.pos.z + v5.z * sc) - this.floor) / sc, -0.16, 0.2);
+        place(v6, 0.16 * e + 0.25 * drag * e, 0, 1);
+        if (cr > 0.01) { place(v4, e * (0.13 + 0.03 * s1 * e), 0.07, -0.79 + 0.03 * c1 * e); v5.lerp(v4, cr); v6.lerp(v4.set(0, -1, 0), cr); }
+        this.fk(THIGH[s]); this.ik(THIGH[s], SHIN[s], FOOT[s], L, v5, v6); euler(lerp(pit, 2.15, cr), this.yaw + toe * (1 - cr * 0.6), 0, W[FOOT[s]]);
+      }
+      this.head.copy(P[HEAD]).multiplyScalar(sc).add(this.pos); this.head.y += 0.09;
+      if (this.gun) this.holdGun(dt, Math.max(wu, sk));
+      this.flush();
+    }
+    /** The gun sits in the right palm. It points down ahead while carried and at the target while aimed; the hand follows it. */
+    holdGun(dt, melee) {
+      const H = HAND[1], M = this.M, G = this.gun, sc = this.scale, t = now + this.seed, A = this.wAim;
+      this.gunP.copy(M.handDir[1]).multiplyScalar(0.5).applyQuaternion(this.wq[H]).add(this.wp[H]).multiplyScalar(sc).add(this.pos);
+      const yaw = this.yaw + 0.12 * wob(t * 0.8, 35), p = -0.95 + 0.12 * wob(t * 0.9, 36); v1.set(Math.sin(yaw) * Math.cos(p), Math.sin(p), Math.cos(yaw) * Math.cos(p));
+      if (melee > 0.01) v1.lerp(v2.subVectors(this.wp[H], this.wp[FOARM[1]]).normalize(), melee * 0.7).normalize();
+      if (A > 0.001) {
+        const y2 = this.yaw + clamp(wrap(Math.atan2(this.aimP.x - this.gunP.x, this.aimP.z - this.gunP.z) - this.yaw), -0.6, 0.6), j = 0.05 * (1 - A) + 0.018, d = Math.hypot(this.aimP.x - this.gunP.x, this.aimP.z - this.gunP.z);
+        const pt = clamp(Math.atan2(this.aimP.y - 0.35 - this.gunP.y, Math.max(1, d)), -0.9, 0.9) + 0.22 * this.kick + j * wob(t * 6, 37), yw = y2 + j * wob(t * 5, 38); v2.set(Math.sin(yw) * Math.cos(pt), Math.sin(pt), Math.cos(yw) * Math.cos(pt)); v1.lerp(v2, A).normalize();
+      }
+      const roll = lerp(-0.25, 0.28 + 0.06 * wob(t * 3, 39), A); bz.copy(v1).negate(); bx.set(0, 1, 0).cross(bz); if (bx.lengthSq() < 1e-4) bx.set(1, 0, 0); bx.normalize(); by.crossVectors(bz, bx);
+      this.gunQ.setFromRotationMatrix(m4.makeBasis(bx, by, bz)).multiply(q1.setFromAxisAngle(v2.set(0, 0, 1), roll)); G.position.copy(this.gunP); G.quaternion.copy(this.gunQ);
+    }
+    dropGun(dt) { // falls beside the body and lies flat
+      const G = this.gun; if (!G) return; if (this.sink > 0) { G.position.y -= dt * 0.2; return; } if (this.gunDown) return;
+      const f = world.heightAt(this.gunP.x, this.gunP.z), fl = Math.max(f, this.gunFloor) + 0.035; this.gunV.y -= 9.8 * dt; this.gunP.addScaledVector(this.gunV, dt);
+      q1.setFromAxisAngle(v1.set(0, 1, 0), this.gunYaw).multiply(q2.setFromAxisAngle(v1.set(0, 0, 1), PI / 2)); this.gunQ.slerp(q1, 1 - Math.exp(-9 * dt));
+      if (this.gunP.y <= fl) { this.gunP.y = fl; this.gunV.set(this.gunV.x * 0.8, 0, this.gunV.z * 0.8); if (this.gunQ.angleTo(q1) < 0.02 && this.gunV.lengthSq() < 0.01) this.gunDown = true; }
+      G.position.copy(this.gunP); G.quaternion.copy(this.gunQ);
+    }
+    flush() { // bone matrices: T(p) R T(-rest)
+      const m = this.skeleton.boneMatrices, J = this.M.J;
+      for (let i = 0, o = 0; i < NB; i++, o += 16) {
+        const q = this.wq[i], p = this.wp[i], j = J[i], x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z, xx = q.x * x2, xy = q.x * y2, xz = q.x * z2, yy = q.y * y2, yz = q.y * z2, zz = q.z * z2, wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
+        const a = 1 - yy - zz, b = xy + wz, c = xz - wy, d = xy - wz, e = 1 - xx - zz, f = yz + wx, g = xz + wy, h = yz - wx, k = 1 - xx - yy;
+        m[o] = a; m[o + 1] = b; m[o + 2] = c; m[o + 4] = d; m[o + 5] = e; m[o + 6] = f; m[o + 8] = g; m[o + 9] = h; m[o + 10] = k;
+        m[o + 12] = p.x - a * j.x - d * j.y - g * j.z; m[o + 13] = p.y - b * j.x - e * j.y - h * j.z; m[o + 14] = p.z - c * j.x - f * j.y - k * j.z;
+      }
+      this.skeleton.dirty = true; const e = this.mesh.matrix.elements, s = this.scale; e[0] = e[5] = e[10] = s; e[12] = this.pos.x; e[13] = this.pos.y - this.sink; e[14] = this.pos.z; this.mesh.matrixWorldNeedsUpdate = true;
+    }
+    footfall() { if (this.type !== 'walker' || (stepOffset++ & 1)) hooks.onSound?.('step', this.pos, this); }
+    say(kind) { this.growl = kind === 'scream' ? 0.9 : kind === 'attack' ? 0.4 : 0.8; hooks.onSound?.(kind, this.head, this); }
+    flinchBy(dir, part, k) {
+      const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), f = dir ? dir.x * sy + dir.z * cy : -1, r = dir ? dir.x * cy - dir.z * sy : 0; k *= this.type === 'brute' ? 0.4 : 1;
+      this.vx += f * 6.5 * k * (part === 'head' ? 1.3 : 1); this.vz -= r * 6 * k; this.vy += rnd(-6, 6) * k; this.slow = Math.max(this.slow, (this.type === 'brute' ? 0.12 : part === 'limb' ? 0.4 : 0.28) * Math.min(1, k)); this.flinchN = (this.flinchN + 1) & 3;
+    }
+    startAttack(state) { this.state = state; this.atk = 0; this.hit = false; this.atkN = (this.atkN + 1) & 7; this.say('attack'); }
+
+    /** Everything that host and clients share: attack clock, sounds, looking around, level of detail, pose. */
+    present(dt, players) {
+      this.stateT += dt; this.slow = Math.max(0, this.slow - dt);
+      if (this.atk >= 0) { this.atk += dt / this.atkDur; if (this.atk >= 1) { this.atk = -1; if (this.state === S_ATTACK || this.state === S_DOOR) this.state = S_CHASE; } }
+      if (this.gun) {
+        const aim = this.state === S_AIM; this.kick *= Math.exp(-9 * dt); if (!aim) this.glint = false; else if (!this.glint && this.stateT > 0.5) { this.glint = true; hooks.onGlint?.(this); }
+        this.wAim = clamp(this.wAim + (aim ? 1.9 : -2.4) * dt, 0, 1); // about half a second to lift it
+        if (aim && !authority) { let b = null, bd = 0.7; for (const p of players) if (p.alive) { const a = Math.abs(wrap(Math.atan2(p.pos.x - this.pos.x, p.pos.z - this.pos.z) - this.yaw)); if (a < bd) { bd = a; b = p; } } if (b) this.aimP.lerp(b.pos, 1 - Math.exp(-7 * dt)); }
+      }
+      this.human = damp(this.human, this.state === S_ACT || this.state === S_WAVE ? 1 : 0, this.state === S_REVEAL ? 9 : 5, dt); if (this.human < 0.01) this.human = 0;
+      let near = null, nd = 1e9; if (this.target && this.target.alive) near = this.target; else for (const p of players) if (p.alive) { const d = (p.pos.x - this.pos.x) ** 2 + (p.pos.z - this.pos.z) ** 2; if (d < nd) { nd = d; near = p; } }
+      let ly = 0, lp = 0;
+      if (near) { const dx = near.pos.x - this.pos.x, dz = near.pos.z - this.pos.z, d = Math.hypot(dx, dz); nd = d; if (d < 30 || this.human) { ly = clamp(wrap(Math.atan2(dx, dz) - this.yaw), -1.1, 1.1); lp = clamp(Math.atan2(near.pos.y - this.head.y, Math.max(0.6, d)), -0.7, 0.6); } } else nd = 99;
+      this.lookY = damp(this.lookY, ly, 5, dt); this.lookP = damp(this.lookP, lp, 5, dt); this.wantReach = this.climbT >= 0 ? 1 : this.state === S_DOOR ? 0.8 : nd < 7 ? 1 : nd < 12 ? 0.55 : 0;
+      if (this.state === S_WAVE || this.state === S_ACT) {
+        if ((this.helpT -= dt) < 0) { this.helpT = rnd(3.6, 5.5); this.calling = true; hooks.onSound?.('help', this.head, this); } if (this.helpT < 2.4) this.calling = false;
+      } else if ((this.groanT -= dt) < 0 && this.state !== S_AIM) { this.groanT = this.type === 'runner' ? rnd(2.5, 6) : rnd(4, 11); this.say('groan'); }
+      const L = lodEye ? Math.hypot(lodEye.x - this.pos.x, lodEye.z - this.pos.z) : 0;
+      this.setLod(L > LOD_D + (this.lod ? -1 : 1) ? 1 : 0); this.mesh.castShadow = L < (tier === 'high' ? 45 : 28);
+      this.skip += dt; if (L > 38 && ((this.id + tick) & 1)) return; // far away: half rate
+      this.animate(Math.min(this.skip, 0.1)); this.skip = 0;
+    }
+
+    // -------------------------------------------------------------- AI (host only)
+    raiseGun() { this.state = S_AIM; this.stateT = 0; this.shots = 1 + ((Math.random() * 3) | 0); this.nextShot = RAISE; this.aimP.copy(this.target.pos); this.say('aim'); }
+    lower(wait) { if (this.state !== S_AIM) return; this.state = S_CHASE; this.stateT = 0; this.shots = 0; this.cool = wait; this.sideT = 0; }
+    /** One poor shot. The aim trails behind somebody who keeps moving, so running sideways is a good answer. */
+    fire(T, dist, diff) {
+      const P = this.pos, a = v5.copy(P).setY(P.y + 1.38), lag = Math.hypot(this.aimP.x - T.pos.x, this.aimP.z - T.pos.z), low = T.pos.y - (T.feet ?? T.pos.y - 1.6) < 1.4 ? 0.8 : 1;
+      const chance = lerp(0.32, 0.17, clamp((dist - 6) / 18, 0, 1)) * (0.9 + 0.3 * diff) * clamp(1 - lag / 1.5, 0.2, 1) * low, on = Math.random() < chance;
+      const dx = this.aimP.x - P.x, dz = this.aimP.z - P.z, l = Math.hypot(dx, dz) || 1, end = v6;
+      if (on) end.set(T.pos.x, T.pos.y - 0.4, T.pos.z); else { const o = rnd(0.42, 0.75 + dist * 0.045) * (Math.random() < 0.5 ? -1 : 1); end.set(this.aimP.x + (dz / l) * o, this.aimP.y + rnd(-0.55, 0.6), this.aimP.z - (dx / l) * o); }
+      const d = v4.subVectors(end, a), n = d.length() || 1; d.divideScalar(n); const max = on ? n : 70, w = world.raycast(a, d, max, shotHit); let hit = on;
+      if (w && w.distance < max - 0.05) { hit = false; end.copy(w.point); } else end.copy(a).addScaledVector(d, max);
+      this.kick = 1; this.shots--; hooks.onShot?.(this, end, hit ? T.id : null, Math.round(rnd(this.T.shot[0], this.T.shot[1])));
+    }
+    /** Keeps a distance, lifts the gun when it sees somebody, and shuffles about between the shots. Returns the wanted speed, or -1 for the usual walk. */
+    gunner(dt, dist, players, diff) {
+      const T = this.target, P = this.pos;
+      if (this.state === S_AIM) {
+        const k = 1 - Math.exp(-6 * dt); this.aimP.lerp(T.pos, k); this.hold = true;
+        if (dist < 2.6) { this.lower(0.3); return -1; }
+        if (this.shots <= 0) { if (this.stateT > this.nextShot) this.lower(rnd(2.6, 4.6) - 0.9 * diff); } else if (this.stateT >= this.nextShot) {
+          const off = Math.abs(wrap(Math.atan2(this.aimP.x - P.x, this.aimP.z - P.z) - this.yaw));
+          if (off < 0.35) { this.fire(T, dist, diff); this.nextShot = this.stateT + rnd(0.42, 0.7); } else if (this.stateT > this.nextShot + 1.5) this.lower(0.8);
+        } else if (!this.los && this.stateT < 0.5) this.lower(0.5);
+        return 0;
+      }
+      if (this.atk >= 0 || !this.los || dist > 24 || dist < 4.5) return -1;
+      if (this.cool <= 0) { let n = 0; for (const z of list) if (z.alive && z.state === S_AIM) n++; if (n < maxAimers) { this.raiseGun(); this.hold = true; return 0; } this.cool = rnd(0.3, 0.8); }
+      if (dist > this.range) return -1;
+      if ((this.sideT -= dt) <= 0) { // pick a few steps to the side
+        this.sideT = rnd(1, 2.2); const dx = (T.pos.x - P.x) / dist, dz = (T.pos.z - P.z) / dist, f = dist < 8 ? -0.7 : 0.3; if (Math.random() < 0.35) this.sideD *= -1; this.sideOk = false;
+        for (let i = 0; i < 2 && !this.sideOk; i++) { const x = P.x + dz * this.sideD * 1.8 + dx * f * 1.6, z = P.z - dx * this.sideD * 1.8 + dz * f * 1.6; if (nav.clear(P.x, P.z, x, z)) { this.sideOk = true; this.sideX = x; this.sideZ = z; } else this.sideD *= -1; }
+      }
+      this.hold = true; return this.sideOk && Math.hypot(this.sideX - P.x, this.sideZ - P.z) > 0.25 ? this.pace * 0.75 : 0;
+    }
+    choose(players) {
+      let best = null, bs = 1e9; const k = nav.nodeAt(this.pos.x, this.pos.y, this.pos.z, 6);
+      for (const p of players) {
+        if (!p.alive) continue; const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z), f = nav.field(p.id); let s = f && f.ready && k >= 0 && f.dist[k] < 1e8 ? f.dist[k] * 0.1 : d * 1.6;
+        if (p.safe) s = s * 1.25 + 6; if (this.target && p.id === this.target.id) s *= 0.8; if (s < bs) { bs = s; best = p; }
+      }
+      this.target = best; this.pathDist = bs;
+    }
+    steer() {
+      const T = this.target, tx = T.pos.x, tz = T.pos.z, x = this.pos.x, z = this.pos.z; this.doorIx = 0; this.rise = 0;
+      const f = nav.field(T.id); let k = nav.nodeAt(x, this.pos.y, z, 8); const flat = k < nav.n && !(f && f.want >= nav.n);
+      if (flat && this.detour <= 0 && this.dist < 18 && nav.clear(x, z, tx, tz)) { this.way.set(tx, 0, tz); return; }
+      if (!f || !f.ready || k < 0) { this.way.set(tx, 0, tz); return; }
+      const D = f.dist, w = nav.w; let wx = nav.cx(k), wz = nav.cz(k), n = 0; const max = this.detour > 0 ? 3 : 16; let raised = k >= nav.n;
+      for (; n < max; n++) {
+        let b = -1, bd = D[k]; const l = nav.links.get(k); if (l) for (let i = 0; i < l.length; i += 3) if (l[i + 1] && nav.free[l[i]] && D[l[i]] < bd && D[l[i]] + l[i + 1] <= D[k] + 1) { bd = D[l[i]]; b = l[i]; }
+        if (b >= nav.n) raised = true; if (k < nav.n && !(b >= 0 && bd + 45 <= D[k])) for (let e = 0; e < 8; e++) { const m = k + nav.off[e]; if (!nav.free[m] || D[m] >= bd) continue; if (e > 3 && (!nav.free[k + (e === 4 || e === 6 ? 1 : -1)] || !nav.free[k + (e < 6 ? w : -w)])) continue; bd = D[m]; b = m; }
+        if (b < 0) break; const q = nav.door[b];
+        if (raised) { // stairs, crates, ledges: node by node
+          const up = nav.Y[b] - nav.Y[k]; if (n > 0 && (n > 1 || Math.abs(up) > 0.5)) break;
+          const px = nav.cx(k), pz = nav.cz(k); wx = nav.cx(b); wz = nav.cz(b); k = b; if (up > 0.5) { this.rise = nav.Y[b]; n++; break; } if (up < -0.5) { wx += (wx - px) * 0.9; wz += (wz - pz) * 0.9; n = 99; break; } continue; // over the edge: do not turn back halfway
+        }
+        if (q && nav.closed[q]) { // a closed door is in the way
+          const d = doors()[q - 1], sd = Math.sign((x - d.pos.x) * d.normal.x + (z - d.pos.z) * d.normal.z) || 1, lx = -d.normal.z, lz = d.normal.x, side = clamp((x - d.pos.x) * lx + (z - d.pos.z) * lz, -0.55, 0.55);
+          if (n < 5) { wx = d.pos.x + d.normal.x * sd * 0.72 + lx * side; wz = d.pos.z + d.normal.z * sd * 0.72 + lz * side; this.doorIx = q; } break;
+        }
+        const cx = nav.cx(b), cz = nav.cz(b); if (n > 0 && !nav.clear(x, z, cx, cz)) break; wx = cx; wz = cz; k = b;
+      }
+      if (!this.doorIx && !this.rise && D[k] === 0 && (n === 0 || raised)) { wx = tx; wz = tz; }
+      this.way.set(wx, 0, wz);
+    }
+    ai(dt, players, diff) {
+      const P = this.pos; if ((this.retarget -= dt) <= 0) { this.retarget = rnd(0.5, 0.9); this.choose(players); }
+      if (this.target && !this.target.alive) { this.target = null; this.retarget = 0; }
+      const T = this.target; let want = 0, wx = 0, wz = 0, face = null, own = -1; this.cool -= dt; this.detour -= dt; this.hold = false;
+      if (T) {
+        const dx = T.pos.x - P.x, dz = T.pos.z - P.z, dist = this.dist = Math.hypot(dx, dz), dy = (T.feet ?? T.pos.y - 1.6) - P.y;
+        if ((this.losT -= dt) <= 0) { this.losT = this.dist < 4 ? 0.12 : 0.35; this.los = dist < 50 && eyeLos(v1.copy(P).setY(P.y + (this.crawl ? 0.5 : 1.45)), T.pos); }
+        if ((this.think -= dt) <= 0) { this.think = rnd(0.1, 0.18); this.steer(); }
+        if (this.state === S_ACT || this.state === S_WAVE) {
+          this.actT += dt; if ((dist < this.revealAt && this.los) || dist < 6 || this.actT > 45) this.reveal();
+          else if (this.state === S_WAVE) { face = T.pos; if (this.stateT > this.phase) { this.state = S_ACT; this.stateT = 0; this.phase = rnd(1.8, 3.6); } } else if (this.los && dist < 42 && this.stateT > (this.phase || 0.1)) { this.state = S_WAVE; this.stateT = 0; this.phase = rnd(2.6, 5); this.helpT = Math.min(this.helpT, 0.3); } else want = this.los ? 1.05 * (0.55 + 0.45 * Math.sin(now * 1.9 + this.seed)) : 1.5;
+        } else if (this.state === S_REVEAL) { face = T.pos; if (this.stateT > 0.62) { this.state = S_CHASE; this.stateT = 0; } } else {
+          const reach = this.crawl ? 1.15 : this.T.reach, busy = this.atk >= 0; want = this.crawl ? 0.75 : this.pace * (1 + (this.type === 'walker' ? 0.35 : 0.1) * diff);
+          if (this.gun) { own = this.gunner(dt, dist, players, diff); if (own >= 0) { want = own; if (own === 0) face = T.pos; } }
+          if (this.type === 'walker' && dist < 5 && this.los && !this.crawl) want *= 1.35; // last metres
+          const door = this.doorIx ? doors()[this.doorIx - 1] : null;
+          if (own >= 0) { /* busy with the gun */ } else if (door && nav.closed[this.doorIx]) {
+            const n = Math.abs((P.x - door.pos.x) * door.normal.x + (P.z - door.pos.z) * door.normal.z), l = Math.abs((P.z - door.pos.z) * door.normal.x - (P.x - door.pos.x) * door.normal.z);
+            if (n < 1.25 && l < 1.05) { want = n > 0.95 ? 0.5 : 0; face = door.pos; if (!busy && this.cool <= 0) { this.startAttack(S_DOOR); this.cool = this.atkDur + rnd(0.05, 0.5); } }
+          } else if (dist < reach + 0.15 && this.los && Math.abs(dy) < 1.9) { face = T.pos; if (dist < reach * 0.72) want = 0; if (!busy && this.cool <= 0) { this.startAttack(S_ATTACK); this.cool = this.atkDur + rnd(0.1, 0.45); } } else if (!busy && this.type === 'runner' && dist < 3 && dist > 2 && this.los && this.cool <= 0) { this.startAttack(S_ATTACK); this.cool = this.atkDur + rnd(0.2, 0.5); }
+          if (busy) {
+            if (this.state === S_DOOR) want = 0; else if (this.type !== 'runner' && this.type !== 'deceiver') want *= 0.55; if (dist < reach * 0.62) want = 0;
+            if (!this.hit && this.atk > 0.4) {
+              this.hit = true;
+              if (this.state === S_DOOR) { if (door && nav.closed[this.doorIx]) hooks.onDoorHit?.(this, door.id, Math.round(this.T.door * (0.85 + 0.4 * diff))); } else {
+                const f = (dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / (dist || 1);
+                if (dist < reach + 0.2 && f > 0.35 && Math.abs(dy) < 2 && eyeLos(v1.copy(P).setY(P.y + (this.crawl ? 0.5 : 1.45)), T.pos)) hooks.onAttack?.(this, T.id, Math.round(this.T.dmg * (0.85 + 0.45 * diff)));
+              }
+            }
+          }
+          if (this.wCrawl > 0.05 && this.wCrawl < 0.9) want = 0;
+        }
+        if (this.slow > 0) want *= 0.25;
+        wx = this.way.x - P.x; wz = this.way.z - P.z; if (own > 0) { wx = this.sideX - P.x; wz = this.sideZ - P.z; } const wl = Math.hypot(wx, wz); if (wl > 0.05) { wx /= wl; wz /= wl; } else { wx = wz = 0; if (!face) want = 0; }
+        if (this.detour > 0 && this.state === S_CHASE && own < 0) { const s = this.bad ? 0.7 : -0.7, ox = wx; wx = wx + wz * s; wz = wz - ox * s; const l = Math.hypot(wx, wz) || 1; wx /= l; wz /= l; }
+      } else { this.dist = 99; this.lower(1); }
+      if (this.climbT >= 0) { this.climb(dt); return; }
+      if (T && this.state === S_CHASE && this.atk < 0 && this.wCrawl < 0.9 && own < 0) {
+        const l = Math.hypot(this.way.x - P.x, this.way.z - P.z);
+        if (this.rise > P.y + 0.45 && l < 0.85) { this.startClimb(this.way.x, this.rise, this.way.z); return; }
+        // the target stands on something the grid does not know: scramble up right below it
+        const h = (T.feet ?? T.pos.y - 1.6) - P.y; if (this.dist < 1.9 && h > 1.1 && h < 3.2) { if ((this.below += dt) > 2.2) { const q = 0.55 / (this.dist || 1); this.startClimb(T.pos.x + (P.x - T.pos.x) * Math.min(1, q), P.y + h, T.pos.z + (P.z - T.pos.z) * Math.min(1, q)); return; } } else this.below = 0;
+      }
+      // body turns towards the way it goes; it can only walk where it (almost) looks
+      if (want > 0.05 || face) { const ty = face && want < 0.6 ? Math.atan2(face.x - P.x, face.z - P.z) : Math.atan2(wx, wz), d = wrap(ty - this.yaw), r = (this.type === 'walker' ? 2.6 : this.type === 'brute' ? 2.2 : this.type === 'shooter' ? 4 : 7) * dt; this.yaw = wrap(this.yaw + clamp(d * (1 - Math.exp(-6 * dt)), -r, r)); want *= clamp(Math.cos(d) * 1.2, 0.12, 1); }
+      // staggering makes the walk uneven
+      if (this.limp > 0.3 && !this.crawl && this.state === S_CHASE) want *= 0.82 + 0.36 * Math.max(0, Math.cos(TAU * (this.ph + this.bad * 0.5 + 0.2)));
+      let mx = wx * want, mz = wz * want;
+      for (const o of list) { // keep some distance
+        if (o === this || !o.alive) continue; const dx = P.x - o.pos.x, dz = P.z - o.pos.z, R = 0.34 * (this.width + o.width) + 0.08, d2 = dx * dx + dz * dz; if (d2 > R * R) continue;
+        const d = Math.sqrt(d2) || 0.01, k = (1 - d / R) * 3.2; mx += (dx / d) * k + (dz / d) * k * 0.3; mz += (dz / d) * k - (dx / d) * k * 0.3;
+      }
+      for (const p of players) { if (!p.alive) continue; const dx = P.x - p.pos.x, dz = P.z - p.pos.z, d = Math.hypot(dx, dz) || 0.01, R = 0.62 * this.width; if (d < R && Math.abs(p.pos.y - 1.6 - P.y) < 1.5) { mx += (dx / d) * (R - d) * 9; mz += (dz / d) * (R - d) * 9; } }
+      const ac = this.type === 'walker' ? 6 : 9; this.vel.x = damp(this.vel.x, mx, ac, dt); this.vel.z = damp(this.vel.z, mz, ac, dt);
+      const ox = P.x, oz = P.z, oy = P.y; P.x += this.vel.x * dt; P.z += this.vel.z * dt; const c = world.collide(P, 0.33 * (this.width > 1 ? 1.12 : 1), 1.7); let fy = c.floorY; if (!Number.isFinite(fy)) fy = world.heightAt(P.x, P.z); this.floor = fy;
+      if (oy - fy > 0.45) { this.fallV += 15 * dt; P.y = Math.max(fy, oy - this.fallV * dt); } else { this.fallV = 0; P.y = damp(oy, fy, 14, dt); }
+      const rx = (P.x - ox) / dt, rz = (P.z - oz) / dt, rs = Math.hypot(rx, rz); if (rs < Math.hypot(this.vel.x, this.vel.z) * 0.98) { this.vel.x = lerp(this.vel.x, rx, 0.4); this.vel.z = lerp(this.vel.z, rz, 0.4); }
+      this.speed = damp(this.speed, Math.max(0, Math.min(rs, rx * Math.sin(this.yaw) + rz * Math.cos(this.yaw) + 0.1)), 10, dt); if (this.speed < 0.02) this.speed = 0;
+      // not getting anywhere?
+      const moving = T && (this.state === S_CHASE || this.state === S_ACT) && this.dist > 2 && !this.doorIx && !this.hold;
+      if (!moving || Math.hypot(P.x - this.ax, P.z - this.az) > (this.crawl ? 0.35 : 0.6)) { if (moving && this.stuck < 0.8) this.fails = Math.max(0, this.fails - dt * 2); this.ax = P.x; this.az = P.z; this.stuck = 0; } else if ((this.stuck += dt) > 1.8) {
+        this.stuck = 0; this.fails++; this.detour = rnd(0.6, 1.3); this.bad ^= 1; if (this.fails > 3) { this.fails = 0; this.unstick(players); }
+      }
+      if (this.crawl === 0 && P.y < world.heightAt(P.x, P.z) - 1) P.y = world.heightAt(P.x, P.z);
+    }
+    startClimb(x, y, z) { this.climbT = 0; this.below = 0; this.rise = 0; this.c0 = this.c0 || new V3(); this.c1 = this.c1 || new V3(); this.c0.copy(this.pos); this.c1.set(x, y, z); this.climbDur = 0.55 + Math.max(0, y - this.pos.y) * (this.type === 'walker' || this.type === 'brute' ? 0.75 : 0.4); }
+    climb(dt) { // up first, then over the edge
+      this.climbT += dt / this.climbDur; const t = Math.min(1, this.climbT), a = this.c0, b = this.c1, u = smooth(t / 0.75), f = smooth((t - 0.45) / 0.55), P = this.pos;
+      P.set(lerp(a.x, b.x, f), lerp(a.y, b.y, u), lerp(a.z, b.z, f)); this.floor = P.y; this.vel.set(0, 0, 0); this.speed = 0.5; this.yaw = wrap(this.yaw + wrap(Math.atan2(b.x - a.x, b.z - a.z) - this.yaw) * (1 - Math.exp(-8 * dt)));
+      if (t >= 1) { this.climbT = -1; this.think = 0; this.stuck = 0; this.ax = P.x; this.az = P.z; this.fallV = 0; }
+    }
+    unstick(players) { // out of sight: step to a nearby reachable cell
+      const k = nav.nearest(this.pos.x + rnd(-1.5, 1.5), this.pos.z + rnd(-1.5, 1.5)); if (k < 0) return;
+      for (const p of players) if (p.alive && Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z) < 25 && eyeLos(p.pos, this.head)) return;
+      this.pos.x = nav.cx(k); this.pos.z = nav.cz(k); this.pos.y = this.floor = world.heightAt(this.pos.x, this.pos.z);
+    }
+    reveal() { if (this.state === S_REVEAL) return; this.state = S_REVEAL; this.stateT = 0; this.say('scream'); this.cool = 0; }
+
+    // -------------------------------------------------------------- death
+    torsoQ(out) { const r = this.rp; v1.addVectors(r[3], r[4]).multiplyScalar(0.5).sub(v2.addVectors(r[9], r[10]).multiplyScalar(0.5)); v3.subVectors(r[3], r[4]); return limbQ(v1, v3, out); }
+    die(dir, part) {
+      this.alive = false; this.state = part === 'head' ? S_DEADHEAD : S_DEAD; this.deadT = 0; this.asleep = false; this.acc = 0; this.atk = -1; this.shots = 0;
+      if (this.gun) { this.gunFloor = this.floor; this.gunYaw = rnd(0, TAU); this.gunDown = false; this.gunV.set((dir ? dir.x : 0) * 0.8 + rnd(-0.6, 0.6), 0.6, (dir ? dir.z : 0) * 0.8 + rnd(-0.6, 0.6)); }
+      if (this.mesh.visible) this.setLod(this.lod);
+      const s = this.scale, jx = dir ? dir.x : -Math.sin(this.yaw), jz = dir ? dir.z : -Math.cos(this.yaw), k = 1 / 60, fall = Math.random(); this.deathDir = Math.round((Math.atan2(jx, jz) / TAU) * 16) & 15;
+      for (let i = 0; i < NB; i++) { this.dq[i].copy(this.wq[i]); this.dp[i].copy(this.wp[i]).multiplyScalar(s).add(this.pos); }
+      for (let i = 0; i < RP.length; i++) {
+        const p = this.rp[i].copy(this.dp[RP[i]]); if (i === 2) p.y += 0.07;
+        const upper = i < 5 ? 1 : i < 9 ? 0.7 : 0.1, w = (i === 2 && part === 'head' ? 2 : upper) * (this.type === 'brute' ? 0.45 : 1) * (0.7 + fall * 0.6), im = 1.7 * w;
+        this.ro[i].set(p.x - (this.vel.x * 0.9 + jx * im + rnd(-0.3, 0.3)) * k, p.y - (0.2 * upper + rnd(-0.1, 0.1)) * k, p.z - (this.vel.z * 0.9 + jz * im + rnd(-0.3, 0.3)) * k);
+      }
+      { const b = Math.random() < 0.5 ? 11 : 12; this.ro[b].x += jx * 0.03; this.ro[b].z += jz * 0.03; }
+      for (let i = 0; i < LINKS.length; i++) this.rest[i] = this.rp[LINKS[i][0]].distanceTo(this.rp[LINKS[i][1]]);
+      this.torsoQ(this.B0).invert(); this.hipOff.subVectors(this.dp[HIPS], this.rp[0]); this.near.length = 0;
+      for (const c of world.colliders) if (c.minX < this.pos.x + 3 && c.maxX > this.pos.x - 3 && c.minZ < this.pos.z + 3 && c.maxZ > this.pos.z - 3) this.near.push(c);
+    }
+    sep(a, b, d, min) {
+      const p = this.rp[a], q = this.rp[b], dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-4; if (min && l >= d) return;
+      const k = (l - d) / l / (RM[a] + RM[b]), ka = k * RM[a], kb = k * RM[b]; p.x += dx * ka; p.y += dy * ka; p.z += dz * ka; q.x -= dx * kb; q.y -= dy * kb; q.z -= dz * kb;
+    }
+    ragStep() {
+      const P = this.rp, O = this.ro, h = 1 / 60, drag = this.deadT < 1.4 ? 0.99 : 0.94, sc = this.scale * this.width;
+      for (let i = 0; i < P.length; i++) { const p = P[i], o = O[i], x = clamp((p.x - o.x) * drag, -0.2, 0.2), y = clamp((p.y - o.y) * drag, -0.2, 0.2), z = clamp((p.z - o.z) * drag, -0.2, 0.2); o.copy(p); p.x += x; p.y += y - 9.81 * h * h; p.z += z; }
+      for (let it = 0; it < 7; it++) {
+        for (let i = 0; i < LINKS.length; i++) this.sep(LINKS[i][0], LINKS[i][1], this.rest[i], false);
+        for (let i = 0; i < MINS.length; i++) this.sep(MINS[i][0], MINS[i][1], MINS[i][2] * this.scale, true);
+        v1.subVectors(P[3], P[4]); v2.subVectors(P[1], P[0]); v3.crossVectors(v1, v2).normalize(); // torso forward: left x up
+        for (let s = 0; s < 2; s++) {
+          const H = P[9 + s], K = P[11 + s], F = P[13 + s], A = P[3 + s], E = P[5 + s], W = P[7 + s];
+          let k = (K.x - (H.x + F.x) / 2) * v3.x + (K.y - (H.y + F.y) / 2) * v3.y + (K.z - (H.z + F.z) / 2) * v3.z; if (k < 0.02) { k = (0.02 - k) * 0.35; K.addScaledVector(v3, k); F.addScaledVector(v3, -k * 0.5); H.addScaledVector(v3, -k * 0.5); }
+          k = (E.x - (A.x + W.x) / 2) * v3.x + (E.y - (A.y + W.y) / 2) * v3.y + (E.z - (A.z + W.z) / 2) * v3.z; if (k > 0) { E.addScaledVector(v3, -k * 0.3); W.addScaledVector(v3, k * 0.3); }
+        }
+        for (let i = 0; i < P.length; i++) this.contact(P[i], O[i], RR[i] * (i < 2 ? sc : this.scale));
+      }
+    }
+    contact(p, o, r) {
+      for (const c of this.near) {
+        const x0 = c.minX - r, x1 = c.maxX + r, z0 = c.minZ - r, z1 = c.maxZ + r, y0 = c.minY - r, y1 = c.maxY + r; if (p.x <= x0 || p.x >= x1 || p.z <= z0 || p.z >= z1 || p.y <= y0 || p.y >= y1) continue;
+        const a = p.x - x0, b = x1 - p.x, d = p.z - z0, e = z1 - p.z, u = y1 - p.y, m = Math.min(a, b, d, e, u);
+        if (m === u) { p.y = y1; o.x += (p.x - o.x) * 0.35; o.z += (p.z - o.z) * 0.35; } else if (m === a) p.x = x0; else if (m === b) p.x = x1; else if (m === d) p.z = z0; else p.z = z1;
+      }
+      const f = world.heightAt(p.x, p.z) + r; if (p.y < f) { p.y = f; o.x += (p.x - o.x) * 0.3; o.z += (p.z - o.z) * 0.3; o.y = p.y; }
+    }
+    follow(i, a, c, child, R) { v1.subVectors(this.dp[child], this.dp[i]).applyQuaternion(R).normalize(); v2.subVectors(this.rp[c], this.rp[a]).normalize(); this.wq[i].setFromUnitVectors(v1, v2).multiply(R).multiply(this.dq[i]); }
+    ragPose() {
+      const R = this.torsoQ(this.R).multiply(this.B0), W = this.wq, s = this.scale; this.wp[0].copy(this.hipOff).applyQuaternion(R).add(this.rp[0]).sub(this.pos).multiplyScalar(1 / s);
+      for (let i = 0; i <= CHEST; i++) W[i].multiplyQuaternions(R, this.dq[i]);
+      v1.subVectors(this.dp[HEAD], this.dp[CHEST]); v1.y += 0.07; v1.applyQuaternion(R).normalize(); v2.subVectors(this.rp[2], this.rp[1]).normalize(); q3.setFromUnitVectors(v1, v2).multiply(R);
+      for (const i of [NECK, HEAD, JAW]) W[i].multiplyQuaternions(q3, this.dq[i]);
+      for (let e = 0; e < 2; e++) {
+        W[CLAV[e]].multiplyQuaternions(R, this.dq[CLAV[e]]); this.follow(UPARM[e], 3 + e, 5 + e, FOARM[e], R); this.follow(FOARM[e], 5 + e, 7 + e, HAND[e], R); this.follow(THIGH[e], 9 + e, 11 + e, SHIN[e], R); this.follow(SHIN[e], 11 + e, 13 + e, FOOT[e], R);
+        for (const [c, p] of [[HAND[e], FOARM[e]], [FING[e], HAND[e]], [FOOT[e], SHIN[e]]]) { q2.copy(this.dq[p]).invert().multiply(this.dq[c]); W[c].multiplyQuaternions(W[p], q2); }
+      }
+      for (let i = 1; i < NB; i++) this.fk(i);
+      this.flush();
+    }
+    updateDead(dt) {
+      this.deadT += dt; this.dropGun(dt);
+      if (!this.asleep) { this.acc += dt; let n = 0; while (this.acc >= 1 / 60 && n++ < 3) { this.acc -= 1 / 60; this.ragStep(); } if (n > 3) this.acc = 0; this.ragPose(); if (this.deadT > 3.8) this.asleep = true; }
+      if (this.deadT > this.life || this.sink > 0) { this.sink += dt * 0.2; this.mesh.castShadow = this.sink < 0.1; this.mesh.matrix.elements[13] = this.pos.y - this.sink; this.mesh.matrixWorldNeedsUpdate = true; if (this.sink > 0.55) this.free(); }
+    }
+  }
+  for (let i = 0; i < POOL; i++) pool.push(new Zombie());
+  let tick = 0;
+  function take() {
+    for (const z of pool) if (!z.busy) return z;
+    let o = null; for (const z of list) if (!z.alive && (!o || z.deadT > o.deadT)) o = z; if (o) o.free(); return o;
+  }
+  const find = (id) => { for (const z of list) if (z.id === id) return z; return null; };
+  const newId = () => { for (let i = 0; i < 1023; i++) { const id = nextId; nextId = (nextId % 1023) + 1; if (!find(id)) return id; } return 0; };
+  const countAlive = () => { let n = 0; for (const z of list) if (z.alive) n++; return n; };
+  function add(id, type, x, z, yaw) { const o = take(); if (!o) return null; o.init(id, type, x, z, yaw); list.push(o); return o; }
+
+  // ================================================================ host
+  function spot(players, type) { // somewhere out of reach and preferably out of sight
+    let best = null, bs = -1e9; const S = world.enemySpawns, dec = type === 'deceiver';
+    for (let i = 0; i < 14; i++) {
+      let x, z; if (i < 8 && S.length) { const s = S[(Math.random() * S.length) | 0]; x = s.x + rnd(-2, 2); z = s.z + rnd(-2, 2); } else { x = nav.x0 + Math.random() * nav.w * CS; z = nav.z0 + Math.random() * nav.h * CS; }
+      const k = nav.nearest(x, z, 8); if (k < 0) continue; x = nav.cx(k); z = nav.cz(k); if (inHouse(x, z, 1)) continue;
+      let md = 1e9, seen = 0; v4.set(x, world.heightAt(x, z) + 1.5, z); for (const p of players) { if (!p.alive) continue; const d = Math.hypot(p.pos.x - x, p.pos.z - z); md = Math.min(md, d); if (d < 60 && eyeLos(p.pos, v4)) seen++; }
+      if (md === 1e9) md = 30; const s = (md < 15 ? -200 + md * 5 : 0) - (dec ? Math.abs(md - 32) * 1.2 : seen * 60 + Math.max(0, md - 30) * 0.6) + Math.random() * 14; if (s > bs) { bs = s; best = [x, z]; }
+    }
+    return best;
+  }
+  function spawn(type, count = 1, { difficulty = 0, players = [] } = {}) {
+    if (!TYPES[type] || !authority) return 0; const c = spot(players, type); if (!c) return 0; let n = 0;
+    for (let i = 0; i < count && countAlive() < cap; i++) {
+      let x = c[0], z = c[1];
+      for (let q = 0; q < 12 && i; q++) { const a = Math.random() * TAU, r = 0.9 + i * 0.35 + q * 0.1, k = nav.nearest(c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r, 4); if (k < 0) continue; x = nav.cx(k); z = nav.cz(k); let ok = !inHouse(x, z, 0.5); for (const o of list) if (o.alive && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.7) ok = false; if (ok) break; }
+      let yaw = Math.random() * TAU, bd = 1e9; for (const p of players) { const d = Math.hypot(p.pos.x - x, p.pos.z - z); if (p.alive && d < bd) { bd = d; yaw = Math.atan2(p.pos.x - x, p.pos.z - z) + rnd(-0.5, 0.5); } }
+      const o = add(newId(), type, x, z, yaw); if (!o) break; o.hp = o.maxHp = Math.round(TYPES[type].hp * (1 + 0.5 * difficulty)); n++;
+    }
+    return n;
+  }
+  function damage(z, amount, { part = 'body', dir = null, by = null } = {}) {
+    if (!z || !z.alive || !(amount > 0)) return { killed: false };
+    if (z.state === S_ACT || z.state === S_WAVE) z.reveal();
+    z.hp -= amount; if (amount >= 20 && z.hp > 0) z.lower(rnd(0.9, 1.7)); z.flinchBy(dir, part, clamp(amount / 34, 0.35, 1.7));
+    if (part === 'limb') { z.limbHurt += amount; if (z.type === 'walker' && !z.crawl && z.hp > 0 && z.limbHurt > z.maxHp * 0.42 && z.state !== S_DOOR) { z.crawl = 1; z.atk = -1; z.state = S_CHASE; } }
+    if (z.hp > 0) return { killed: false };
+    z.killer = by; z.killAt = now; kill(z, dir, part); hooks.onKill?.(z, part === 'head', by); return { killed: true };
+  }
+  function kill(z, dir, part) { z.headshot = part === 'head'; z.die(dir, part); let d = 0; for (const o of list) if (!o.alive) { d++; o.life = 9; } if (d > MAXDEAD) { let o = null; for (const q of list) if (!q.alive && !q.sink && (!o || q.deadT > o.deadT)) o = q; if (o) o.life = 0; } }
+
+  const shotHit = { point: new V3(), normal: new V3() }, capA = new V3(), capB = new V3(), hitR = { enemy: null, part: '', point: new V3(), distance: 0 };
+  function raycast(o, d, max = 200) {
+    let best = max, hz = null, part = '';
+    for (const z of list) {
+      if (!z.alive) continue; const cx = z.pos.x - o.x, cy = z.pos.y + 0.95 - o.y, cz = z.pos.z - o.z, t = cx * d.x + cy * d.y + cz * d.z, r2 = cx * cx + cy * cy + cz * cz - t * t; if (r2 > 2.6 || t < -1.7 || t - 1.7 > best) continue;
+      const s = z.scale, E = z.M.E, J = z.M.J;
+      for (const c of CAPS) {
+        const a = c[0], wide = c[3] === 'body' ? z.width * 1.02 : 1; capA.copy(z.wp[a]);
+        if (typeof c[1] === 'number') capB.copy(z.wp[c[1]]); else if (c[1] === 'head') { v1.copy(E.head).sub(J[HEAD]).applyQuaternion(z.wq[HEAD]); capB.copy(capA).addScaledVector(v1, 0.62); capA.addScaledVector(v1, 0.3); } else { capB.copy(E[c[1]]).sub(J[a]).applyQuaternion(z.wq[a]).add(capA); }
+        capA.multiplyScalar(s).add(z.pos); capB.multiplyScalar(s).add(z.pos); const h = rayCapsule(o, d, capA, capB, c[2] * s * wide);
+        if (h >= 0 && h < best) { best = h; hz = z; part = c[3]; }
+      }
+    }
+    if (!hz) return null; hitR.enemy = hz; hitR.part = part; hitR.distance = best; hitR.point.copy(d).multiplyScalar(best).add(o); return hitR;
+  }
+
+  // ================================================================ network
+  const enc = []; let hostOff = null, lastSnap = 0, ival = 0.07; const net = { t: 0 };
+  function pack(vals) { let bits = 0, nb = 0, s = ''; for (let i = 0; i < FIELDS.length; i++) { for (let b = FIELDS[i] - 1; b >= 0; b--) { bits = (bits << 1) | ((vals[i] >> b) & 1); if (++nb === 6) { s += ABC[bits]; bits = nb = 0; } } } return s; }
+  const got = new Array(FIELDS.length);
+  function unpack(str, at) { let i = at, nb = 0, cur = 0; for (let f = 0; f < FIELDS.length; f++) { let v = 0; for (let b = 0; b < FIELDS[f]; b++) { if (!nb) { cur = DEC[str.charCodeAt(i++) & 127]; if (cur < 0) return false; nb = 6; } v = (v << 1) | ((cur >> --nb) & 1); } got[f] = v; } return true; }
+  /** Header: 4 characters of host time in ms, then 12 characters per zombie. */
+  function snapshot() {
+    const ms = Math.floor(now * 1000) % 16777216, W = nav.w * CS, H = nav.h * CS; const head = ABC[ms >> 18] + ABC[(ms >> 12) & 63] + ABC[(ms >> 6) & 63] + ABC[ms & 63]; let s = head, n = 0;
+    for (const z of list) {
+      if (!z.alive && z.deadT > 2.5) continue; if (++n > PERSTR) break;
+      enc[0] = z.id; enc[1] = clamp(Math.round(((z.pos.x - nav.x0) / W) * 4095), 0, 4095); enc[2] = clamp(Math.round(((z.pos.z - nav.z0) / H) * 4095), 0, 4095); enc[3] = Math.round((wrap(z.yaw) / TAU) * 128) & 127; enc[4] = clamp(Math.round(z.speed * 6.8), 0, 63); enc[5] = TYPE_LIST.indexOf(z.type); enc[6] = z.state; enc[7] = z.crawl; enc[8] = z.atkN; enc[9] = z.flinchN; enc[10] = z.deathDir; enc[11] = clamp(Math.round((z.pos.y - world.heightAt(z.pos.x, z.pos.z)) * 8) + 8, 0, 255); s += pack(enc);
+    }
+    return [s];
+  }
+  const byDir = (k, o) => o.set(Math.sin((k / 16) * TAU), 0, Math.cos((k / 16) * TAU)), dirV = new V3();
+  function applySnapshot(strs) {
+    if (authority || !Array.isArray(strs)) return; const s = strs[0];
+    if (typeof s !== 'string' || s.length < 4) { if (!strs.length) clearLive(); return; } if ((s.length - 4) % ZCHARS || s.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(s)) return;
+    let ms = 0; for (let i = 0; i < 4; i++) ms = ms * 64 + DEC[s.charCodeAt(i)]; const T = ms / 1000; if (T === net.t) return;
+    const o = now - T; if (hostOff === null || Math.abs(o - hostOff) > 2) { hostOff = o; } else hostOff += (o - hostOff) * (o < hostOff ? 0.4 : 0.03);
+    if (lastSnap && now - lastSnap < 1) ival = lerp(ival, now - lastSnap, 0.1); lastSnap = now; net.t = T;
+    const W = nav.w * CS, H = nav.h * CS; for (const z of list) z.gone = true;
+    for (let i = 4; i < s.length; i += ZCHARS) {
+      if (!unpack(s, i)) return; const [id, qx, qz, qy, qs, ty, st, cr, an, fn, dd, qh] = got; let z = find(id); const x = nav.x0 + (qx / 4095) * W, y = nav.z0 + (qz / 4095) * H, yaw = (qy / 128) * TAU, dead = st === S_DEAD || st === S_DEADHEAD, type = TYPE_LIST[ty];
+      if (!type || st > S_AIM || (st === S_AIM && type !== 'shooter')) { const q = find(id); if (q) q.gone = false; continue; }
+      if (z && z.alive && z.type !== type) { z.free(); z = null; } if (z && !z.alive && !dead) { z.id = -1; z = null; } // the id was given to a new one
+      if (!z) { if (dead) continue; z = add(id, type, x, y, yaw); if (!z) continue; z.pos.y += (qh - 8) / 8; z.crawl = cr; z.wCrawl = cr; z.atkN = an; z.flinchN = fn; z.state = st; z.human = st === S_ACT || st === S_WAVE ? 1 : 0; z.speed = qs / 6.8; if (st === S_ATTACK || st === S_DOOR) z.state = S_CHASE; }
+      z.gone = false; if (!z.alive) continue;
+      const b = z.snaps[z.ns++ & 3]; b.t = T; b.x = x; b.z = y; b.yaw = yaw; b.sp = qs / 6.8; z.lift = (qh - 8) / 8;
+      if (dead) { byDir(dd, dirV); z.fatal = st === S_DEADHEAD ? 'head' : 'body'; z.vel.set(Math.sin(z.yaw) * z.speed, 0, Math.cos(z.yaw) * z.speed); kill(z, dirV, z.fatal); continue; }
+      z.crawl = cr;
+      if (fn !== z.flinchN) { v4.copy(dirV.set(-Math.sin(z.yaw), 0, -Math.cos(z.yaw))); z.flinchBy(v4, 'body', 0.9); z.flinchN = fn; }
+      if (an !== z.atkN) { z.startAttack(st === S_DOOR ? S_DOOR : S_ATTACK); z.atkN = an; }
+      if (st === S_REVEAL && z.state !== S_REVEAL && z.state !== S_CHASE) z.reveal(); else if (st === S_ACT || st === S_WAVE) { if (z.state !== st) { z.state = st; z.stateT = 0; } } else if (st === S_AIM) { if (z.state !== S_AIM) { z.state = S_AIM; z.stateT = 0; z.say('aim'); } } else if (st === S_CHASE && z.atk < 0) z.state = S_CHASE;
+    }
+    for (let i = list.length - 1; i >= 0; i--) { const z = list[i]; if (z.gone && z.alive) z.free(); }
+  }
+  function clearLive() { for (let i = list.length - 1; i >= 0; i--) if (list[i].alive) list[i].free(); }
+  function interpolate(z, dt) {
+    const T = now - hostOff - Math.max(0.12, ival * 1.7); let a = null, b = null, ta = -1e9, tb = 1e9;
+    for (const s of z.snaps) { if (s.t < 0) continue; if (s.t <= T && s.t > ta) { a = s; ta = s.t; } if (s.t > T && s.t < tb) { b = s; tb = s.t; } }
+    if (!a && !b) return; let x, y, yaw, sp;
+    if (a && b) { const k = (T - ta) / (tb - ta); x = lerp(a.x, b.x, k); y = lerp(a.z, b.z, k); yaw = a.yaw + wrap(b.yaw - a.yaw) * k; sp = lerp(a.sp, b.sp, k); } else if (b) { x = b.x; y = b.z; yaw = b.yaw; sp = b.sp; } else { const k = Math.min(T - ta, 0.18); x = a.x + Math.sin(a.yaw) * a.sp * k; y = a.z + Math.cos(a.yaw) * a.sp * k; yaw = a.yaw; sp = a.sp; }
+    const far = Math.abs(x - z.pos.x) + Math.abs(y - z.pos.z) > 3; z.pos.x = far ? x : damp(z.pos.x, x, 28, dt); z.pos.z = far ? y : damp(z.pos.z, y, 28, dt); z.yaw = wrap(z.yaw + wrap(yaw - z.yaw) * (1 - Math.exp(-16 * dt))); z.speed = damp(z.speed, sp, 14, dt);
+    z.floor = world.heightAt(z.pos.x, z.pos.z) + z.lift; z.pos.y = far ? z.floor : damp(z.pos.y, z.floor, 12, dt);
+  }
+
+  // ================================================================ frame
+  let closedKey = 0;
+  function update(dt, { players = [], difficulty = 0, eye = null, aimers = 2 } = {}) {
+    maxAimers = aimers;
+    if (!(dt > 0)) return; dt = Math.min(dt, 0.1); now += dt; tick++;
+    lodEye = eye || api.eye || (players.length ? players[0].pos : null);
+    let key = 0; const D = doors(); for (let i = 0; i < D.length; i++) { const c = !D[i].open && D[i].hp > 0 ? 1 : 0; nav.closed[i + 1] = c; key |= c << i; } if (key !== closedKey) { closedKey = key; nav.epoch++; for (const z of list) z.think = 0; }
+    if (authority) { for (const p of players) if (p.alive) { v4.set(p.pos.x, p.pos.y - 1.05, p.pos.z); const y = world.collide(v4, 0.05, 0.5).floorY; p.feet = Number.isFinite(y) ? y : p.pos.y - 1.6; } nav.update(players, now, 3000); }
+    for (let i = list.length - 1; i >= 0; i--) { const z = list[i]; if (!z) continue; if (!z.alive) { z.updateDead(dt); continue; } if (authority) z.ai(dt, players, difficulty); else if (hostOff !== null) interpolate(z, dt); z.present(dt, players); }
+  }
+  function setAuthority(b) {
+    b = !!b; if (b === authority) return; authority = b; hostOff = null; lastSnap = 0; net.t = 0;
+    if (b) for (const z of list) { nextId = Math.max(nextId, (z.id % 1023) + 1); if (z.alive) { z.hp = z.maxHp * 0.8; z.vel.set(0, 0, 0); z.think = z.retarget = 0; z.cool = 0.5; z.climbT = -1; z.fallV = 0; z.target = null; z.ax = z.pos.x; z.az = z.pos.z; z.hit = true; z.shots = 0; z.nextShot = z.stateT + 0.4; } } else for (const z of list) z.target = null;
+  }
+  function reset() { for (let i = list.length - 1; i >= 0; i--) list[i].free(); hostOff = null; lastSnap = 0; net.t = 0; for (const f of nav.fields) f.ready = false; nav.job = null; for (const f of nav.fields) { f.goal = -1; f.at = -9; } }
+  /** Shows one body per material close to the start, so that textures and shaders reach the GPU before play. */
+  function prewarm(on) {
+    if (!on) { reset(); for (const z of pool) z.mesh.frustumCulled = true; return; }
+    const s = world.playerStart.pos; let i = 0; for (const n of MODELS) { const M = models[n], z = pool[i]; if (!z) break; z.init(1000 + i, 'walker', s.x + (i - 2.5) * 0.8, s.z - 4, 0); z.M = M; z.lod = -1; z.setLod(0); z.mesh.material = M.mats[0]; z.mesh.frustumCulled = false; z.animate(0.016); list.push(z); i++; }
+  }
+
+  Object.assign(api, { list, cap, types: TYPES, spawn, raycast, damage, find, setAuthority, update, snapshot, applySnapshot, reset, prewarm, nav, models, pool, S_AIM, eye: null, get now() { return now; }, debugAdd: add, tickNow: (dt) => { now += dt; } });
+  Object.defineProperty(api, 'alive', { get: countAlive });
+  onProgress(1);
+  return api;
+}

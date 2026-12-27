@@ -1,0 +1,365 @@
+// All sounds are synthesised once into buffers, then played as cheap one-shot voices.
+const MAX_VOICES = 30;
+
+// ---- small offline DSP kit -------------------------------------------------
+const rnd = () => Math.random() * 2 - 1;
+const make = (sr, sec, f) => { const n = Math.ceil(sr * sec), a = new Float32Array(n); f(a, n); return a; };
+function noise(a, sr, { at = 0, amp = 1, decay, attack = 0.0003, lp0 = 18000, lp1 = lp0, sweep = decay, hp = 0 }) {
+  let l1 = 0, l2 = 0, h = 0; const s0 = (at * sr) | 0, hk = 1 - Math.exp(-2 * Math.PI * hp / sr);
+  const end = Math.min(a.length, s0 + ((attack + decay * 8) * sr | 0));
+  for (let i = s0; i < end; i++) {
+    const t = (i - s0) / sr, k = 1 - Math.exp(-2 * Math.PI * (lp1 + (lp0 - lp1) * Math.exp(-t / sweep)) / sr);
+    l1 += (rnd() - l1) * k; l2 += (l1 - l2) * k; h += (l2 - h) * hk;
+    a[i] += (l2 - (hp ? h : 0)) * amp * Math.min(1, t / attack) * Math.exp(-t / decay);
+  }
+}
+function tone(a, sr, { at = 0, amp = 1, f0, f1 = f0, sweep = 0.05, decay, attack = 0.0005, shape = 0 }) {
+  let ph = Math.random() * 0.3; const s0 = (at * sr) | 0, end = Math.min(a.length, s0 + ((attack + decay * 8) * sr | 0));
+  for (let i = s0; i < end; i++) {
+    const t = (i - s0) / sr; ph += (f1 + (f0 - f1) * Math.exp(-t / sweep)) / sr;
+    let v = Math.sin(ph * 2 * Math.PI); if (shape) v = Math.tanh(v * shape);
+    a[i] += v * amp * Math.min(1, t / attack) * Math.exp(-t / decay);
+  }
+}
+const metal = (a, sr, at, base, amp, decay) => [1, 1.52, 2.31, 3.17, 4.43].forEach((r, i) =>
+  tone(a, sr, { at, f0: base * r * (1 + rnd() * 0.015), amp: amp / (1 + i * 0.7), decay: decay / (1 + i * 0.5) }));
+function finish(a, sr, peak = 0.9, drive = 0) {
+  let m = 0; const n = a.length, fade = Math.min(n, sr * 0.02 | 0);
+  if (drive) for (let i = 0; i < n; i++) a[i] = Math.tanh(a[i] * drive);
+  let dc = 0; for (let i = 0; i < n; i++) { dc += (a[i] - dc) * 0.002; a[i] -= dc; m = Math.max(m, Math.abs(a[i])); }
+  for (let i = 0; i < n; i++) a[i] *= peak / (m || 1) * Math.min(1, (n - i) / fade);
+  return a;
+}
+
+// Voice: a rough glottal pulse and breath through three moving formants. All curves are functions of 0..1.
+function voice(a, sr, { at = 0, dur, f0, F, amp = 1, breath = 0.25, growl = 0.3, env }) {
+  const s0 = at * sr | 0, n = Math.min(a.length - s0, dur * sr | 0), y = new Float64Array(6), B = [90, 130, 210], G = [1, 0.7, 0.35];
+  const c = new Float64Array(9); let ph = 0, jit = 1, sub = 0, br = 0;
+  for (let i = 0; i < n; i++) {
+    const u = i / n;
+    if (i % 64 === 0) {
+      const f = F(u);
+      for (let k = 0; k < 3; k++) {
+        const R = Math.exp(-Math.PI * B[k] / sr), th = 2 * Math.PI * f[k] / sr;
+        c[k * 3] = 2 * R * Math.cos(th); c[k * 3 + 1] = -R * R; c[k * 3 + 2] = (1 - R) * Math.sqrt(1 - 2 * R * Math.cos(2 * th) + R * R);
+      }
+      br += (Math.random() - br) * 0.2;
+    }
+    ph += f0(u) * jit / sr;
+    if (ph >= 1) { ph -= 1; jit = 1 + rnd() * 0.05; sub ^= 1; } // irregular pulses sound dry and hoarse
+    const p = ph < 0.6 ? Math.sin(Math.PI * ph / 0.6) ** 2 - 0.5 : -0.5 - (ph < 0.68 ? 1.2 * (1 - (ph - 0.6) / 0.08) : 0);
+    const x = p * (sub ? 1 : 1 - growl) + rnd() * breath * (0.6 + br);
+    let o = 0;
+    for (let k = 0; k < 3; k++) { const v = x * c[k * 3 + 2] + c[k * 3] * y[k * 2] + c[k * 3 + 1] * y[k * 2 + 1]; y[k * 2 + 1] = y[k * 2]; y[k * 2] = v; o += v * G[k]; }
+    a[s0 + i] += o * amp * env(u);
+  }
+}
+const mix = (p, q) => u => p.map((v, i) => v + (q[i] - v) * u);
+const swell = (up, down) => u => Math.min(1, u / up) * Math.min(1, (1 - u) / down) ** 1.3;
+const between = (a, b) => a + Math.random() * (b - a);
+
+const RECIPES = {
+  shotBayonet: [3, sr => finish(make(sr, 1.4, a => { // full-power marksman rifle: hard crack, deep body, long roll
+    const v = 1 + rnd() * 0.04;
+    noise(a, sr, { amp: 3.8, decay: 0.0045, hp: 1800 }); noise(a, sr, { amp: 3.6, decay: 0.044 * v, lp0: 10500, lp1: 550, sweep: 0.024 });
+    tone(a, sr, { amp: 1.9, f0: 175 * v, f1: 43, sweep: 0.028, decay: 0.105 }); noise(a, sr, { at: 0.016, amp: 1.6, decay: 0.2, lp0: 2300, lp1: 190, sweep: 0.14 });
+    noise(a, sr, { at: 0.21, attack: 0.015, amp: 0.55, decay: 0.15, lp0: 1300, lp1: 230 });
+    metal(a, sr, 0.05, 1850 * v, 0.15, 0.018); metal(a, sr, 0.095, 1450 * v, 0.14, 0.02);
+  }), sr, 0.96, 1.6)],
+  shotDrum: [5, sr => finish(make(sr, 0.45, a => { // short and dry, with the drum rattling along
+    const v = 1 + rnd() * 0.08;
+    noise(a, sr, { amp: 2.4, decay: 0.0028, hp: 2300 }); noise(a, sr, { amp: 2.8, decay: 0.015 * v, lp0: 8800, lp1: 1500, sweep: 0.012 });
+    tone(a, sr, { amp: 1.1, f0: 285 * v, f1: 98, sweep: 0.012, decay: 0.032 }); noise(a, sr, { at: 0.004, amp: 0.6, decay: 0.045, lp0: 3000, lp1: 600, sweep: 0.04 });
+    metal(a, sr, 0.022, 2700 * v, 0.2, 0.009);
+    for (let i = 0; i < 5; i++) { const t = 0.028 + Math.random() * 0.075; metal(a, sr, t, 820 + Math.random() * 900, 0.13, 0.011); noise(a, sr, { at: t, amp: 0.3, decay: 0.004, lp0: 5200, hp: 900 }); }
+  }), sr, 0.9, 1.4)],
+  shotHeavy: [4, sr => finish(make(sr, 0.7, a => { // suppressed: a thick cough, then the working parts
+    const v = 1 + rnd() * 0.05;
+    noise(a, sr, { attack: 0.002, amp: 2.6, decay: 0.03 * v, lp0: 2600, lp1: 380, sweep: 0.03 }); noise(a, sr, { attack: 0.006, amp: 0.55, decay: 0.06, lp0: 5200, lp1: 1400, hp: 700 });
+    tone(a, sr, { amp: 2.3, f0: 125 * v, f1: 44, sweep: 0.03, decay: 0.085, attack: 0.002 }); noise(a, sr, { at: 0.02, amp: 0.7, decay: 0.11, lp0: 900, lp1: 160, sweep: 0.08 });
+    metal(a, sr, 0.034, 980 * v, 0.34, 0.02); noise(a, sr, { at: 0.034, amp: 0.7, decay: 0.007, lp0: 5500, hp: 500 }); metal(a, sr, 0.082, 760 * v, 0.36, 0.024); noise(a, sr, { at: 0.082, amp: 0.8, decay: 0.009, lp0: 4200, hp: 400 });
+  }), sr, 0.92, 1.2)],
+  swing: [4, sr => finish(make(sr, 0.42, a => { const v = 1 + rnd() * 0.1; // air over two blades
+    noise(a, sr, { at: 0.02, attack: 0.1 * v, amp: 1.5, decay: 0.05, lp0: 700, lp1: 3400, sweep: 0.09, hp: 260 }); noise(a, sr, { at: 0.05, attack: 0.08 * v, amp: 0.7, decay: 0.035, lp0: 6500, hp: 1700 });
+  }), sr, 0.85)],
+  swingHeavy: [3, sr => finish(make(sr, 0.8, a => {
+    noise(a, sr, { attack: 0.12, amp: 0.4, decay: 0.06, lp0: 1400, hp: 250 }); // cloth while lifting
+    noise(a, sr, { at: 0.2, attack: 0.17, amp: 1.9, decay: 0.06, lp0: 420, lp1: 2300, sweep: 0.12, hp: 130 }); noise(a, sr, { at: 0.26, attack: 0.12, amp: 0.7, decay: 0.045, lp0: 5200, hp: 1300 });
+  }), sr, 0.9)],
+  bladeHit: [4, sr => finish(make(sr, 0.5, a => { const v = 1 + rnd() * 0.08; // thud of the weight, short ring of the steel
+    tone(a, sr, { amp: 1.8, f0: 150 * v, f1: 54, sweep: 0.025, decay: 0.075, attack: 0.001 }); noise(a, sr, { amp: 1.9, decay: 0.022, lp0: 3300, lp1: 600 }); noise(a, sr, { at: 0.012, amp: 0.8, decay: 0.03, lp0: 1500, hp: 200 });
+    metal(a, sr, 0.004, 1240 * v, 0.24, 0.075);
+  }), sr, 0.94, 1.3)],
+  stab: [3, sr => finish(make(sr, 0.35, a => { // lunge: sleeve and a thin blade
+    noise(a, sr, { attack: 0.06, amp: 0.9, decay: 0.035, lp0: 3000, hp: 420 }); noise(a, sr, { at: 0.05, attack: 0.035, amp: 0.7, decay: 0.03, lp0: 9000, hp: 2600 }); metal(a, sr, 0.03, 2850, 0.07, 0.05);
+  }), sr, 0.8)],
+  stabHit: [3, sr => finish(make(sr, 0.35, a => { const v = 1 + rnd() * 0.08;
+    tone(a, sr, { amp: 1.3, f0: 190 * v, f1: 72, sweep: 0.018, decay: 0.045, attack: 0.001 }); noise(a, sr, { amp: 1.5, decay: 0.014, lp0: 4200, lp1: 900 }); metal(a, sr, 0.003, 2350 * v, 0.16, 0.04);
+  }), sr, 0.9, 1.2)],
+  groan: [5, sr => { const d = between(1.3, 2.1), f = between(62, 105); return finish(make(sr, d, a => {
+    const o = [[440, 980, 2300], [320, 760, 2100], [560, 1050, 2450]], p = o[Math.random() * 3 | 0], q = o[Math.random() * 3 | 0], w = between(2, 5), k = between(-0.25, 0.2);
+    voice(a, sr, { dur: d, f0: u => f * (1 + k * u + 0.07 * Math.sin(u * w * 6.28)), F: mix(p, q), breath: 0.35, growl: 0.55, env: u => swell(0.2, 0.45)(u) * (0.8 + 0.2 * Math.sin(u * w * 9)) });
+  }), sr, 0.85, 1.5); }],
+  attack: [4, sr => { const d = between(0.5, 0.75), f = between(110, 165); return finish(make(sr, d, a => {
+    voice(a, sr, { dur: d, f0: u => f * (1.25 - 0.55 * u), F: mix([700, 1250, 2600], [430, 950, 2300]), breath: 0.7, growl: 0.75, env: swell(0.07, 0.6) });
+    noise(a, sr, { attack: 0.03, amp: 0.05, decay: 0.09, lp0: 5000, hp: 900 });
+  }), sr, 0.9, 2.2); }],
+  scream: [3, sr => { const d = between(1.2, 1.6), f = between(430, 560); return finish(make(sr, d, a => {
+    const e = swell(0.06, 0.4), g = u => f * (0.7 + 0.75 * Math.min(1, u * 5) - 0.35 * u + 0.03 * Math.sin(u * 60));
+    voice(a, sr, { dur: d, f0: g, F: mix([900, 1650, 2900], [760, 1350, 2700]), breath: 0.55, growl: 0.35, env: e });
+    voice(a, sr, { dur: d, f0: u => g(u) * 0.253, F: mix([800, 1500, 2700], [600, 1200, 2500]), amp: 0.6, breath: 0.5, growl: 0.8, env: e });
+  }), sr, 0.9, 1.9); }],
+  help: [3, sr => { const f = between(185, 250); return finish(make(sr, 1.15, a => { // a wordless call for attention that slides just off pitch
+    voice(a, sr, { dur: 0.34, f0: u => f * (1 + 0.28 * Math.sin(u * 2.6)), F: mix([560, 1800, 2550], [480, 1500, 2500]), breath: 0.12, growl: 0.05, env: swell(0.12, 0.25) });
+    voice(a, sr, { at: 0.4, dur: 0.72, f0: u => f * (1.32 - 0.42 * u - 0.05 * Math.sin(u * 38) * u), F: mix([610, 1750, 2600], [400, 900, 2350]), breath: 0.2, growl: 0.12, env: swell(0.08, 0.55) });
+  }), sr, 0.8, 1.1); }],
+  doorOpen: [2, sr => finish(make(sr, 1.3, a => {
+    metal(a, sr, 0, 520 * (1 + rnd() * 0.06), 0.45, 0.05); noise(a, sr, { amp: 1, decay: 0.012, lp0: 3500 });
+    noise(a, sr, { at: 0.08, attack: 0.15, amp: 1.6, decay: 0.28, lp0: 950, lp1: 420, hp: 110 });
+    for (let i = 0; i < 13; i++) { const t = 0.12 + i * 0.07 + rnd() * 0.01; tone(a, sr, { at: t, amp: 0.16, f0: 150 + rnd() * 30, decay: 0.02 }); noise(a, sr, { at: t, amp: 0.25, decay: 0.006, lp0: 3000, hp: 400 }); }
+  }), sr, 0.85)],
+  doorClose: [2, sr => finish(make(sr, 1.2, a => {
+    noise(a, sr, { attack: 0.12, amp: 1.2, decay: 0.16, lp0: 900, lp1: 500, hp: 110 });
+    tone(a, sr, { at: 0.42, amp: 1.7, f0: 120, f1: 55, sweep: 0.04, decay: 0.12 }); noise(a, sr, { at: 0.42, amp: 1.8, decay: 0.03, lp0: 3800, lp1: 700 }); metal(a, sr, 0.42, 330, 0.5, 0.11); metal(a, sr, 0.62, 1250, 0.3, 0.02);
+  }), sr, 0.9)],
+  doorHit: [4, sr => finish(make(sr, 0.8, a => {
+    const v = 1 + rnd() * 0.12; tone(a, sr, { amp: 1.7, f0: 125 * v, f1: 62, sweep: 0.03, decay: 0.12, attack: 0.002 }); metal(a, sr, 0, 210 * v, 0.55, 0.12); noise(a, sr, { amp: 1.3, decay: 0.022, lp0: 2400 });
+    for (let i = 0; i < 6; i++) metal(a, sr, 0.05 + Math.random() * 0.2, 900 + Math.random() * 700, 0.05, 0.012);
+  }), sr, 0.9, 1.3)],
+  doorBreak: [1, sr => finish(make(sr, 2, a => {
+    tone(a, sr, { amp: 2.4, f0: 95, f1: 36, sweep: 0.06, decay: 0.25 }); noise(a, sr, { amp: 2.6, decay: 0.11, lp0: 5000, lp1: 500, sweep: 0.08 }); metal(a, sr, 0, 175, 0.8, 0.28); metal(a, sr, 0.31, 260, 0.7, 0.22);
+    noise(a, sr, { at: 0.31, amp: 1.6, decay: 0.05, lp0: 3200 }); for (let i = 0; i < 26; i++) metal(a, sr, 0.1 + Math.random() ** 1.5 * 1.2, 500 + Math.random() * 1700, 0.09, 0.025);
+  }), sr, 0.94, 1.4)],
+  life: [1, sr => finish(make(sr, 1.4, a => { [[0, 262], [0.12, 330], [0.24, 392], [0.36, 523]].forEach(([t, f]) => { tone(a, sr, { at: t, amp: 0.7, f0: f, decay: 0.24, attack: 0.012 }); tone(a, sr, { at: t, amp: 0.2, f0: f * 2.003, decay: 0.12, attack: 0.012 }); }); }), sr, 0.8)],
+  ammo: [2, sr => finish(make(sr, 0.5, a => { noise(a, sr, { attack: 0.01, amp: 0.8, decay: 0.03, lp0: 3000, hp: 300 }); for (let i = 0; i < 9; i++) metal(a, sr, 0.04 + Math.random() * 0.22, 2600 + Math.random() * 1500, 0.18, 0.014); tone(a, sr, { at: 0.02, amp: 0.7, f0: 180, f1: 110, decay: 0.03 }); }), sr)],
+  gunUp: [1, sr => finish(make(sr, 0.6, a => { metal(a, sr, 0.02, 1100, 0.4, 0.02); noise(a, sr, { at: 0.02, amp: 1, decay: 0.014, lp0: 5000, hp: 300 }); metal(a, sr, 0.25, 1500, 0.5, 0.022); noise(a, sr, { at: 0.24, attack: 0.02, amp: 0.7, decay: 0.03, hp: 900 }); tone(a, sr, { at: 0.25, amp: 0.8, f0: 230, f1: 120, decay: 0.03 }); }), sr)],
+  swap: [2, sr => finish(make(sr, 0.45, a => { noise(a, sr, { attack: 0.07, amp: 0.8, decay: 0.06, lp0: 3200, hp: 350 }); noise(a, sr, { at: 0.24, attack: 0.02, amp: 0.7, decay: 0.03, lp0: 4200, hp: 500 }); metal(a, sr, 0.27, 1700 + rnd() * 150, 0.22, 0.014); }), sr)],
+  heart: [1, sr => finish(make(sr, 0.5, a => { tone(a, sr, { amp: 1, f0: 68, f1: 42, decay: 0.05, attack: 0.012 }); tone(a, sr, { at: 0.2, amp: 0.7, f0: 60, f1: 40, decay: 0.05, attack: 0.012 }); }), sr, 0.9)],
+  shot: [4, sr => finish(make(sr, 0.85, a => {
+    const v = 1 + rnd() * 0.05;
+    noise(a, sr, { amp: 2.6, decay: 0.0035, hp: 1800 });                               // supersonic crack
+    noise(a, sr, { amp: 3.4, decay: 0.034 * v, lp0: 9000, lp1: 700, sweep: 0.02 });     // muzzle blast
+    tone(a, sr, { amp: 1.5, f0: 190 * v, f1: 52, sweep: 0.022, decay: 0.075 });         // chest thump
+    noise(a, sr, { at: 0.004, amp: 1.5, decay: 0.12, lp0: 2600, lp1: 300, sweep: 0.08 });// tail
+    metal(a, sr, 0.03, 2350 * v, 0.13, 0.012); metal(a, sr, 0.058, 1750 * v, 0.16, 0.016); // bolt
+  }), sr, 0.95, 1.5)],
+  enemy: [3, sr => finish(make(sr, 1.1, a => {
+    const v = 1 + rnd() * 0.08;
+    noise(a, sr, { amp: 1.7, decay: 0.005, hp: 900 });
+    noise(a, sr, { amp: 3, decay: 0.045, lp0: 5200, lp1: 500, sweep: 0.03 });
+    tone(a, sr, { amp: 1.2, f0: 150 * v, f1: 60, sweep: 0.03, decay: 0.09 });
+    noise(a, sr, { at: 0.02, amp: 1.7, decay: 0.2, lp0: 1500, lp1: 220, sweep: 0.13 });
+    noise(a, sr, { at: 0.19 + Math.random() * 0.05, attack: 0.01, amp: 0.8, decay: 0.12, lp0: 1100, lp1: 250 }); // slap off the buildings
+  }), sr, 0.92, 1.3)],
+  whizz: [3, sr => finish(make(sr, 0.3, a => {
+    noise(a, sr, { at: 0.05, amp: 1.6, decay: 0.003, hp: 2500 });
+    noise(a, sr, { attack: 0.05, amp: 1.4, decay: 0.05, lp0: 7000, lp1: 1500, sweep: 0.08, hp: 900 });
+  }), sr)],
+  reload: [1, sr => finish(make(sr, 2.1, a => {
+    const click = (t, f, g) => { metal(a, sr, t, f, g, 0.018); noise(a, sr, { at: t, amp: g * 1.6, decay: 0.008, hp: 700, lp0: 7000 }); tone(a, sr, { at: t, amp: g, f0: 260, f1: 140, decay: 0.02 }); };
+    click(0.18, 1500, 0.5); noise(a, sr, { at: 0.22, attack: 0.05, amp: 0.45, decay: 0.05, lp0: 3500, hp: 600 });
+    noise(a, sr, { at: 0.75, attack: 0.09, amp: 0.25, decay: 0.07, lp0: 1800, hp: 200 });
+    noise(a, sr, { at: 1.02, attack: 0.04, amp: 0.4, decay: 0.04, lp0: 3500, hp: 600 }); click(1.14, 1150, 0.9);
+    click(1.56, 1900, 0.55); noise(a, sr, { at: 1.58, attack: 0.03, amp: 0.4, decay: 0.03, hp: 1000 }); click(1.72, 1400, 1);
+  }), sr)],
+  dry: [1, sr => finish(make(sr, 0.12, a => { metal(a, sr, 0, 2100, 0.6, 0.01); noise(a, sr, { amp: 0.8, decay: 0.004, hp: 1200 }); }), sr)],
+  dirt: [3, sr => finish(make(sr, 0.35, a => {
+    tone(a, sr, { amp: 0.9, f0: 170, f1: 70, sweep: 0.015, decay: 0.03 }); noise(a, sr, { amp: 1.8, decay: 0.03, lp0: 3000, lp1: 500 });
+    for (let i = 0; i < 9; i++) noise(a, sr, { at: 0.05 + Math.random() * 0.2, amp: 0.25, decay: 0.006, lp0: 4500, hp: 700 });
+  }), sr)],
+  concrete: [3, sr => finish(make(sr, 0.45, a => {
+    noise(a, sr, { amp: 2, decay: 0.006, hp: 1200 }); noise(a, sr, { amp: 1.5, decay: 0.035, lp0: 6500, lp1: 1200 });
+    tone(a, sr, { amp: 0.6, f0: 420, f1: 190, sweep: 0.01, decay: 0.025 });
+    for (let i = 0; i < 14; i++) noise(a, sr, { at: 0.05 + Math.random() ** 1.5 * 0.35, amp: 0.35 * Math.random(), decay: 0.004, hp: 1800 });
+  }), sr)],
+  metal: [3, sr => finish(make(sr, 0.75, a => {
+    noise(a, sr, { amp: 1.4, decay: 0.004, hp: 1000 }); metal(a, sr, 0, 620 + Math.random() * 500, 0.6, 0.11 + Math.random() * 0.06);
+    tone(a, sr, { amp: 0.6, f0: 240, f1: 150, decay: 0.05 });
+  }), sr)],
+  wood: [3, sr => finish(make(sr, 0.3, a => {
+    tone(a, sr, { amp: 1, f0: 480 + rnd() * 60, f1: 260, sweep: 0.01, decay: 0.028 }); tone(a, sr, { amp: 0.5, f0: 910, decay: 0.014 });
+    noise(a, sr, { amp: 1.4, decay: 0.012, lp0: 5000, hp: 400 });
+  }), sr)],
+  stepDirt: [4, sr => finish(make(sr, 0.26, a => {
+    tone(a, sr, { amp: 0.5, f0: 110, f1: 60, decay: 0.03, attack: 0.004 });
+    for (let i = 0; i < 16; i++) noise(a, sr, { at: Math.random() ** 1.6 * 0.13, attack: 0.002, amp: 0.4 + Math.random() * 0.5, decay: 0.009, lp0: 3800, hp: 500 });
+  }), sr)],
+  stepHard: [4, sr => finish(make(sr, 0.2, a => {
+    tone(a, sr, { amp: 0.7, f0: 170 + rnd() * 20, f1: 80, sweep: 0.012, decay: 0.025, attack: 0.002 });
+    noise(a, sr, { amp: 0.9, decay: 0.012, lp0: 2800, hp: 200 }); noise(a, sr, { at: 0.05, attack: 0.01, amp: 0.5, decay: 0.018, lp0: 4200, hp: 900 });
+  }), sr)],
+  stepMetal: [3, sr => finish(make(sr, 0.4, a => {
+    metal(a, sr, 0, 310 + rnd() * 30, 0.4, 0.05); tone(a, sr, { amp: 0.8, f0: 130, f1: 80, decay: 0.05 }); noise(a, sr, { amp: 0.7, decay: 0.01, lp0: 4000 });
+  }), sr)],
+  hit: [2, sr => finish(make(sr, 0.12, a => { tone(a, sr, { amp: 1, f0: 900, f1: 520, sweep: 0.01, decay: 0.016 }); noise(a, sr, { amp: 1.2, decay: 0.006, lp0: 6000, hp: 800 }); }), sr)],
+  head: [1, sr => finish(make(sr, 0.3, a => { metal(a, sr, 0, 1650, 0.8, 0.045); noise(a, sr, { amp: 1.2, decay: 0.005, hp: 1500 }); }), sr)],
+  kill: [1, sr => finish(make(sr, 0.4, a => { tone(a, sr, { amp: 1, f0: 330, f1: 250, decay: 0.05 }); tone(a, sr, { at: 0.075, amp: 1, f0: 180, f1: 120, decay: 0.07 }); noise(a, sr, { amp: 0.8, decay: 0.01, lp0: 4000 }); }), sr)],
+  hurt: [2, sr => finish(make(sr, 0.45, a => { tone(a, sr, { amp: 1.4, f0: 130, f1: 48, sweep: 0.03, decay: 0.08 }); noise(a, sr, { amp: 1.5, decay: 0.03, lp0: 1500, lp1: 300 }); }), sr, 0.9, 1.3)],
+  heal: [1, sr => finish(make(sr, 0.8, a => {
+    noise(a, sr, { attack: 0.05, amp: 0.9, decay: 0.05, lp0: 5200, hp: 900 }); metal(a, sr, 0.2, 1300, 0.25, 0.02);
+    noise(a, sr, { at: 0.26, attack: 0.08, amp: 0.7, decay: 0.09, lp0: 3500, hp: 600 });
+  }), sr)],
+  wave: [1, sr => finish(make(sr, 3, (a, n) => { // distant siren-like horn
+    let p = 0, q = 0, l = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, f = 98 * (1 - 0.12 * Math.exp(-t * 5)); p += f / sr; q += f * 1.503 / sr;
+      const v = (p % 1 - 0.5) + 0.6 * (q % 1 - 0.5), e = Math.min(1, t / 0.25) * Math.min(1, Math.max(0, (2.7 - t) / 1.3));
+      l += (v - l) * (0.03 + 0.07 * e); a[i] = l * e;
+    }
+  }), sr, 0.8)],
+  over: [1, sr => finish(make(sr, 3.2, a => {
+    tone(a, sr, { amp: 1, f0: 110, f1: 41, sweep: 0.7, decay: 0.8, attack: 0.02, shape: 2 }); noise(a, sr, { amp: 1.6, decay: 0.5, attack: 0.01, lp0: 700, lp1: 90 });
+  }), sr, 0.85)],
+  wind: [1, sr => { // loops: the end is cross-faded into the start
+    const n = sr * 9 | 0, x = sr * 1.5 | 0, src = new Float32Array(n + x); let l = 0, m = 0, r = 0;
+    for (let i = 0; i < n + x; i++) {
+      const t = i / sr, g = 0.55 + 0.25 * Math.sin(t * 0.9) + 0.2 * Math.sin(t * 2.3 + 1), w = rnd();
+      l += (w - l) * (0.02 + 0.035 * g); m += (l - m) * 0.08; r += (w - r) * 0.004; src[i] = m * g + r * 2.2;
+    }
+    const a = src.slice(0, n);
+    for (let i = 0; i < x; i++) { const k = i / x; a[i] = src[i] * Math.sqrt(k) + src[n + i] * Math.sqrt(1 - k); }
+    let p = 0; for (const v of a) p = Math.max(p, Math.abs(v));
+    return a.map(v => v * 0.8 / p);
+  }]
+};
+
+const HALF = new Set(['groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind']); // little above 10 kHz: half the rate halves the start-up work
+const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66 };
+const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
+const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
+const PICKUP = { medkit: 'heal', life: 'life', ammo: 'ammo', weapon: 'gunUp' };
+// gap = shortest time between two sounds of a kind, so that a crowd stays readable
+const ZOMBIE = {
+  groan: { buf: 'groan', gain: 0.75, ref: 7, send: 0.2, pri: 0, gap: 0.35, lo: 0.82, span: 0.4 },
+  attack: { buf: 'attack', gain: 0.9, ref: 7, send: 0.15, pri: 1, gap: 0.12, lo: 0.85, span: 0.35 },
+  scream: { buf: 'scream', gain: 0.95, ref: 16, send: 0.45, pri: 2, gap: 0.5, lo: 0.92, span: 0.16 },
+  aim: { buf: 'attack', gain: 0.95, ref: 14, send: 0.25, pri: 1, gap: 0.2, lo: 0.62, span: 0.1 }, // low growl, together with the click of the gun
+  help: { buf: 'help', gain: 0.8, ref: 15, send: 0.4, pri: 1, gap: 1, lo: 0.94, span: 0.12 },
+  step: { buf: 'stepDirt', gain: 0.32, ref: 5, send: 0.04, pri: 0, gap: 0.06, lo: 0.75, span: 0.25 }
+};
+
+export function createAudio({ context } = {}) {
+  let ctx = null, master, dry, wet, windGain, buffers = null, muted = false, camera = null, wantWind = false, windSrc = null;
+  const voices = [], lastAt = {};
+
+  function build() {
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!context && !AC) return false;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older iOS */ }
+    ctx = context || new AC({ latencyHint: 'interactive' });
+    const sr = ctx.sampleRate;
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 1;
+    const comp = ctx.createDynamicsCompressor(), lim = ctx.createDynamicsCompressor(), trim = ctx.createGain();
+    comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 2.5; comp.attack.value = 0.004; comp.release.value = 0.14;
+    lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.06;
+    trim.gain.value = 0.85; // makes up for the compressors' automatic make-up gain
+    // last safety: transparent below 0.7, never above 1
+    const clip = ctx.createWaveShaper(), c = new Float32Array(2049);
+    for (let i = 0; i < 2049; i++) { const x = i / 1024 - 1, s = Math.abs(x); c[i] = Math.sign(x) * (s < 0.7 ? s : 0.7 + 0.27 * Math.tanh((s - 0.7) / 0.27)); }
+    clip.curve = c;
+    dry = ctx.createGain(); wet = ctx.createGain(); wet.gain.value = 0.5;
+    const conv = ctx.createConvolver(); conv.normalize = true; conv.buffer = impulse(sr);
+    dry.connect(comp); wet.connect(conv); conv.connect(comp); comp.connect(lim); lim.connect(trim); trim.connect(clip); clip.connect(master); master.connect(ctx.destination);
+    windGain = ctx.createGain(); windGain.gain.value = 0; windGain.connect(master);
+    buffers = {};
+    for (const [k, [n, f]] of Object.entries(RECIPES)) buffers[k] = Array.from({ length: n }, () => { const q = HALF.has(k) && sr > 40000 ? sr / 2 : sr, d = f(q), b = ctx.createBuffer(1, d.length, q); b.copyToChannel(d, 0); return b; });
+    return true;
+  }
+  function impulse(sr) { // open yard: a few slaps from walls, then a dark diffuse tail
+    const n = sr * 1.7 | 0, b = ctx.createBuffer(2, n, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c); let l = 0;
+      for (let i = 0; i < n; i++) { const t = i / sr; l += (rnd() - l) * (0.04 + 0.4 * Math.exp(-t * 5)); d[i] = l * 0.55 * Math.min(1, t / 0.03) * Math.exp(-t * 3.6); }
+      for (const [t, g] of [[0.031, 0.5], [0.067, 0.42], [0.118, 0.34], [0.21, 0.24], [0.34, 0.14]]) {
+        const s = (t * (1 + (c ? 0.09 : -0.05)) * sr) | 0; let q = 0;
+        for (let i = 0; i < sr * 0.012; i++) { q += (rnd() - q) * 0.35; d[s + i] += q * g * Math.exp(-i / sr / 0.004); }
+      }
+    }
+    return b;
+  }
+
+  // priority 2 = own gun and alerts, 1 = normal, 0 = details that may be dropped
+  function play(name, { gain = 1, rate = 1, send = 0.2, pos = null, ref = 10, pri = 1, delay = 0 } = {}) {
+    if (!ctx || muted || (!context && ctx.state !== 'running')) return;
+    let pan = 0, cut = 0;
+    if (pos && camera) {
+      const e = camera.matrixWorld.elements, x = pos.x - e[12], y = pos.y - e[13], z = pos.z - e[14], d = Math.hypot(x, y, z);
+      gain *= ref / (ref + d); if (gain < 0.004) return;
+      pan = d > 0.5 ? (x * e[0] + y * e[1] + z * e[2]) / d * 0.85 : 0;
+      const behind = d > 0.5 && (x * e[8] + z * e[10]) / d > 0.3; // camera looks along -Z
+      cut = Math.max(700, 16000 * Math.exp(-d / 45)) * (behind ? 0.6 : 1);
+      send += Math.min(0.5, d / 90); delay += Math.min(0.22, d / 343);
+    }
+    if (voices.length >= MAX_VOICES) {
+      let k = 0; for (let i = 1; i < voices.length; i++) if (voices[i].pri < voices[k].pri) k = i;
+      if (voices[k].pri > pri) return;
+      const v = voices.splice(k, 1)[0]; try { v.g.gain.setTargetAtTime(0, ctx.currentTime, 0.008); v.s.stop(ctx.currentTime + 0.05); } catch { /* ended */ }
+    }
+    const set = buffers[name], s = ctx.createBufferSource(), g = ctx.createGain(), w = ctx.createGain(), t = ctx.currentTime + delay;
+    s.buffer = set[Math.random() * set.length | 0]; s.playbackRate.value = rate * (1 + rnd() * 0.03); g.gain.value = gain; w.gain.value = send;
+    let node = s;
+    if (cut) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.min(cut, ctx.sampleRate * 0.45); f.Q.value = 0.3; node.connect(f); node = f; }
+    node.connect(g); node = g;
+    if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); node.connect(p); node = p; }
+    node.connect(dry); node.connect(w); w.connect(wet);
+    const v = { s, g, pri }; voices.push(v);
+    s.onended = () => { const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1); node.disconnect(); w.disconnect(); g.disconnect(); };
+    s.start(t);
+  }
+  const every = (k, gap) => { const t = ctx ? ctx.currentTime : 0; if (t - (lastAt[k] ?? -9) < gap) return false; lastAt[k] = t; return true; };
+  function wind() {
+    if (!ctx) return;
+    if (wantWind && !windSrc) { windSrc = ctx.createBufferSource(); windSrc.buffer = buffers.wind[0]; windSrc.loop = true; windSrc.connect(windGain); windSrc.start(); }
+    windGain.gain.setTargetAtTime(wantWind ? 0.16 : 0, ctx.currentTime, 0.8);
+  }
+  const wake = () => { if (ctx && !context && ctx.state !== 'running' && document.visibilityState !== 'hidden') ctx.resume().catch(() => {}); };
+
+  const api = {
+    // call from a click or tap; safe to call often
+    unlock() {
+      if (!ctx) {
+        if (!build()) return;
+        const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0); // iOS
+        if (!context) { // iOS interrupts the context for calls and app switches
+          for (const n of ['pointerup', 'touchend', 'keydown']) addEventListener(n, wake, { passive: true });
+          document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ctx.suspend().catch(() => {}); else wake(); });
+        }
+        wind();
+      }
+      wake();
+    },
+    setMuted(b) { muted = !!b; if (ctx) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.02); },
+    get muted() { return muted; },
+    setListener(c) { camera = c; },
+    shot(id) { play(SHOT[id] || 'shot', { gain: SHOT_GAIN[id] ?? 0.8, send: id === 'bayonet' ? 0.55 : id === 'heavy' ? 0.12 : 0.42, pri: 2 }); },
+    remoteShot(id, pos) { play(SHOT[id] || 'shot', { gain: id === 'heavy' ? 0.7 : 0.95, pos, ref: id === 'heavy' ? 6 : 14, send: id === 'heavy' ? 0.1 : 0.32 }); },
+    /** kind: 'light' | 'heavy' | 'stab' */
+    swing(kind) { play(SWING[kind] || 'swing', { gain: 0.5, send: 0.04, pri: 2 }); },
+    meleeHit(kind) { play(kind === 'stab' ? 'stabHit' : 'bladeHit', { gain: kind === 'heavy' ? 0.85 : 0.68, send: 0.1, pri: 2, rate: kind === 'heavy' ? 0.86 : 1 }); },
+    remoteSwing(kind, pos) { play(SWING[kind] || 'swing', { gain: 0.7, pos, ref: 4, send: 0.05, pri: 0 }); },
+    zombie(kind, pos) {
+      const z = ZOMBIE[kind]; if (!z || !every('z' + kind, z.gap)) return;
+      play(z.buf, { gain: z.gain, pos, ref: z.ref, send: z.send, pri: z.pri, rate: z.lo + Math.random() * z.span });
+      if (kind === 'aim') play('gunUp', { gain: 0.9, pos, ref: 12, send: 0.2, pri: 1, delay: 0.25 });
+    },
+    door(kind, pos) { const k = DOOR[kind]; if (k && every('door' + kind, 0.09)) play(k, { gain: kind === 'break' ? 1 : 0.75, pos, ref: 11, send: 0.25, pri: kind === 'break' ? 2 : 1 }); },
+    pickup(kind) { play(PICKUP[kind] || 'gunUp', { gain: 0.42, send: 0.08, pri: 2 }); },
+    swap() { play('swap', { gain: 0.32, send: 0.04, pri: 2 }); },
+    // call every frame with 0..1; beats faster and louder as it rises, silent at 0
+    heartbeat(level) { if (level > 0.02 && every('heart', 1.05 - 0.45 * Math.min(1, level))) play('heart', { gain: 0.25 + 0.4 * Math.min(1, level), send: 0, pri: 2 }); },
+    enemyShot(pos) { play('enemy', { gain: 1.1, pos, ref: 16, send: 0.3 }); },
+    whizz() { if (every('whizz', 0.05)) play('whizz', { gain: 0.45, send: 0.05, rate: 0.9 + Math.random() * 0.3 }); },
+    reload(seconds = 2.35) { play('reload', { gain: 0.42, send: 0.08, pri: 2, rate: Math.max(0.6, Math.min(1.8, 1.974 / seconds)) }); },
+    dry() { if (every('dry', 0.12)) play('dry', { gain: 0.24, send: 0.04, pri: 2 }); },
+    impact(surface, pos) { play(buffers?.[surface] ? surface : 'dirt', { gain: 0.6, pos, ref: 8, pri: 0, rate: 0.9 + Math.random() * 0.25 }); },
+    footstep(surface, run) { play(surface === 'dirt' ? 'stepDirt' : surface === 'metal' ? 'stepMetal' : 'stepHard', { gain: run ? 0.3 : 0.17, send: 0.06, rate: run ? 1.06 : 0.97 }); },
+    hit(head) { play(head ? 'head' : 'hit', { gain: head ? 0.32 : 0.26, send: 0, pri: 2 }); },
+    kill() { play('kill', { gain: 0.36, send: 0.05, pri: 2 }); },
+    hurt() { if (every('hurt', 0.08)) play('hurt', { gain: 0.7, send: 0.05, pri: 2 }); },
+    heal() { play('heal', { gain: 0.4, send: 0.05, pri: 2 }); },
+    wave() { play('wave', { gain: 0.38, send: 0.7, pri: 2 }); },
+    gameOver() { play('over', { gain: 0.7, send: 0.4, pri: 2 }); },
+    ambience(on) { wantWind = !!on; wind(); }
+  };
+  return api;
+}
