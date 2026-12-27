@@ -431,8 +431,9 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
       const aim = smooth(this.aim);
       const f = this.aimDir; f.set(-Math.sin(this.aimYaw) * Math.cos(this.aimPitch), Math.sin(this.aimPitch), -Math.cos(this.aimYaw) * Math.cos(this.aimPitch));
       const right = this.right || (this.right = new V3()); right.crossVectors(f, UP).normalize();
-      const twist = clamp(wrap(this.aimYaw - this.legYaw), -1.5, 1.5) - 0.42 * aim - 0.12;
-      const lean = this.aimPitch * 0.8 - 0.1 * aim - 0.16 * cr + this.kick * 0.05;
+      const cl = this.climb ? smooth(this.climb.w) : 0; // avatars.js: on a ladder
+      const twist = (clamp(wrap(this.aimYaw - this.legYaw), -1.5, 1.5) - 0.42 * aim - 0.12) * (1 - cl);
+      const lean = (this.aimPitch * 0.8 - 0.1 * aim) * (1 - cl) - 0.16 * cr + this.kick * 0.05 - 0.08 * cl;
       const fl = this.flinch * this.flinch;
       for (let i = SP0; i <= SP2; i++) {
         this.fk(i); q2.copy(wq[i]);
@@ -464,6 +465,7 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
       butt.y += lerp(-0.13 + bob * 0.012, 0.035, aim);
       if (this.shift) butt.addScaledVector(right, this.shift.x).addScaledVector(UP, this.shift.y).addScaledVector(f, this.shift.z);
       this.gunP.copy(this.butt || BUTT).applyQuaternion(this.gunQ).negate().add(butt);
+      if (cl > 0) this.sling(cl);
       this.gun.position.copy(this.gunP); this.gun.quaternion.copy(this.gunQ);
 
       // hands
@@ -478,9 +480,37 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
       if (rl) { const g = Math.sin(clamp((2.2 - this.reload) / 2.2, 0, 1) * PI); hl.lerp(v6.copy(MAG_POS).add(v7.set(-0.03, -0.24 * g * g, 0.12 * g)), rl); }
       hl.addScaledVector(d, -0.09).addScaledVector(p, -0.045).applyQuaternion(this.gunQ).add(this.gunP);
       basisQ(d, p, hql).premultiply(this.gunQ).multiply(bind.C[LHAND]);
+      if (cl > 0) this.hang(cl, hr, hl, hqr, hql);
       pole.set(0, -1, 0).addScaledVector(right, 0.75).addScaledVector(f, -0.25); this.ik(RARM, RFORE, RHAND, hr, pole);
       pole.set(0, -1, 0).addScaledVector(right, -0.45).addScaledVector(f, -0.05); this.ik(LARM, LFORE, LHAND, hl, pole);
       this.setW(RHAND, hqr); this.setW(LHAND, hql);
+    }
+    /** On a ladder: the weapon goes on the back, barrel up. */
+    sling(k) {
+      const f = this.cf || (this.cf = new V3()), side = this.cs || (this.cs = new V3()), up = this.cu || (this.cu = new V3());
+      f.set(-Math.sin(this.legYaw), 0, -Math.cos(this.legYaw)); side.set(-f.z, 0, f.x);
+      up.set(0, 0.93, 0).addScaledVector(side, 0.36).normalize(); bz.copy(up).negate(); v7.crossVectors(bz, f).normalize();
+      this.gunQ.slerp(q2.setFromRotationMatrix(m1.makeBasis(f, v7, bz)), k);
+      v6.copy(this.wp[SP2]).addScaledVector(f, -0.2).addScaledVector(up, -0.22); this.gunP.lerp(v6, k);
+    }
+    /** Hands and feet on the rungs, moving two rungs at a time: left hand with right foot. */
+    hang(k, hr, hl, hqr, hql) {
+      const { l, y } = this.climb, f = this.cf, side = this.cs, wp = this.wp, pole = this.pole, t = v6, h = y - l.y0;
+      const rung = (base, o) => { const v = (h + base) / 0.6 - o, n = Math.floor(v); return l.y0 + 0.6 * (n + smooth((v - n - 0.55) / 0.45) + o); };
+      const away = (base, o) => { const v = (h + base) / 0.6 - o, q = v - Math.floor(v); return q > 0.55 ? Math.sin((q - 0.55) / 0.45 * PI) : 0; }; // off the rung while it moves up
+      const top = l.y1 + 0.9;
+      for (let i = 0; i < 2; i++) {
+        const o = i * 0.5, s = i ? 1 : -1, ho = 0.5 - o; // i = 0: left
+        const hand = i ? hr : hl, hq = i ? hqr : hql;
+        t.set(l.x, Math.min(rung(1.66, o), top) - 0.07, l.z).addScaledVector(side, s * 0.17).addScaledVector(f, -0.05 - 0.09 * away(1.66, o)); hand.lerp(t, k);
+        v7.set(0, 1, 0).addScaledVector(f, 0.35).addScaledVector(side, -s * 0.12).normalize(); pole.copy(f);
+        hq.slerp(basisQ(v7, pole, q2).multiply(bind.C[i ? RHAND : LHAND]), k);
+        // feet: the ball of the foot on the rung
+        const U = i ? RUP : LUP, L = i ? RLEG : LLEG, F = i ? RFOOT : LFOOT, fy = Math.max(rung(0.42, ho) + 0.09, y + 0.07);
+        t.set(l.x, fy, l.z).addScaledVector(side, s * 0.12).addScaledVector(f, -0.13 - 0.1 * away(0.42, ho)); t.sub(wp[F]).multiplyScalar(k).add(wp[F]);
+        const fq = this.fq || (this.fq = new Q4()); fq.copy(this.wq[F]); pole.copy(f).addScaledVector(side, s * 0.45); this.hf = (this.hf || new V3()).copy(t);
+        this.ik(U, L, F, this.hf, pole); this.setW(F, fq); this.fk(i ? RTOE : LTOE);
+      }
     }
     muzzle(out) { return out.copy(MUZZLE).applyQuaternion(this.gunQ).add(this.gunP); }
 

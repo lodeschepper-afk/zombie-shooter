@@ -110,8 +110,31 @@ export function createEffects({ scene, camera, quality = {} }) {
     spV[k] = (nx + rnd(-0.8, 0.8)) * sp; spV[k + 1] = (ny + rnd(-0.5, 1)) * sp; spV[k + 2] = (nz + rnd(-0.8, 0.8)) * sp; streakLive = true; streaks.visible = true;
   }
 
+  // the shock ring of the boss: a low wall of light and dust that runs outwards, to be jumped over
+  const ringMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } },
+    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `uniform float k; varying vec2 vU; void main(){ float e = pow(1. - vU.y, 1.6) * k * (.75 + .25 * sin(vU.x * 90.)); gl_FragColor = vec4(vec3(2.6, .95, .3) * e, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }` });
+  const rings = [0, 1].map(() => { const r = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 56, 1, true).translate(0, 0.5, 0), ringMat.clone()); r.visible = false; r.frustumCulled = false; r.renderOrder = 6; r.t = -1; group.add(r); return r; });
+
   const api = {
     light,
+    ringMeshes: rings,
+    /** Shock ring from p, running `reach` metres at `speed`. */
+    shock(p, reach, speed) {
+      const r = rings[0].t < 0 ? rings[0] : rings[1]; r.t = 0; r.reach = reach; r.speed = speed; r.position.copy(p); r.visible = true; r.scale.set(0.5, 0.5, 0.5);
+      for (let i = 0, n = Math.round(26 * Math.max(0.6, amount)); i < n; i++) { const a = (i / n) * 6.283, v = rnd(4, 9); emit(smoke, p.x + Math.cos(a) * 0.6, p.y + 0.15, p.z + Math.sin(a) * 0.6, Math.cos(a) * v, rnd(0.4, 1.6), Math.sin(a) * v, rnd(0.4, 0.8), rnd(1.6, 2.8), rnd(0.7, 1.3), 0.5, 0.45, 0.37, rnd(0.35, 0.6), 2.2, 0.4, (Math.random() * 4) | 0); }
+      for (let i = 0; i < 14; i++) spark(p.x, p.y + 0.1, p.z, rnd(-1, 1), 1, rnd(-1, 1), rnd(3, 7));
+    },
+    /** A heavy thing hits the ground or a wall: dust, sparks and chips. */
+    burst(p, big = 1) {
+      const n = Math.round(16 * big * Math.max(0.6, amount)); for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = rnd(0.8, 4.5); emit(smoke, p.x, p.y + 0.2, p.z, Math.cos(a) * v, rnd(0.6, 3.4), Math.sin(a) * v, rnd(0.35, 0.8) * big, rnd(1.4, 2.6), rnd(0.7, 1.5), 0.55, 0.52, 0.47, rnd(0.4, 0.7), 2.4, 0.9, (Math.random() * 4) | 0); }
+      for (let i = 0; i < 12; i++) spark(p.x, p.y + 0.1, p.z, rnd(-1, 1), 1.2, rnd(-1, 1), rnd(2, 6));
+    },
+    /** One puff of the orange smoke that marks an airdrop. */
+    beacon(x, y, z) { emit(smoke, x, y, z, rnd(0.1, 0.5), rnd(1.6, 2.4), rnd(-0.2, 0.2), rnd(0.3, 0.5), rnd(1.5, 2.3), rnd(3, 4.5), 0.95, 0.3, 0.08, rnd(0.35, 0.5), 0.35, -0.12, (Math.random() * 4) | 0); },
     tracer(from, to, enemy) {
       const t = tr[trI], k = trI * 3; trI = (trI + 1) % NT; t.on = true; t.from.copy(from); t.dir.subVectors(to, from); t.len = t.dir.length(); if (t.len < 0.5) { t.on = false; return; } t.dir.divideScalar(t.len); t.d = 0; t.speed = enemy ? 190 : 330; t.seg = enemy ? 5 : 8;
       if (enemy) { sC.array[k] = 9; sC.array[k + 1] = 2.2; sC.array[k + 2] = 0.7; } else { sC.array[k] = 8; sC.array[k + 1] = 5.2; sC.array[k + 2] = 2.2; } sC.needsUpdate = true; streakLive = true; streaks.visible = true;
@@ -132,7 +155,8 @@ export function createEffects({ scene, camera, quality = {} }) {
     /** Sunlight catching a barrel: the warning before a zombie fires. */
     glint(pos) { for (const z of [0.5, 0.26]) emit(glow, pos.x, pos.y, pos.z, 0, 0, 0, z, 0, 0.22, 1, 0.9, 0.7, 0.9, 0, 0, (Math.random() * 4) | 0); },
     update(dt) {
-      dt = Math.min(dt, 0.05); step(smoke, dt, false); step(glow, dt, true);
+      dt = Math.min(dt, 0.05); for (const r of rings) if (r.t >= 0) { r.t += dt; const d = 0.5 + r.t * r.speed, k = 1 - d / (r.reach + 0.5); if (k <= 0) { r.t = -1; r.visible = false; } else { r.scale.set(d, 0.55, d); r.material.uniforms.k.value = Math.min(1, k * 1.6 + 0.15); } }
+      step(smoke, dt, false); step(glow, dt, true);
       if (streakLive) {
         let live = false; const A = sA.array, B = sB.array, C = sC.array;
         for (let i = 0; i < NT; i++) { const t = tr[i], k = i * 4; if (!t.on) { A[k + 3] = 0; B[k + 3] = 0; continue; } live = true; t.d += t.speed * dt; const h = Math.min(t.d, t.len), b = Math.max(0, t.d - t.seg); if (b >= t.len) { t.on = false; A[k + 3] = B[k + 3] = 0; continue; }
@@ -147,6 +171,7 @@ export function createEffects({ scene, camera, quality = {} }) {
       }
     },
     reset() {
+      for (const r of rings) { r.t = -1; r.visible = false; }
       for (const P of [smoke, glow]) { P.life.fill(0); P.pos.array.fill(0); P.col.array.fill(0); P.pos.needsUpdate = P.col.needsUpdate = true; P.mesh.visible = false; P.live = 0; }
       for (const t of tr) t.on = false; spLife.fill(0); chLife.fill(0); streaks.visible = false; streakLive = chLive = false;
       for (let i = 0; i < ND; i++) holes.setMatrixAt(i, ZERO); for (let i = 0; i < NC; i++) chips.setMatrixAt(i, ZERO); holes.instanceMatrix.needsUpdate = chips.instanceMatrix.needsUpdate = true;

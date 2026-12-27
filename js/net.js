@@ -11,7 +11,8 @@ import { p2pTransport, BROKERS } from './net-p2p.js';
 //   t  heartbeat                              c  1 while still creating or joining
 const MAX_PLAYERS = 4, LIMIT = 3900, EVENT_MAX = 900, QUEUE_MAX = 600;
 const SEND_MS = 40, BEAT_MS = 1000, STALE_MS = 5000, GONE_MS = 1500, LAPSE_MS = 10000;
-const PREFIX = 'schets-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+// The 5 is the version of the game: raise it whenever old and new pages must not share a room.
+const PREFIX = 'schets5-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const PLAYER_COLORS = ['#ffb347', '#6fc3ff', '#9be36b', '#ff8fa3'];
 
 // ---- compact numbers: each value takes a fixed number of URL-safe base64 characters (6 bits each) ----
@@ -54,7 +55,7 @@ const TEXT = {
   noRoom: 'Samen spelen werkt hier niet.',
   noClaude: 'Het codeveld is op slot: samen spelen werkt hier alleen als je bij Claude bent ingelogd en de eigenaar je persoonlijk heeft uitgenodigd. Een openbare link is niet genoeg.',
   noServer: 'Geen verbinding om samen te spelen. Controleer je internet en probeer het opnieuw.',
-  notFound: 'Geen spel gevonden met deze code.', full: 'Dit spel is vol. Er kunnen vier spelers meedoen.',
+  notFound: 'Geen spel gevonden met deze code. Ververs allebei de pagina en probeer het opnieuw.', full: 'Dit spel is vol. Er kunnen vier spelers meedoen.',
   badCode: 'Een code heeft vier letters.', failed: 'Verbinden lukte niet. Probeer het opnieuw.', lost: 'De verbinding is weggevallen. Je speelt alleen verder.',
 };
 

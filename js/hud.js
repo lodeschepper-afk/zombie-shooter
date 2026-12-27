@@ -244,6 +244,17 @@ export function createHud() {
       bannerAnim?.cancel();
       bannerAnim = b.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none', offset: 0.1 }, { opacity: 1, transform: 'none', offset: 0.78 }, { opacity: 0 }], { duration: 2800 });
     },
+    /** Health bars of living bosses, [{ name, hp, max }], over the top of the screen. */
+    setBosses(list) {
+      if (changed('bossN', list.length ? list.map(b => b.name).join('|') : '')) { $('boss').innerHTML = list.map(() => '<div><b></b><div class="bar"><u></u><i></i></div></div>').join(''); list.forEach((b, i) => { $('boss').children[i].firstChild.textContent = b.name; }); }
+      list.forEach((b, i) => { const k = Math.round(Math.max(0, b.hp / b.max) * 400) / 400; if (changed('boss' + i, k)) for (const e of $('boss').children[i].lastChild.children) e.style.transform = `scaleX(${k})`; });
+    },
+    /** Marker for the airdrop: angle to the right of where one looks, in radians, and the distance. null hides it. */
+    setMark(angle, dist) {
+      const on = angle !== null, m = $('mark'); if (changed('markOn', on)) m.classList.toggle('on', on); if (!on) return;
+      const half = $('compass').clientWidth ? $('compass').clientWidth / 2 - 8 : Math.min(150, innerWidth * 0.2), d = angle * 180 / Math.PI * PX_PER_DEG, x = Math.round(Math.max(-half, Math.min(half, d)));
+      if (changed('markX', x)) m.style.transform = `translateX(${x}px)`; const off = d < -half ? '\u2039 ' : '', on2 = d > half ? ' \u203a' : '', t = `${off}${Math.round(dist)} m${on2}`; if (changed('markT', t)) m.lastChild.textContent = t;
+    },
     setCompass(yaw) { // camera yaw: 0 looks at -Z (north), positive turns left
       const d = (((-yaw * 180 / Math.PI) % 360) + 360) % 360, x = Math.round(-d * PX_PER_DEG * 2) / 2;
       if (changed('yaw', x)) $('strip').style.transform = `translateX(${x}px)`;
@@ -280,7 +291,8 @@ export function createHud() {
         d.lastChild.firstChild.style.transform = `scaleX(${out ? 0 : Math.max(0, Math.min(1, p.health / 100)) || 0})`;
       });
     },
-    healProgress(v) {
+    healProgress(v, label = 'Verband aanleggen') {
+      if (v != null && changed('healT', label)) $('heal').firstChild.textContent = label;
       const on = v !== null && v !== undefined; if (changed('healOn', on)) $('heal').classList.toggle('on', on);
       if (on) $('healBar').style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`;
     },

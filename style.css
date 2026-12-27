@@ -49,9 +49,13 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #hit.head{color:#ffd9a0}#hit.kill{color:#ff5a42}#hit.kill i{width:15px;height:3px}
 #dirs{left:50%;top:50%}
 #dirs svg{position:absolute;width:300px;height:300px;left:-150px;top:-150px;opacity:0;stroke:var(--red);stroke-width:7;stroke-linecap:butt}
-#banner{top:21%;left:0;right:0;text-align:center;opacity:0;padding:0 16px}
+#banner{top:max(21%,calc(122px + var(--t)));left:0;right:0;text-align:center;opacity:0;padding:0 16px}
 #banner b{display:block;font-size:clamp(34px,6vw,58px);line-height:1}
 #banner span{display:block;margin-top:6px;font-size:20px;font-weight:500}
+#boss{top:calc(74px + var(--t));left:50%;width:min(520px,62vw);transform:translateX(-50%);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:18px;text-align:center}
+#boss b{display:block;font-size:22px;line-height:1.1}#boss .bar{height:8px;margin-top:4px;position:relative;background:#17130fb3;box-shadow:0 0 0 1px #efe9dc59}#boss .bar u,#boss .bar i{position:absolute;inset:0;transform-origin:0 50%}#boss .bar u{background:var(--paper);transition:transform .7s .25s}#boss .bar i{background:var(--red);transition:transform .12s}
+#mark{top:calc(43px + var(--t));left:50%;width:80px;margin-left:-40px;display:none;text-align:center;color:#ffb27a;font-size:16px;font-weight:700;line-height:1}#mark.on{display:block}#mark i{display:block;width:9px;height:9px;margin:0 auto 3px;background:#ff8a3d;transform:rotate(45deg);box-shadow:0 0 2px #000c}
+.touch #banner{top:max(21%,calc(86px + var(--t)))}.touch #boss{top:calc(48px + var(--t));width:min(360px,44vw)}.touch #boss b{font-size:17px}.touch #boss .bar{height:6px;margin-top:2px}.touch #mark{top:calc(14px + var(--t))}
 #health{left:calc(22px + var(--l));bottom:calc(20px + var(--b));display:flex;align-items:center;gap:12px}
 #health b{font-size:34px;line-height:1;min-width:1.55em}
 .bar{height:5px;background:#0006;overflow:hidden;flex:1}
@@ -210,7 +214,7 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 #banner b{font-size:36px}
 [data-state=loading] #help{grid-row:1/9}
 [data-state=over] #stats{grid-column:2;grid-row:1/9;margin:0}.touch .kb{display:none}
-#banner{top:19%}}
+#banner{top:max(19%,calc(118px + var(--t)))}}
 /* phone in portrait: panel sits at the bottom, the scene stays visible above */
 @media(orientation:portrait) and (max-width:700px){
 #panel{background:linear-gradient(0deg,#17130ff2 40%,#17130fb0 72%,#17130f26)!important}

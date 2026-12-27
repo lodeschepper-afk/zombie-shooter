@@ -3,17 +3,18 @@ import * as THREE from 'three';
 import { fbm, vnoise, rnd, rr } from './world-kit.js';
 import { sunDir, FOG } from './world-mat.js';
 
-export const BX = 44, BZ = 52;            // playable half extents
-const HALF = 100, CELL = 0.5, N = (HALF * 2) / CELL + 1; // cached height grid
+export const BX = 72, BZ = 84;            // playable half extents
+const HALF = 116, CELL = 0.5, N = (HALF * 2) / CELL + 1; // cached height grid
 const ss = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 // flat building pads: cx, cz, half w, half d
-const PADS = [[-20, -9, 8.5, 6.5], [20, -20, 7.5, 5.5], [-12.7, 36.5, 5.4, 3.8], [21.7, -33.5, 5.4, 3.8]];
+const PADS = [[-20, -9, 8.5, 6.5], [20, -20, 7.5, 5.5], [-12.7, 36.5, 5.4, 3.8], [21.7, -33.5, 5.4, 3.8],
+  [57, -14, 14.5, 25], [55, 44, 12, 9.5], [-55, 50, 12.5, 11], [-59.2, -2, 5.4, 3.8], [42, -68, 30, 3], [30, -56, 4, 4], [-48, -67, 13, 10], [20, 66, 14, 9], [14.6, 38, 8.4, 6.4]];
 
 function rawHeight(x, z) {
   let flat = 1;
   for (const [cx, cz, w, d] of PADS) { const e = Math.max(Math.abs(x - cx) - w, Math.abs(z - cz) - d, 0); flat = Math.min(flat, ss(0, 5, e)); }
   const yard = 0.25 + 0.75 * ss(11, 20, Math.abs(x));
-  let h = ((fbm(x * 0.045 + 7, z * 0.045 + 3, 3) - 0.5) * 1.7 + (fbm(x * 0.35, z * 0.35, 2) - 0.5) * 0.16) * flat * yard;
+  let h = flat === 0 ? 0 : ((fbm(x * 0.045 + 7, z * 0.045 + 3, 3) - 0.5) * 1.7 + (fbm(x * 0.35, z * 0.35, 2) - 0.5) * 0.16) * flat * yard;
   const qx = Math.max(Math.abs(x) - (BX - 8), 0), qz = Math.max(Math.abs(z) - (BZ - 8), 0), d = Math.hypot(qx, qz) - 7;
   if (d > 0) {
     let top = 2.2 + 5 * fbm(x * 0.05 + 40, z * 0.05 + 9, 3);
@@ -23,7 +24,7 @@ function rawHeight(x, z) {
     h += top * up * down + (fbm(x * 0.22, z * 0.22, 3) - 0.5) * 1.6 * up * down;
   }
   const far = Math.hypot(x, z);
-  if (far > 110) h += (fbm(x * 0.008 + 3, z * 0.008, 3) - 0.55) * 14 * ss(110, 330, far) - ss(110, 800, far) * 4;
+  if (far > 150) h += (fbm(x * 0.008 + 3, z * 0.008, 3) - 0.55) * 14 * ss(150, 370, far) - ss(150, 840, far) * 4;
   return h;
 }
 
@@ -39,11 +40,13 @@ export function createHeights() {
   return heightAt;
 }
 
-const MS = 512, MH = 64; // mask size, half extent in metres
-export const slabAt = (x, z) => { // cracked concrete yard with a ragged edge, plus a strip to the south gate
-  const n = (fbm(x * 0.25 + 50, z * 0.25, 3) - 0.5) * 5;
-  const a = Math.max(Math.abs(x + 1) - 11, Math.abs(z + 8) - 21), b = Math.max(Math.abs(x - 1) - 4, Math.abs(z - 28) - 16);
-  return ss(0.8, -0.8, Math.min(a, b) + n);
+const MS = 768, MH = 96; // mask size, half extent in metres
+// concrete: the yard, the south road, and roads and yards of the outer zones: cx, cz, half w, half d
+const SLABS = [[1, 28, 4, 16], [-1, -8, 11, 21], [1, 62, 3.6, 24], [34, -8, 25, 2.6], [57, -14, 13, 23], [-36, -1, 26, 2.4], [-46, 47, 7, 4], [-24, 47, 24, 2.2], [20, 66, 13, 8], [40, 45, 10, 2.4], [30, -56, 3, 3], [4, -58, 2.4, 14]];
+export const slabAt = (x, z) => { // cracked concrete with a ragged edge
+  let m = 1e9; for (const [cx, cz, w, d] of SLABS) m = Math.min(m, Math.max(Math.abs(x - cx) - w, Math.abs(z - cz) - d));
+  if (m > 3.4) return 0; if (m < -3.4) return 1;
+  return ss(0.8, -0.8, m + (fbm(x * 0.25 + 50, z * 0.25, 3) - 0.5) * 5);
 };
 export function createGround(scene, tex, quality, heightAt, occluders, clumps) {
   // mask: r slab, g gravel, b ambient occlusion, a grass density
@@ -61,7 +64,7 @@ export function createGround(scene, tex, quality, heightAt, occluders, clumps) {
   const data = new Uint8Array(MS * MS * 4), grass = new Float32Array(MS * MS);
   for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
     const x = (i + 0.5) / MS * 2 * MH - MH, z = (j + 0.5) / MS * 2 * MH - MH, k = j * MS + i;
-    const slab = slabAt(x, z), path = Math.exp(-(((x - 1 - Math.sin(z * 0.09) * 3) / 3.2) ** 2)) * ss(52, 42, Math.abs(z));
+    const slab = slabAt(x, z), path = Math.exp(-(((x - 1 - Math.sin(z * 0.09) * 3) / 3.2) ** 2)) * ss(BZ, BZ - 10, Math.abs(z));
     const grav = Math.max(ss(0.5, 0.66, fbm(x * 0.09 + 20, z * 0.09 + 11, 4)), path * 0.7);
     const g = ss(0.46, 0.66, fbm(x * 0.11 + 80, z * 0.11 + 31, 4)) * (1 - slab * 0.93) * (1 - path * 0.8) * (ao[k] < 1 ? 0 : 1);
     grass[k] = g; const occ = Math.min(a1[k], a2[k] * 0.6 + 0.4);
@@ -70,8 +73,8 @@ export function createGround(scene, tex, quality, heightAt, occluders, clumps) {
   const mask = new THREE.DataTexture(data, MS, MS); mask.magFilter = THREE.LinearFilter; mask.minFilter = THREE.LinearMipmapLinearFilter; mask.generateMipmaps = true; mask.needsUpdate = true;
 
   // non-uniform grid: dense in the yard, stretching to the horizon
-  const S = quality.tier === 'low' ? 150 : 230, pos = new Float32Array((S + 1) ** 2 * 3), nor = new Float32Array(pos.length), idx = [];
-  const map = (t) => { const a = Math.abs(t); return Math.sign(t) * (a < 0.72 ? a / 0.72 * 72 : 72 + ((a - 0.72) / 0.28) ** 2.6 * 1100 + (a - 0.72) * 72); };
+  const S = quality.tier === 'low' ? 186 : 286, pos = new Float32Array((S + 1) ** 2 * 3), nor = new Float32Array(pos.length), idx = [];
+  const map = (t) => { const a = Math.abs(t); return Math.sign(t) * (a < 0.76 ? a / 0.76 * 94 : 94 + ((a - 0.76) / 0.24) ** 2.6 * 1078 + (a - 0.76) * 94); };
   for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) {
     const x = map(i / S * 2 - 1), z = map(j / S * 2 - 1), k = (j * (S + 1) + i) * 3, e = Math.max(0.4, Math.hypot(x, z) * 0.012);
     pos[k] = x; pos[k + 1] = heightAt(x, z); pos[k + 2] = z;
@@ -159,10 +162,10 @@ function createGrass(scene, tex, quality, heightAt, dens, extra) {
  reflectedLight.indirectDiffuse *= 0.75;`);
   };
   const near = [bladeClump(amount > 0.5 ? 13 : 9, 0.2, 0.14, 0.42, 0.011, 2, 0.8), bladeClump(amount > 0.5 ? 20 : 12, 0.12, 0.3, 0.78, 0.012, 3, 0.75), bladeClump(amount > 0.5 ? 60 : 30, 0.2, 0.25, 0.62, 0.009, 2, 1.7)];
-  const C = 16, cells = new Map(), want = Math.round(26000 * amount), o = new THREE.Object3D(), c = new THREE.Color();
+  const C = 16, cells = new Map(), want = Math.round(52000 * amount), o = new THREE.Object3D(), c = new THREE.Color();
   const put = (x, z, type, sc) => { const k = type + '|' + Math.floor(x / C) + '|' + Math.floor(z / C); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([x, z, sc]); };
   for (let i = 0, tries = 0; i < want && tries < want * 12; tries++) {
-    const x = rr(-60, 60), z = rr(-62, 62), d = dens[Math.floor((z + MH) / (2 * MH) * MS) * MS + Math.floor((x + MH) / (2 * MH) * MS)];
+    const x = rr(-88, 88), z = rr(-94, 94), d = dens[Math.floor((z + MH) / (2 * MH) * MS) * MS + Math.floor((x + MH) / (2 * MH) * MS)];
     if (rnd() > d * d * 1.1 + 0.012) continue;
     const r = rnd(); put(x, z, r < 0.78 ? 0 : r < 0.965 ? 1 : 2, rr(0.65, 1.3) * (0.7 + 0.45 * d)); i++;
   }

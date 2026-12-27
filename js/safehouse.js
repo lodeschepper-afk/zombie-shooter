@@ -1,8 +1,9 @@
-// Safehouse gameplay parts: sliding steel doors with damage, lamp light, signs, weapon locker and first aid station.
+// All doors (sliding steel ones of the safehouses, wooden ones of the house) with damage, plus the safehouse fittings: lamp light, signs, weapon locker and first aid station.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, vnoise } from './world-kit.js';
 import { SHELTERS, DIM } from './world-shelter.js';
+import { HOUSE, HOUSE_DOORS, HOUSE_LAMPS } from './world-house.js';
 import { createKit, merge, place, decalGeo } from './item-models.js';
 
 const AWAY = -1000, MAX_HP = 600, PW = 1.7, PH = 2.28, SLIDE = 1.68;
@@ -115,6 +116,50 @@ export function createSafehouses({ scene, world, quality, weaponModel }) {
     list.push(house);
     door.update(0.001); moving = true;
   }
+
+  // ================================================================ hinged doors of the house
+  const HW = {}; // one leaf geometry per size and colour
+  function hingedLeaf(w, h, col) { // hinge at x = 0, leaf towards +x, y = 0 at the floor
+    const key = w + '|' + col; if (HW[key]) return HW[key]; const P = [[place(box(w, h, 0.04, 0.006), w / 2, h / 2, 0), col]], D = 0x2c2a26, K = new THREE.Color(col).multiplyScalar(0.72).getHex();
+    for (const s of [1, -1]) { for (const [a, b] of [[0.14, 0.86], [1.0, h - 0.14]]) for (const [cx, cy, bw, bh] of [[w / 2, a, w - 0.26, 0.05], [w / 2, b, w - 0.26, 0.05], [0.13, (a + b) / 2, 0.05, b - a], [w - 0.13, (a + b) / 2, 0.05, b - a]]) P.push([place(box(bw, bh, 0.02, 0.004), cx, cy, s * 0.024), K]);
+      P.push([place(box(0.05, 0.16, 0.012, 0.003), w - 0.07, 1.04, s * 0.026), D], [place(box(0.12, 0.022, 0.022, 0.005), w - 0.11, 1.06, s * 0.065), D], [place(box(0.022, 0.022, 0.05, 0.004), w - 0.06, 1.06, s * 0.045), D]); }
+    for (const y of [0.3, h - 0.3]) P.push([place(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 8), 0, y, 0.02), D]);
+    const g = merge(P); g.computeBoundingSphere(); const q = mergeGeometries([place(decalGeo('scr', w * 0.9, 1.7), w / 2, 1.1, 0.036), place(decalGeo('scr', w * 0.9, 1.7), w / 2, 1.1, -0.036, 0, Math.PI)]);
+    return (HW[key] = [g, q]);
+  }
+  const doorWood = kit.make(0.9, 0.02), WOOD_HP = 260;
+  for (const Q of HOUSE_DOORS) {
+    const y0 = HOUSE.y, onU = Q.axis === 'u', gx = HOUSE.x + (onU ? Q.at : Q.c), gz = HOUSE.z + (onU ? Q.c : Q.at), t = onU ? HOUSE.T / 2 : 0.08, w = Q.w + 0.04, h = HOUSE.doorH + 0.02;
+    const [g, sg] = hingedLeaf(w, h, Q.col), hang = new THREE.Group(), leaf = new THREE.Mesh(g, doorWood), scrM = kit.decal.clone(), scr = new THREE.Mesh(sg, scrM); leaf.castShadow = leaf.receiveShadow = true; scr.visible = false; hang.add(leaf, scr); hang.name = 'door ' + Q.id; scene.add(hang);
+    // across: along the wall away from the hinge; n: side of the wall where the leaf hangs
+    const n = new THREE.Vector3(onU ? Q.s : 0, 0, onU ? 0 : Q.s), across = new THREE.Vector3(onU ? 0 : -Q.h, 0, onU ? -Q.h : 0);
+    const hinge = new THREE.Vector3(gx, y0 + 0.012, gz).addScaledVector(across, -w / 2).addScaledVector(n, t + 0.045);
+    const yaw0 = Math.atan2(-across.z, across.x), turn = Math.sign(-n.x * across.z + n.z * across.x) * -1; // closed yaw; sense of rotation towards n
+    const hw = Q.w / 2 + 0.05, box3 = onU ? { minX: gx - 0.14, maxX: gx + 0.14, minZ: gz - hw, maxZ: gz + hw } : { minX: gx - hw, maxX: gx + hw, minZ: gz - 0.14, maxZ: gz + 0.14 };
+    Object.assign(box3, { minY: AWAY, maxY: AWAY, surface: 'wood', thin: false, door: Q.id }); world.colliders.push(box3);
+    const OPEN = 2.9; let ang = OPEN, shake = 0, fall = 0, dent = 0, moving = true;
+    const door = {
+      id: Q.id, pos: new THREE.Vector3(gx, y0 + 1.1, gz), normal: new THREE.Vector3(onU ? 1 : 0, 0, onU ? 0 : 1), open: true, hp: WOOD_HP, maxHp: WOOD_HP, collider: box3, house: true,
+      get broken() { return door.hp <= 0; },
+      setOpen(b) { b = !!b || door.hp <= 0; if (b === door.open) return b; door.open = b; moving = true; box3.minY = b ? AWAY : y0 - 0.1; box3.maxY = b ? AWAY : y0 + HOUSE.doorH; return b; },
+      setHp(v) { v = Number.isFinite(v) ? clamp(v, 0, WOOD_HP) : door.hp; if (v < door.hp) shake = 1; door.hp = v; moving = true; if (v <= 0) door.setOpen(true); },
+      update(dt) {
+        if (!moving) return; const broken = door.hp <= 0, tgt = broken ? 0 : door.open ? OPEN : 0;
+        if (broken) ang = Math.min(ang, 0.12); else ang += Math.sign(tgt - ang) * Math.min(Math.abs(tgt - ang), dt * 8.5);
+        shake = Math.max(0, shake - dt * 5); fall = broken ? Math.min(1, fall + dt * (0.6 + fall * 3)) : 0; dent = 1 - door.hp / WOOD_HP;
+        scr.visible = dent > 0.02; scrM.opacity = Math.min(0.5, dent);
+        // a broken leaf drops flat into the room
+        hang.position.copy(hinge).addScaledVector(n, fall * 0.15); hang.position.y += fall * 0.03; hang.rotation.set(0, yaw0 + turn * ang + Math.sin(shake * 14) * shake * 0.03, 0); hang.rotateX(turn * -1 * lean * fall * fall * 1.55);
+        moving = shake > 0 || (broken ? fall < 1 : ang !== tgt);
+      },
+    };
+    const lean = Math.sign(new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw0).dot(n)) * -turn; // the top falls towards n
+    doors.push(door); door.update(0.001); moving = true;
+  }
+  // bulbs in every room; the real light is shared with the safehouses and hangs in the hall
+  { const parts = [], bulbs = []; for (const [u, v] of HOUSE_LAMPS) { const x = HOUSE.x + u, z = HOUSE.z + v, y = HOUSE.y + HOUSE.H; parts.push([place(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 5), x, y - 0.15, z), 0x191817], [place(new THREE.CylinderGeometry(0.05, 0.17, 0.12, 14, 1, true), x, y - 0.33, z), 0x5a4a34]); bulbs.push(place(new THREE.SphereGeometry(0.05, 8, 6), x, y - 0.36, z)); }
+    scene.add(new THREE.Mesh(merge(parts), kit.make(0.8, 0.2, { side: THREE.DoubleSide })), new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 4.6, 2.3) }))); }
+  const lamps = [...list.map((h) => ({ x: h.center.x, y: h.center.y + H - 1.68, z: h.center.z, far: 6.2, k: 13 })), { x: HOUSE.x, y: HOUSE.y + HOUSE.H - 0.45, z: HOUSE.z, far: 9.5, k: 20 }];
   world.doors = doors; world.safehouses = list;
 
   let wob = 0;
@@ -126,18 +171,18 @@ export function createSafehouses({ scene, world, quality, weaponModel }) {
     update(dt, camera) {
       for (const d of doors) d.update(dt);
       if (camera) {
-        let b = list[0], bd = 1e9; for (const h of list) { const q = tmp.copy(h.center).distanceToSquared(camera.position); if (q < bd) { bd = q; b = h; } }
-        const k = clamp(1 - (Math.sqrt(bd) - 22) / 10, 0, 1); wob += dt; const fl = 1 - 0.05 * Math.sin(wob * 13) * Math.sin(wob * 2.3) ;
-        light.position.copy(b.center); light.position.y += H - 1 - 0.68; light.intensity = 13 * k * fl;
+        const c = camera.position; let b = lamps[0], bd = 1e9; for (const l of lamps) { const q = (l.x - c.x) ** 2 + (l.y - c.y) ** 2 + (l.z - c.z) ** 2; if (q < bd) { bd = q; b = l; } }
+        const k = clamp(1 - (Math.sqrt(bd) - 22) / 10, 0, 1); wob += dt; const fl = 1 - 0.05 * Math.sin(wob * 13) * Math.sin(wob * 2.3);
+        light.position.set(b.x, b.y, b.z); light.distance = b.far; light.intensity = b.k * k * fl;
       }
     },
     /** Door state for the network: two characters per door (open flag, hp 0..60). */
-    state: () => doors.map((d) => (d.open ? '1' : '0') + Math.ceil(d.hp / MAX_HP * 35).toString(36)).join(''),
+    state: () => doors.map((d) => (d.open ? '1' : '0') + Math.ceil(d.hp / d.maxHp * 35).toString(36)).join(''),
     applyState(s) {
       if (typeof s !== 'string' || s.length !== doors.length * 2 || !/^([01][0-9a-z])+$/.test(s)) return false;
-      doors.forEach((d, i) => { const q = parseInt(s[i * 2 + 1], 36), hp = Math.floor(q / 35 * MAX_HP); if (Math.ceil(d.hp / MAX_HP * 35) !== q) d.setHp(hp); d.setOpen(s[i * 2] === '1'); });
+      doors.forEach((d, i) => { const q = parseInt(s[i * 2 + 1], 36), hp = Math.floor(q / 35 * d.maxHp); if (Math.ceil(d.hp / d.maxHp * 35) !== q) d.setHp(hp); d.setOpen(s[i * 2] === '1'); });
       return true;
     },
-    reset() { for (const d of doors) { d.setHp(MAX_HP); d.setOpen(true); } },
+    reset() { for (const d of doors) { d.setHp(d.maxHp); d.setOpen(true); } },
   };
 }

@@ -1,7 +1,11 @@
 // Places every static prop of the outpost. All geometry goes through the Builder.
 import * as THREE from 'three';
-import { box, between, mtx, rnd, rr, vnoise } from './world-kit.js';
+import { aside, box, between, mtx, rnd, rr, vnoise } from './world-kit.js';
 import { buildShelters } from './world-shelter.js';
+import { createClimbKit } from './world-climb.js';
+import { buildZones } from './world-zones.js';
+import { buildHouse } from './world-house.js';
+import { BX, BZ } from './world-terrain.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI;
 const cyl = (r, seg = 8, r2 = r, open = false) => new THREE.CylinderGeometry(r2, r, 1, seg, 1, open);
@@ -10,6 +14,8 @@ export function buildProps(B, scene, tex, quality) {
   const H = B.h, low = quality.tier === 'low';
   const rod = (mat, a, b, r, seg = 6, o = {}) => B.add(cyl(r, seg), mat, between(a, b), o);
   const beam = (mat, a, b, t, o = {}) => B.add(box(t, 1, t, 0.008), mat, between(a, b), o);
+
+  const Z = createClimbKit(B, low);
 
   // ---------- walls ----------
   // axis 'x': runs +X from (x,z). axis 'z': runs +Z. open: [{a,b,y0,y1}] along the wall
@@ -57,14 +63,14 @@ export function buildProps(B, scene, tex, quality) {
     const y = H(x, z); B.add(rockGeo(r, det, 0.42), 'rock', mtx(x, y + r * 0.18, z, rr(-0.3, 0.3), rnd() * 6, rr(-0.3, 0.3)), { tint: rr(0.7, 1) });
     if (solid && r > 0.45) { const s = r * 0.72; B.aabb(x - s, x + s, z - s, z + s, y - 1, y + r * 0.72, 'concrete'); B.occl.push([x - s, x + s, z - s, z + s, 0.35]); }
   }
-  function rubble(x, z, spread, n, mats = ['conc', 'plaster', 'rock']) {
+  function rubble(x, z, spread, n, mats = ['conc', 'plaster', 'rock']) { aside(() => {
     for (let i = 0; i < n * (low ? 0.5 : 1); i++) { const a = rnd() * 6.28, d = spread * rnd() ** 0.8, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, k = 1 - d / spread, s = rr(0.06, 0.2) + k * rr(0, 0.28);
       const y = H(px, pz) + k * k * spread * 0.16 * rnd();
       if (rnd() < 0.5) B.box(mats[(rnd() * mats.length) | 0], px, y - s * 0.15, pz, s * rr(0.8, 2.2), s * rr(0.4, 0.9), s * rr(0.8, 1.6), { rx: rr(-0.5, 0.5), ry: rnd() * 6, rz: rr(-0.5, 0.5), bevel: 0.02 });
-      else B.add(rockGeo(s * 0.8, 1, 0.45), mats[(rnd() * mats.length) | 0], mtx(px, y + s * 0.1, pz, rnd() * 3, rnd() * 6, 0)); }
+      else B.add(rockGeo(s * 0.8, 1, 0.45), mats[(rnd() * mats.length) | 0], mtx(px, y + s * 0.1, pz, rnd() * 3, rnd() * 6, 0)); } });
     B.occl.push([x - spread * 0.6, x + spread * 0.6, z - spread * 0.6, z + spread * 0.6, 0.6]);
   }
-  const bricks = (x, z, sp, n) => { for (let i = 0; i < n; i++) { const px = x + (rnd() + rnd() - 1) * sp, pz = z + (rnd() + rnd() - 1) * sp; B.box('brick', px, H(px, pz) + rr(-0.02, 0.04), pz, 0.21, 0.065, 0.1, { rx: rr(-0.4, 0.4), ry: rnd() * 6, rz: rr(-0.3, 0.3), bevel: 0.006, tint: rr(0.7, 1.1) }); } };
+  const bricks = (x, z, sp, n) => aside(() => { for (let i = 0; i < n; i++) { const px = x + (rnd() + rnd() - 1) * sp, pz = z + (rnd() + rnd() - 1) * sp; B.box('brick', px, H(px, pz) + rr(-0.02, 0.04), pz, 0.21, 0.065, 0.1, { rx: rr(-0.4, 0.4), ry: rnd() * 6, rz: rr(-0.3, 0.3), bevel: 0.006, tint: rr(0.7, 1.1) }); } });
 
   // ---------- loose props ----------
   const bp = [[0, 0.012], [0.275, 0.012], [0.275, 0], [0.292, 0], [0.292, 0.03], [0.284, 0.045], [0.284, 0.27], [0.296, 0.285], [0.296, 0.305], [0.284, 0.32], [0.284, 0.56], [0.296, 0.575], [0.296, 0.595], [0.284, 0.61], [0.284, 0.84], [0.292, 0.852], [0.292, 0.88], [0.275, 0.88], [0.272, 0.855], [0, 0.855]];
@@ -226,31 +232,37 @@ export function buildProps(B, scene, tex, quality) {
 
   // ================= silos + conveyor (landmark) =================
   for (const [x, z, r, h, m] of [[3.5, -47, 2.9, 13, 'roof'], [10.2, -48.5, 2.9, 11.5, 'rust']]) {
-    const y = H(x, z) + 1.6; for (let k = 0; k < 6; k++) { const a = k * PI / 3 + 0.2, p = V(x + Math.cos(a) * r * 0.9, y - 2.4, z + Math.sin(a) * r * 0.9); beam('rust', p, p.clone().setY(y + 0.4), 0.2); }
+    const y = H(x, z) + 1.6, top = y + h; for (let k = 0; k < 6; k++) { const a = k * PI / 3 + 0.2, p = V(x + Math.cos(a) * r * 0.9, y - 2.4, z + Math.sin(a) * r * 0.9); beam('rust', p, p.clone().setY(y + 0.4), 0.2); }
     const S = 40, rings = Math.round(h / 1.3), g = new THREE.CylinderGeometry(r, r, h, S, rings * 2, true), p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const row = Math.floor(i / (S + 1)); u.setXY(i, u.getX(i) * 2 * PI * r / 1.7, p.getY(i) / 1.7); } B.add(g, m, mtx(x, y + h / 2, z), { uv: 'keep', tint: m === 'roof' ? 0.8 : 1 });
     for (let k = 0; k <= rings; k++) { const t = new THREE.TorusGeometry(r + 0.01, 0.045, 6, S); B.add(t, 'rust', mtx(x, y + k * h / rings, z, PI / 2)); }
-    const c = new THREE.CylinderGeometry(0.5, r + 0.12, 1.5, S, 1, true); B.add(c, 'rust', mtx(x, y + h + 0.72, z)); const f = new THREE.CylinderGeometry(r, 0.5, 1.4, S, 1, true); B.add(f, 'rust', mtx(x, y - 0.68, z), { occ: 0.6 });
-    B.add(cyl(0.5, 16), 'rust', mtx(x, y + h + 1.7, z, 0, 0, 0, V(1, 0.5, 1)));
-    // ladder
-    const lx = x, lz = z + r + 0.16; for (const s of [-0.22, 0.22]) rod('rust', V(lx + s, y - 1.6, lz), V(lx + s, y + h + 0.6, lz), 0.02, 5); for (let k = 0; k < (h + 2) / 0.35; k++) rod('rust', V(lx - 0.22, y - 1.5 + k * 0.35, lz), V(lx + 0.22, y - 1.5 + k * 0.35, lz), 0.012, 4);
-    B.aabb(x - r * 0.9, x + r * 0.9, z - r * 0.9, z + r * 0.9, y - 2, y + h, 'metal'); B.occl.push([x - r, x + r, z - r, z + r, 0.3]);
+    const f = new THREE.CylinderGeometry(r, 0.5, 1.4, S, 1, true); B.add(f, 'rust', mtx(x, y - 0.68, z), { occ: 0.6 });
+    // flat deck with a railing and a filling hatch
+    B.add(new THREE.CylinderGeometry(r, r, 0.1, S), 'rust', mtx(x, top - 0.05, z), { tint: 0.85 });
+    B.add(cyl(0.5, 16), 'rust', mtx(x - 0.6, top + 0.17, z - 1, 0, 0, 0, V(1, 0.34, 1))); B.aabb(x - 1.05, x - 0.15, z - 1.45, z - 0.55, top, top + 0.34, 'metal');
+    Z.ring(x, z, r - 0.07, top, 22, PI / 2, 0.42);
+    Z.disc(x, z, r, y - 0.4, top, 'metal'); Z.disc(x, z, 1.7, y - 1.4, y - 0.4, 'metal'); Z.disc(x, z, 0.7, y - 2.4, y - 1.4, 'metal');
+    for (let k = 0; k < 6; k++) { const a = k * PI / 3 + 0.2, lx = x + Math.cos(a) * r * 0.9, lz = z + Math.sin(a) * r * 0.9; B.aabb(lx - 0.1, lx + 0.1, lz - 0.1, lz + 0.1, y - 2.4, y, 'metal'); }
+    Z.ladder(x, z + r + 0.14, 0, 1, H(x, z + r + 0.5), top);
+    B.occl.push([x - r, x + r, z - r, z + r, 0.3]);
   }
-  { const a = V(-24, H(-24, -42) + 2.2, -42), b = V(1.5, 16.6, -47); lattice(a, b, 1.3, 20, 'rust', 0.1); const d = b.clone().sub(a); for (let i = 0; i < 13; i++) { const c = a.clone().addScaledVector(d, (i + 0.5) / 13); if (i === 4 || i === 9) continue; B.add(new THREE.BoxGeometry(1.5, d.length() / 13 - 0.03, 0.03), 'roof', new THREE.Matrix4().extractRotation(between(a, b)).setPosition(c.add(V(0, 0.78, 0))), { tint: 0.7 }); }
+  { const a = V(-24, H(-24, -42) + 2.2, -42), b = V(0.7, H(3.5, -47) + 17.4, -47); lattice(a, b, 1.3, 20, 'rust', 0.1); const d = b.clone().sub(a); for (let i = 0; i < 13; i++) { const c = a.clone().addScaledVector(d, (i + 0.5) / 13); if (i === 4 || i === 9) continue; B.add(new THREE.BoxGeometry(1.5, d.length() / 13 - 0.03, 0.03), 'roof', new THREE.Matrix4().extractRotation(between(a, b)).setPosition(c.add(V(0, 0.78, 0))), { tint: 0.7 }); }
     for (const t of [0.3, 0.68]) { const c = a.clone().addScaledVector(d, t), y = H(c.x, c.z); lattice(V(c.x, y - 0.3, c.z), V(c.x, c.y - 0.6, c.z), 1.0, Math.max(3, Math.round((c.y - y) / 1.4)), 'rust', 0.1); B.aabb(c.x - 0.6, c.x + 0.6, c.z - 0.6, c.z + 0.6, y, c.y, 'metal'); }
     const y = H(-25, -42); B.box('rust', -25.4, y, -42, 3, 2.6, 2.6, { solid: 'metal', bevel: 0.03 }); B.add(new THREE.CylinderGeometry(2.6, 1.2, 1.7, 4, 1, true).rotateY(PI / 4), 'rust', mtx(-25.4, y + 3.4, -42)); B.occl.push([-27, -24, -43.4, -40.6, 0.2]); }
 
   // ================= power line =================
-  { const tops = []; for (const [x, z] of [[-36, 44], [-34.5, 20], [-35, -5], [-33.5, -30], [-36, -56]]) { const y = H(x, z), lx = rr(-0.25, 0.25), lz = rr(-0.2, 0.2); B.add(cyl(0.15, 10, 0.1), 'wood', between(V(x, y - 0.4, z), V(x + lx, y + 8.6, z + lz)), { swap: true, tint: 0.55 }); const c = V(x + lx, y + 8, z + lz); B.box('wood', c.x, c.y, c.z, 2.1, 0.12, 0.1, { tint: 0.55 }); const t = []; for (const k of [-0.9, 0, 0.9]) { B.add(cyl(0.045, 8, 0.03), 'conc', mtx(c.x + k, c.y + 0.2, c.z, 0, 0, 0, V(1, 0.18, 1))); t.push(V(c.x + k, c.y + 0.28, c.z)); } tops.push(t); rod('rust', V(x + lx * 0.8, y + 7.4, z), c.clone().add(V(0.7, 0, 0)), 0.018, 5); B.aabb(x - 0.14, x + 0.14, z - 0.14, z + 0.14, y, y + 8, 'wood'); }
-    for (let i = 0; i < tops.length - 1; i++) for (let k = 0; k < 3; k++) { if (i === 2 && k === 2) continue; const a = tops[i][k], b = tops[i + 1][k], pts = [], sag = rr(0.9, 1.4); for (let s = 0; s <= 10; s++) { const t = s / 10; pts.push(a.clone().lerp(b, t).add(V(0, -sag * 4 * t * (1 - t), 0))); } B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.018, 4), 'rubber', new THREE.Matrix4(), { tint: 0.7 }); }
-    const a = tops[2][2], e = V(-28.6, H(-28.6, -7) + 0.03, -7), pts = [a, a.clone().lerp(e, 0.35).add(V(0, -2.6, 0)), a.clone().lerp(e, 0.7).setY(0.9), e]; B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.018, 4), 'rubber', new THREE.Matrix4(), { tint: 0.7 }); }
+  { const tops = []; for (const [x, z] of [[-37, 102], [-36, 72], [-36, 44], [-34.5, 20], [-35, -5], [-33.5, -30], [-34, -56], [-36, -84], [-38, -112]]) { const y = H(x, z), lx = rr(-0.25, 0.25), lz = rr(-0.2, 0.2); B.add(cyl(0.15, 10, 0.1), 'wood', between(V(x, y - 0.4, z), V(x + lx, y + 8.6, z + lz)), { swap: true, tint: 0.55 }); const c = V(x + lx, y + 8, z + lz); B.box('wood', c.x, c.y, c.z, 2.1, 0.12, 0.1, { tint: 0.55 }); const t = []; for (const k of [-0.9, 0, 0.9]) { B.add(cyl(0.045, 8, 0.03), 'conc', mtx(c.x + k, c.y + 0.2, c.z, 0, 0, 0, V(1, 0.18, 1))); t.push(V(c.x + k, c.y + 0.28, c.z)); } tops.push(t); rod('rust', V(x + lx * 0.8, y + 7.4, z), c.clone().add(V(0.7, 0, 0)), 0.018, 5); B.aabb(x - 0.14, x + 0.14, z - 0.14, z + 0.14, y, y + 8, 'wood'); }
+    for (let i = 0; i < tops.length - 1; i++) for (let k = 0; k < 3; k++) { if (i === 4 && k === 2) continue; const a = tops[i][k], b = tops[i + 1][k], pts = [], sag = rr(0.9, 1.4); for (let s = 0; s <= 10; s++) { const t = s / 10; pts.push(a.clone().lerp(b, t).add(V(0, -sag * 4 * t * (1 - t), 0))); } B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.018, 4), 'rubber', new THREE.Matrix4(), { tint: 0.7 }); }
+    const a = tops[4][2], e = V(-28.6, H(-28.6, -7) + 0.03, -7), pts = [a, a.clone().lerp(e, 0.35).add(V(0, -2.6, 0)), a.clone().lerp(e, 0.7).setY(0.9), e]; B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.018, 4), 'rubber', new THREE.Matrix4(), { tint: 0.7 }); }
 
   // ================= chain-link fence =================
   fence(B, scene, tex, rod, H);
 
   // ================= boulders and quarry edge =================
-  for (let i = 0; i < (low ? 45 : 85); i++) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), k = Math.min(45 / Math.max(Math.abs(c), 1e-3), 53 / Math.max(Math.abs(s), 1e-3)) + rr(-2, 13), x = c * k, z = s * k; if (z > 44 && Math.abs(x) < 9) continue; const r = rr(0.35, 1) ** 2 * 2.3 + 0.2; boulder(x, z, r, k < 56, r > 1 ? undefined : 2); if (rnd() < 0.6) for (let j = 0; j < 3; j++) boulder(x + rr(-1.8, 1.8) * r, z + rr(-1.8, 1.8) * r, rr(0.12, 0.4), false, 1); }
-  for (const [x, z, r] of [[-24, 34, 1.5], [22, 33, 1.3], [32, 22, 1.7], [-33, 30, 1.2], [31, -30, 1.8], [-29, -31, 1.4], [-17, -37, 1.1], [23.5, -40, 1.3], [33.5, -14, 1.1], [16.5, 16.4, 0.9]]) { boulder(x, z, r); boulder(x + r * 1.1, z + r * 0.5, r * 0.4, false, 2); boulder(x - r * 0.5, z + r, r * 0.25, false, 1); }
+  aside(() => { for (let i = 0; i < (low ? 60 : 125); i++) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), k = Math.min((BX + 2) / Math.max(Math.abs(c), 1e-3), (BZ + 2) / Math.max(Math.abs(s), 1e-3)) + rr(0, 13), x = c * k, z = s * k; if (z > BZ - 8 && Math.abs(x) < 9) continue; const r = rr(0.35, 1) ** 2 * 2.3 + 0.2; boulder(x, z, r, false, r > 1 ? undefined : 2); if (rnd() < 0.6) for (let j = 0; j < 3; j++) boulder(x + rr(-1.8, 1.8) * r, z + rr(-1.8, 1.8) * r, rr(0.12, 0.4), false, 1); } });
+  for (const [x, z, r] of [[-24, 34, 1.5], [29, 32, 1.3], [32, 22, 1.7], [-33, 30, 1.2], [31, -30, 1.8], [-29, -31, 1.4], [-17, -37, 1.1], [23.5, -40, 1.3], [33.5, -14, 1.1], [16.5, 16.4, 0.9]]) { boulder(x, z, r); boulder(x + r * 1.1, z + r * 0.5, r * 0.4, false, 2); boulder(x - r * 0.5, z + r, r * 0.25, false, 1); }
   buildShelters(B, bags);
+  buildHouse(B, { Z, crate, barrel, bags });
+  buildZones(B, { Z, wall, slab, rubble, bricks, barrel, crate, pallet, barrier, bags, tyre, container, lattice, sheet, boulder, rockGeo, rod, beam, cyl, low });
   rubble(-8, 27, 1.3, 16, ['conc', 'rock']); rubble(24.5, 13.5, 2, 34, ['conc', 'rock']); rubble(-22, -21, 2.4, 40, ['conc', 'plaster', 'rock']); rubble(12, -3.5, 1.2, 14, ['conc']);
 }
 
@@ -262,7 +274,8 @@ function fence(B, scene, tex, rod, H) {
   const im = c.getImageData(0, 0, N, N), d = im.data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 8) { d[i] = 125; d[i + 1] = 118; d[i + 2] = 108; d[i + 3] = 1; } c.putImageData(im, 0, 0);
   const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const mat = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, alphaTest: 0.02, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.55 });
-  const runs = [[[38, 36], [38, 12]], [[38, 6], [38, -34]], [[34, -42], [16, -44]], [[-38, 40], [-38, 24]], [[-38, 10], [-38, -36]]], pos = [], uv = [], idx = [];
+  const runs = [[[38, 36], [38, 27]], [[38, -17], [38, -32]], [[-38, 36], [-38, 24]], [[-38, -14], [-38, -29]],
+    ...[-1, 1].flatMap((q) => [[[q * (BX + 0.6), -BZ + 6], [q * (BX + 0.6), BZ - 6]], [[-BX + 6, q * (BZ + 0.6)], [BX - 6, q * (BZ + 0.6)]], [[q * (BX + 0.6), BZ - 6], [q * (BX - 6), BZ + 0.6]], [[q * (BX + 0.6), -BZ + 6], [q * (BX - 6), -BZ - 0.6]]])], pos = [], uv = [], idx = [];
   for (const [a, b] of runs) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.round(L / 3); let prev = null, broke = false;
     for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, z = a[1] + (b[1] - a[1]) * i / n, y = H(x, z), down = rnd() < 0.14, lx = rr(-0.12, 0.12) + (down ? rr(0.7, 1.3) * (rnd() < 0.5 ? 1 : -1) : 0), p = new THREE.Vector3(x, y - 0.2, z), q = new THREE.Vector3(x + lx, y + 2.1 - Math.abs(lx) * 0.35, z + rr(-0.1, 0.1)); rod('rust', p, q, 0.032, 8);
       if (prev && rnd() > 0.1) { const k = pos.length / 3; pos.push(prev.p.x, prev.p.y + 0.2, prev.p.z, p.x, p.y + 0.2, p.z, q.x, q.y, q.z, prev.q.x, prev.q.y, prev.q.z); const w = L / n / 0.075; uv.push(0, 0, w, 0, w, 28, 0, 28); idx.push(k, k + 1, k + 2, k, k + 2, k + 3); rod('rust', prev.q, q, 0.018, 6); if (!down) B.aabb(Math.min(x, prev.p.x) - 0.05, Math.max(x, prev.p.x) + 0.05, Math.min(z, prev.p.z) - 0.05, Math.max(z, prev.p.z) + 0.05, y - 0.3, y + 2, 'metal', true); }

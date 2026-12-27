@@ -210,6 +210,16 @@ const RECIPES = {
   over: [1, sr => finish(make(sr, 3.2, a => {
     tone(a, sr, { amp: 1, f0: 110, f1: 41, sweep: 0.7, decay: 0.8, attack: 0.02, shape: 2 }); noise(a, sr, { amp: 1.6, decay: 0.5, attack: 0.01, lp0: 700, lp1: 90 });
   }), sr, 0.85)],
+  bossRoar: [1, sr => { const f = 62; return finish(make(sr, 2.1, (a, n) => {
+    let p = 0, q = 0, l = 0, r = 0; for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / 0.16) * Math.pow(Math.max(0, 1 - t / 2.1), 0.7), g = f * (1 + 0.5 * Math.sin(Math.min(1, t / 0.7) * 3.1)) * (1 + 0.05 * rnd()); p += g / sr; q += g * 1.49 / sr;
+      const v = ((p % 1) - 0.5) * 1.3 + ((q % 1) - 0.5) * 0.8 + rnd() * 0.55 * (0.6 + 0.4 * Math.sin(t * 160)); l += (v - l) * (0.05 + 0.16 * e); r += (l - r) * 0.012; a[i] = (l - r) * e; } }), sr, 0.95, 2.2); }],
+  slam: [1, sr => finish(make(sr, 1.5, a => {
+    tone(a, sr, { amp: 2.4, f0: 92, f1: 30, sweep: 0.06, decay: 0.24, attack: 0.002 }); noise(a, sr, { amp: 2.2, decay: 0.09, lp0: 2200, lp1: 260, sweep: 0.08 });
+    noise(a, sr, { at: 0.06, attack: 0.05, amp: 0.9, decay: 0.4, lp0: 700, lp1: 120 }); for (let i = 0; i < 22; i++) noise(a, sr, { at: 0.1 + Math.random() * 0.7, amp: 0.28 * Math.random(), decay: 0.012, lp0: 3200, hp: 500 });
+  }), sr, 0.96, 1.6)],
+  rock: [1, sr => finish(make(sr, 0.9, a => { noise(a, sr, { amp: 2.2, decay: 0.05, lp0: 4200, lp1: 400 }); tone(a, sr, { amp: 1.7, f0: 130, f1: 48, decay: 0.1 }); for (let i = 0; i < 20; i++) noise(a, sr, { at: 0.05 + Math.random() ** 1.5 * 0.7, amp: 0.5 * Math.random(), decay: 0.008, lp0: 6000, hp: 900 }); }), sr, 0.95, 1.3)],
+  plane: [1, sr => finish(make(sr, 11, (a, n) => { // four propellers coming over
+    let p = 0, q = 0, l = 0, w = 0; for (let i = 0; i < n; i++) { const t = i / sr, x = (t - 5) / 2.6, e = Math.exp(-x * x * 0.55), f = 74 - 7 * Math.tanh((t - 5) * 0.8); p += f / sr; q += (f * 1.017) / sr; const v = ((p % 1) - 0.5) + ((q % 1) - 0.5) + ((p * 2.01) % 1 - 0.5) * 0.5; w += (rnd() - w) * 0.09; l += (v * 0.6 + w * 1.5 - l) * (0.03 + 0.1 * e); a[i] = l * e; } }), sr, 0.85)],
   wind: [1, sr => { // loops: the end is cross-faded into the start
     const n = sr * 9 | 0, x = sr * 1.5 | 0, src = new Float32Array(n + x); let l = 0, m = 0, r = 0;
     for (let i = 0; i < n + x; i++) {
@@ -223,7 +233,7 @@ const RECIPES = {
   }]
 };
 
-const HALF = new Set(['groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind']); // little above 10 kHz: half the rate halves the start-up work
+const HALF = new Set(['groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'plane', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
 const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66 };
 const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
 const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
@@ -235,6 +245,10 @@ const ZOMBIE = {
   scream: { buf: 'scream', gain: 0.95, ref: 16, send: 0.45, pri: 2, gap: 0.5, lo: 0.92, span: 0.16 },
   aim: { buf: 'attack', gain: 0.95, ref: 14, send: 0.25, pri: 1, gap: 0.2, lo: 0.62, span: 0.1 }, // low growl, together with the click of the gun
   help: { buf: 'help', gain: 0.8, ref: 15, send: 0.4, pri: 1, gap: 1, lo: 0.94, span: 0.12 },
+  bossRoar: { buf: 'bossRoar', gain: 1, ref: 30, send: 0.5, pri: 2, gap: 0.6, lo: 0.95, span: 0.1 },
+  bossHurt: { buf: 'bossRoar', gain: 0.9, ref: 26, send: 0.4, pri: 2, gap: 0.6, lo: 0.72, span: 0.06 },
+  bossSwing: { buf: 'attack', gain: 1, ref: 18, send: 0.25, pri: 2, gap: 0.25, lo: 0.46, span: 0.08 },
+  bossGroan: { buf: 'groan', gain: 0.9, ref: 16, send: 0.25, pri: 1, gap: 0.8, lo: 0.5, span: 0.08 },
   step: { buf: 'stepDirt', gain: 0.32, ref: 5, send: 0.04, pri: 0, gap: 0.06, lo: 0.75, span: 0.25 }
 };
 
@@ -357,6 +371,10 @@ export function createAudio({ context } = {}) {
     kill() { play('kill', { gain: 0.36, send: 0.05, pri: 2 }); },
     hurt() { if (every('hurt', 0.08)) play('hurt', { gain: 0.7, send: 0.05, pri: 2 }); },
     heal() { play('heal', { gain: 0.4, send: 0.05, pri: 2 }); },
+    slam(pos) { play('slam', { gain: 1, pos, ref: 26, send: 0.35, pri: 2 }); },
+    rock(pos) { play('rock', { gain: 0.9, pos, ref: 18, send: 0.3, pri: 2 }); },
+    plane() { play('plane', { gain: 0.5, send: 0.2, pri: 2 }); },
+    thud(pos) { play('slam', { gain: 0.6, pos, ref: 14, send: 0.25, pri: 2, rate: 1.35 }); },
     wave() { play('wave', { gain: 0.38, send: 0.7, pri: 2 }); },
     gameOver() { play('over', { gain: 0.7, send: 0.4, pri: 2 }); },
     ambience(on) { wantWind = !!on; wind(); }

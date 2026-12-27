@@ -79,9 +79,17 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
   }
 
   const at = new V3(), va = new V3();
+  /** The ladder someone hangs on: close in front of the rungs, between bottom and top. */
+  function ladderAt(p) {
+    for (const l of world.ladders || []) {
+      const dx = p.x - l.x, dz = p.z - l.z, n = dx * l.nx + dz * l.nz;
+      if (n > 0.12 && n < 0.95 && Math.abs(dx * l.nz - dz * l.nx) < l.w + 0.4 && p.y > l.y0 - 0.9 && p.y < l.y1 + 0.3) return l;
+    }
+    return null;
+  }
   function start(a, s) {
     const e = a.body; e.start(s.x, s.z, s.yaw, 0, 0, 0);
-    e.pos.set(s.x, s.y, s.z); e.vel.set(0, 0, 0); e.legYaw = e.aimYaw = s.yaw; e.aimPitch = s.pitch; e.gun.scale.setScalar(1);
+    e.pos.set(s.x, s.y, s.z); e.vel.set(0, 0, 0); e.legYaw = e.aimYaw = s.yaw; e.aimPitch = s.pitch; e.gun.scale.setScalar(1); e.climb = null; if (a.hang) a.hang.w = 0;
     a.color = null; tint(a, a.tint); a.down = false; e.pose(0);
   }
 
@@ -99,7 +107,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       drawTag(a, String(st.name || 'Speler').slice(0, 14), a.tint);
       arm(a, typeof st.weapon === 'string' ? st.weapon : 'rifle');
       const p = a.raw || (a.raw = {}), x = num(st.x, -500, 500, p.x || 0), y = num(st.y, -50, 100, p.y ?? world.heightAt(x, 0)), z = num(st.z, -500, 500, p.z || 0), yaw = num(st.yaw, -1e4, 1e4), pitch = num(st.pitch, -1.5, 1.5);
-      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone;
+      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb;
       const vx = num(st.vx, -12, 12), vz = num(st.vz, -12, 12);
       if (p.x === x && p.y === y && p.z === z && p.yaw === yaw && p.pitch === pitch && a.buf.length) return;
       const jump = !a.fresh && Math.hypot(x - p.x, z - p.z) > 5; p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.pitch = pitch;
@@ -149,14 +157,17 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         e.aim += (want - e.aim) * (1 - Math.exp(-(want > e.aim ? 12 : 6) * dt)); e.crouch += (a.crouch - e.crouch) * (1 - Math.exp(-9 * dt)); e.kick *= Math.exp(-16 * dt);
         // legs follow the movement, backwards when that is closer; the torso twists to the aim
         let ly = e.legYaw; e.legDir = 1;
-        if (sp > 0.35) {
+        const lad = a.climb ? ladderAt(e.pos) : null, c = a.hang || (a.hang = { w: 0, l: null, y: 0 });
+        if (lad) c.l = lad; c.w = clamp(c.w + (lad ? 6 : -5) * dt, 0, 1); c.y = e.pos.y; e.climb = c.w > 0 ? c : null;
+        if (lad) { ly = Math.atan2(lad.nx, lad.nz); e.vel.x = e.vel.z = 0; }
+        else if (sp > 0.35) {
           const mv = Math.atan2(-e.vel.x, -e.vel.z), rel = Math.abs(wrap(mv - e.aimYaw)); e.back = rel > (e.back ? 1.4 : 1.85);
           if (e.back) { e.legDir = -1; ly = mv + PI; } else ly = mv;
           ly = e.aimYaw + clamp(wrap(ly - e.aimYaw), -1.25, 1.25);
         } else if (Math.abs(wrap(e.aimYaw - 0.3 - e.legYaw)) > 0.55 || e.turning) { ly = e.aimYaw - 0.3; e.turning = Math.abs(wrap(ly - e.legYaw)) > 0.08; }
-        e.legYaw = wrap(e.legYaw + wrap(ly - e.legYaw) * (1 - Math.exp(-9 * dt)));
+        e.legYaw = wrap(e.legYaw + wrap(ly - e.legYaw) * (1 - Math.exp(-(lad ? 16 : 9) * dt)));
         let twist = 0;
-        if (a.axe || a.move) twist = swingPose(a, dt); else e.turn = e.shift = null;
+        if ((a.axe || a.move) && !lad) twist = swingPose(a, dt); else e.turn = e.shift = null;
         e.aimYaw += twist; e.pose(dt); e.aimYaw -= twist;
         tagAt(a, e.wp[5].x, e.wp[5].y + 0.34, e.wp[5].z, camera);
       }

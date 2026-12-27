@@ -7,6 +7,11 @@ let seed = 90210;
 export const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 export const rr = (a, b) => a + (b - a) * rnd();
 export const setSeed = (s) => { seed = s; };
+/** Runs decoration that draws a different amount of random numbers per quality tier without shifting what follows: every tier must get the same colliders. */
+export const aside = (f) => { rnd(); const keep = seed; f(); seed = keep; };
+let plain = false;
+/** Low tier: slim boxes lose their chamfer (12 instead of 44 triangles). */
+export const setPlain = (b) => { plain = b; };
 
 // value noise / fbm on the CPU
 const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
@@ -19,6 +24,7 @@ export const fbm = (x, y, o = 4) => { let s = 0, a = 0.5, t = 0; for (let i = 0;
 
 // box with chamfered edges whose shading normals wrap around the edge
 export function box(w, h, d, b = 0.012) {
+  if (plain && Math.min(w, h, d) < 0.16) return new THREE.BoxGeometry(w, h, d);
   b = Math.min(b, w * 0.3, h * 0.3, d * 0.3);
   const X = w / 2, Y = h / 2, Z = d / 2, pos = [], nor = [], idx = [], id = {};
   const ax = [[0, 1, 2], [1, 2, 0], [2, 0, 1]], H = [X, Y, Z];
@@ -62,7 +68,7 @@ export function boxUV(g, tile, swap = false) {
 }
 
 export class Builder {
-  constructor(heightAt) { this.h = heightAt; this.cells = new Map(); this.colliders = []; this.CELL = 40; }
+  constructor(heightAt) { this.h = heightAt; this.cells = new Map(); this.colliders = []; this.ladders = []; this.CELL = 40; }
   // geometry is consumed. o: {tint, occ, uv:'keep'|undefined, swap}
   add(g, mat, m, o = {}) {
     if (o.uv === 'keep') { if (g.index) g = g.toNonIndexed(); } else g = boxUV(g, TILE[mat], o.swap);

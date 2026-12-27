@@ -22,16 +22,16 @@ export function merge(parts) {
 }
 
 // ---- decal atlas: 4 x 4 cells of 256 px ----
-const CELL = { cross: [0, 0], heart: [1, 0], ammo: [2, 0], warn: [3, 0], zuid: [0, 1, 4, 1], noord: [0, 2, 4, 1], rules: [0, 3], scr: [1, 3], hint: [2, 3, 2, 1] };
+const CELL = { cross: [0, 0], heart: [1, 0], ammo: [2, 0], warn: [3, 0], zuid: [0, 1, 4, 1], noord: [0, 2, 4, 1], rules: [0, 3], scr: [1, 3], hint: [2, 3, 2, 1], west: [0, 4, 4, 1] };
 function drawAtlas() {
-  const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d');
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 1280; const x = c.getContext('2d');
   const cell = (k, f) => { const [i, j] = CELL[k]; x.save(); x.translate(i * 256, j * 256); x.beginPath(); x.rect(0, 0, (CELL[k][2] || 1) * 256, 256); x.clip(); f(); x.restore(); };
   const txt = (s, px, y, size, col, w) => { x.fillStyle = col; x.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s, px, y, w); };
   cell('cross', () => { x.fillStyle = '#e9e7df'; x.beginPath(); x.arc(128, 128, 116, 0, 7); x.fill(); x.fillStyle = '#1d7a45'; x.fillRect(100, 44, 56, 168); x.fillRect(44, 100, 168, 56); });
   cell('heart', () => { x.fillStyle = '#f2efe6'; x.beginPath(); x.moveTo(128, 222); x.bezierCurveTo(-20, 120, 40, 20, 128, 82); x.bezierCurveTo(216, 20, 276, 120, 128, 222); x.fill(); x.fillStyle = '#b3541e'; x.beginPath(); for (const [i, p] of [[140, 70], [92, 140], [124, 140], [110, 196], [166, 118], [132, 118]].entries()) i ? x.lineTo(...p) : x.moveTo(...p); x.fill(); });
   cell('ammo', () => { txt('MUNITIE', 128, 84, 72, '#d8cfa6', 240); txt('GEMENGD  480', 128, 150, 38, '#d8cfa6', 236); x.fillStyle = '#d8cfa6'; for (let i = 0; i < 5; i++) { x.fillRect(68 + i * 26, 200, 14, 30); x.beginPath(); x.arc(75 + i * 26, 200, 7, Math.PI, 0); x.fill(); } });
   cell('warn', () => { for (let i = -4; i < 12; i++) { x.fillStyle = i % 2 ? '#c99a1c' : '#1d1b18'; x.beginPath(); x.moveTo(i * 40, 256); x.lineTo(i * 40 + 40, 256); x.lineTo(i * 40 + 168, 0); x.lineTo(i * 40 + 128, 0); x.fill(); } });
-  for (const [k, s] of [['zuid', 'ZUID'], ['noord', 'NOORD']]) cell(k, () => { // sprayed stencil
+  for (const [k, s] of [['zuid', 'ZUID'], ['noord', 'NOORD'], ['west', 'WEST']]) cell(k, () => { // sprayed stencil
     x.fillStyle = '#e4dcc4'; x.fillRect(24, 40, 14, 176); x.fillRect(986, 40, 14, 176); txt('SAFEHOUSE ' + s, 512, 134, 190, '#e4dcc4', 900);
     x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 9; i++) x.fillRect(90 + i * 101, 30, 7, 200);
     let q = 7; const r = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 1500; i++) { x.globalAlpha = r() * 0.8; x.beginPath(); x.arc(r() * 1024, r() * 256, r() * r() * 9, 0, 7); x.fill(); } });
@@ -45,7 +45,7 @@ let atlas = null;
 /** Flat quad facing +Z that shows an atlas cell. */
 export function decalGeo(k, w, h) {
   const [i, j, a = 1, b = 1] = CELL[k], g = new THREE.PlaneGeometry(w, h), u = g.attributes.uv;
-  for (let n = 0; n < 4; n++) u.setXY(n, (i + u.getX(n) * a) / 4, 1 - (j + (1 - u.getY(n)) * b) / 4);
+  for (let n = 0; n < 4; n++) u.setXY(n, (i + u.getX(n) * a) / 4, 1 - (j + (1 - u.getY(n)) * b) / 5);
   return g;
 }
 
