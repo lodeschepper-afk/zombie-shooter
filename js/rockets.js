@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 const LIFE = 5, STEP = 0.55; // seconds before one gives up, metres between two puffs of the trail
 
-export function createRockets({ scene, world, zombies, effects, model, onExplode }) {
+export function createRockets({ scene, world, bodies, effects, model, onExplode }) {
   const list = [], hit = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
   const to = new THREE.Vector3(), at = new THREE.Vector3();
   const flameGeo = new THREE.ConeGeometry(0.05, 0.7, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.55);
@@ -13,23 +13,23 @@ export function createRockets({ scene, world, zombies, effects, model, onExplode
   function make() {
     const o = new THREE.Group(), m = model('rocket'), f = new THREE.Mesh(flameGeo, flameMat);
     m.scale.setScalar(1.5); o.add(m, f); o.visible = false; scene.add(o);
-    const r = { on: false, o, f, pos: new THREE.Vector3(), dir: new THREE.Vector3(), off: new THREE.Vector3(), def: null, mine: false, t: 0, gone: 0, puff: 0 };
+    const r = { on: false, o, f, pos: new THREE.Vector3(), dir: new THREE.Vector3(), off: new THREE.Vector3(), def: null, owner: null, mine: false, t: 0, gone: 0, puff: 0 };
     list.push(r); return r;
   }
   make();
 
-  function end(r, p, normal, enemy) {
+  function end(r, p, normal, body) {
     r.on = false; r.o.visible = false;
     at.copy(p).addScaledVector(normal || r.dir, normal ? 0.25 : -0.25);
-    onExplode(at, r.def, r.mine, enemy);
+    onExplode(at, r.def, r.mine, body);
   }
 
   return {
     list,
-    /** Flies from `from` along `dir`; the picture starts at `muzzle` and joins that line within a few metres. */
-    launch(from, dir, muzzle, def, mine) {
+    /** owner: id of the player who fired it, null for the own rocket. Flies from `from` along `dir`; the picture starts at `muzzle` and joins that line within a few metres. */
+    launch(from, dir, muzzle, def, owner = null) {
       let r = list.find((q) => !q.on); if (!r) { if (list.length > 7) return; r = make(); }
-      r.on = true; r.def = def; r.mine = mine; r.t = r.gone = r.puff = 0; r.pos.copy(from); r.dir.copy(dir).normalize(); r.off.subVectors(muzzle, from);
+      r.on = true; r.def = def; r.owner = owner; r.mine = owner === null; r.t = r.gone = r.puff = 0; r.pos.copy(from); r.dir.copy(dir).normalize(); r.off.subVectors(muzzle, from);
       r.off.addScaledVector(r.dir, -r.off.dot(r.dir)); // only the sideways part
       r.o.visible = true; r.o.position.copy(muzzle);
     },
@@ -37,8 +37,8 @@ export function createRockets({ scene, world, zombies, effects, model, onExplode
       for (const r of list) {
         if (!r.on) continue;
         r.t += dt; const speed = r.def.blast.speed * Math.min(1, 0.45 + r.t * 2.2), d = speed * dt;
-        const e = zombies.raycast(r.pos, r.dir, d + 0.3), w = world.raycast(r.pos, r.dir, d + 0.3, hit);
-        if (e && (!w || e.distance < w.distance)) { end(r, e.point, null, e.enemy); continue; }
+        const e = bodies(r.pos, r.dir, d + 0.3, r.owner), w = world.raycast(r.pos, r.dir, d + 0.3, hit);
+        if (e && (!w || e.distance < w.distance)) { end(r, e.point, null, e); continue; }
         if (w) { end(r, w.point, w.normal, null); continue; }
         r.pos.addScaledVector(r.dir, d); r.gone += d; r.puff += d;
         if (r.t > LIFE || r.gone > r.def.range) { end(r, r.pos, null, null); continue; }

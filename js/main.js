@@ -5,11 +5,11 @@ import { createWeapon } from './weapon.js';
 import { createEffects } from './effects.js';
 import { createRockets } from './rockets.js';
 import { createZombies, SLAM } from './zombies.js';
-import { createAvatars } from './avatars.js';
+import { createAvatars, rayPlayer } from './avatars.js';
 import { createSafehouses } from './safehouse.js';
 import { createItems } from './items.js';
 import { createNet } from './net.js';
-import { createSession, PHASE, isBossWave, bossName } from './session.js';
+import { PVP, createSession, PHASE, isBossWave, bossName } from './session.js';
 import { createAirdrop, DROP } from './airdrop.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
@@ -125,7 +125,15 @@ async function boot() {
     onLadder() { if (!ladderHint) { ladderHint = true; hud.banner('', input.isTouch ? 'Duim naar voren: omhoog. Springen: loslaten' : 'Lopen: omhoog klimmen. Spatie: loslaten'); } },
   });
   let ladderHint = false;
-  const rockets = createRockets({ scene, world, zombies, effects, model: weaponModel, onExplode: explode });
+  const rockets = createRockets({ scene, world, zombies, effects, model: weaponModel, onExplode: explode, bodies: rayBody });
+  /** The nearest zombie or player on this line: { enemy } or { player }, with part, distance and point. owner: another player's rocket. */
+  const selfHit = { player: '', part: '', distance: 0, point: new THREE.Vector3() };
+  function rayBody(o, d, max, owner = null) {
+    const e = zombies.raycast(o, d, max); if (!coop()) return e;
+    let best = avatars.raycast(o, d, e ? e.distance : max, owner) || e;
+    if (owner !== null && player.alive && rayPlayer(o, d, player.pos, cmd.crouch, best ? best.distance : max, selfHit)) best = selfHit;
+    return best;
+  }
   const post = createPost({ renderer, scene, camera, quality, sunDir: world.sunDir });
 
   // ---- state ----
@@ -138,7 +146,7 @@ async function boot() {
   const local = { g: 0, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false };
   const session = createSession({
     net, zombies, items, safehouses, world, local, weapons: weapon.defs,
-    hooks: { onBite: bitten, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded },
+    hooks: { onBite: bitten, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged },
   });
   const coop = () => net.status === 'joined';
 
@@ -167,7 +175,7 @@ async function boot() {
   const from0 = new THREE.Vector3(), end = new THREE.Vector3(), muzzle = new THREE.Vector3(), tmp = new THREE.Vector3(), normal = new THREE.Vector3();
   const worldHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'dirt' };
 
-  const hitList = [];
+  const hitList = [], victims = []; // zombies and players struck: [id, damage, part]
 
   function shoot() {
     const def = weapon.def, pellets = def.pellets || 1, range = def.range || RANGE;
@@ -179,7 +187,7 @@ async function boot() {
     weapon.muzzleWorld(muzzle);
     audio.shot(weapon.current);
     if (def.blast) { fireRocket(def); return; }
-    hitList.length = 0;
+    hitList.length = victims.length = 0;
     let anyHead = false, impacts = 0;
     const through = def.penetrate || 0;
     for (let i = 0; i < pellets; i++) {
@@ -191,18 +199,19 @@ async function boot() {
       let from = 0, passed = 0, force = 1, last = null;
       from0.copy(origin);
       for (let tries = 0; tries < 8 && passed <= through; tries++) {
-        const e = zombies.raycast(from0, dir, wall - from);
+        const e = rayBody(from0, dir, wall - from), body = e && (e.enemy || e.player);
         if (!e || e.distance >= wall - from) break;
         const d = from + e.distance;
-        if (e.enemy !== last) {
-          last = e.enemy; passed++;
+        if (body !== last) {
+          last = body; passed++;
           end.copy(e.point);
           if (i < 4) effects.puff(end);
           const p = PART_ID[e.part] ?? 0, dmg = (def.damage[e.part] ?? def.damage.body) * falloff(def, d) * force;
           force *= 0.75;
           if (p === 1) anyHead = true;
-          const known = hitList.find(h => h[0] === e.enemy.id);
-          if (known) { known[1] += dmg; if (p === 1) known[2] = 1; } else hitList.push([e.enemy.id, dmg, p]);
+          const into = e.enemy ? hitList : victims, id = e.enemy ? e.enemy.id : e.player, hurt = e.enemy ? dmg : dmg * PVP;
+          const known = into.find(h => h[0] === id);
+          if (known) { known[1] += hurt; if (p === 1) known[2] = 1; } else into.push([id, hurt, p]);
         }
         if (!through) break;
         from = d + 0.3; from0.copy(origin).addScaledVector(dir, from);
@@ -216,11 +225,11 @@ async function boot() {
       if (i < 3) effects.tracer(muzzle, end, false);
     }
     effects.muzzleSmoke(muzzle, fwd);
-    if (hitList.length) {
+    if (hitList.length || victims.length) {
       state.hits++;
       hud.hitmarker({ head: anyHead, kill: false });
       audio.hit(anyHead);
-      session.hit(hitList, fwd, weapon.current);
+      session.hit(hitList, fwd, weapon.current, undefined, undefined, victims);
     }
   }
 
@@ -228,15 +237,20 @@ async function boot() {
   function fireRocket(def) {
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * weapon.spread();
     dir.copy(fwd).addScaledVector(right, Math.cos(a) * r).addScaledVector(upv, Math.sin(a) * r).normalize();
-    rockets.launch(origin, dir, muzzle, def, true);
+    rockets.launch(origin, dir, muzzle, def);
     effects.backblast(muzzle, fwd); effects.muzzleSmoke(muzzle, fwd);
   }
   /** A rocket went off at p. Only for the own rocket (mine) is the damage worked out here. */
-  function explode(p, def, mine, direct) {
+  function explode(p, def, mine, body) {
     if (state.mode === 'menu') return;
     effects.explosion(p); audio.explosion(p); jolt(p, 1.1);
     if (!mine || state.mode !== 'playing') return;
-    const B = def.blast; hitList.length = 0;
+    const B = def.blast, direct = body?.enemy; hitList.length = victims.length = 0;
+    if (coop()) for (const m of session.mates) {
+      if (!m.playing || !m.alive) continue;
+      const hit = body?.player === m.id, d = hit ? 0 : Math.max(0, Math.hypot(m.x - p.x, m.y + 1 - p.y, m.z - p.z) - 0.5);
+      if (d < B.radius && (hit || world.lineOfSight(p, chest.set(m.x, m.y + 1.1, m.z)))) victims.push([m.id, 130 * (1 - d / B.radius), 0]);
+    }
     for (const z of zombies.list) {
       if (!z.alive) continue;
       const tall = z.type === 'boss' ? 1.6 : z.crawl ? 0.4 : 1.1, d = z === direct ? 0 : Math.max(0, Math.hypot(z.pos.x - p.x, z.pos.y + tall - p.y, z.pos.z - p.z) - 1);
@@ -246,7 +260,7 @@ async function boot() {
       hitList.push([z.id, z === direct ? Math.max(B.damage, def.damage.body) : B.damage * (1 - 0.8 * d / B.radius), 0]);
     }
     hitList.sort((a, b) => b[1] - a[1]); hitList.length = Math.min(hitList.length, B.targets);
-    if (hitList.length) { state.hits++; hud.hitmarker({ head: false, kill: false }); audio.hit(false); session.hit(hitList, dir.set(0, 1, 0), 'rpg', undefined, p); }
+    if (hitList.length || victims.length) { state.hits++; hud.hitmarker({ head: false, kill: false }); audio.hit(false); session.hit(hitList, dir.set(0, 1, 0), 'rpg', undefined, p, victims); }
     const near = Math.hypot(player.pos.x - p.x, player.pos.y + 1 - p.y, player.pos.z - p.z);
     if (near < 3.6) bitten(Math.round(38 * (1 - near / 3.6)) + 2, p.x, p.z); // standing too close hurts
   }
@@ -268,7 +282,7 @@ async function boot() {
     if (state.mode !== 'playing' || !player.alive || !a) return;
     const kind = MELEE[swinging], half = (a.arc > 7 ? a.arc * Math.PI / 180 : a.arc || 1) / 2, eye = player.eye;
     camera.getWorldDirection(fwd);
-    const flat = Math.hypot(fwd.x, fwd.z) || 1, ray = zombies.raycast(eye, fwd, a.range + 0.3), aimed = ray ? ray.enemy : null, onHead = !!ray && ray.part === 'head';
+    const flat = Math.hypot(fwd.x, fwd.z) || 1, ray = rayBody(eye, fwd, a.range + 0.3), aimed = ray?.enemy || null, aimedMate = ray?.player || null, onHead = !!ray && ray.part === 'head';
     if (ray) end.copy(ray.point);
     struck.length = 0;
     for (const z of zombies.list) {
@@ -285,19 +299,25 @@ async function boot() {
     }
     struck.sort((p, q) => p.reach - q.reach);
     if (struck.length > a.maxTargets) struck.length = a.maxTargets;
-    hitList.length = 0;
+    hitList.length = victims.length = 0;
+    if (coop()) for (const m of session.mates) {
+      if (!m.playing || !m.alive || victims.length + struck.length >= a.maxTargets && m.id !== aimedMate) continue;
+      const dx = m.x - eye.x, dz = m.z - eye.z, d = Math.hypot(dx, dz), head = m.id === aimedMate && onHead; chest.set(m.x, m.y + 1.2, m.z);
+      if (m.id !== aimedMate && (d - 0.35 > a.range || Math.abs(m.y - player.pos.y) > 1.5 || Math.acos(THREE.MathUtils.clamp((dx * fwd.x + dz * fwd.z) / (Math.max(d, 0.01) * flat), -1, 1)) - Math.atan2(0.3, Math.max(d, 0.3)) > half || !world.lineOfSight(eye, chest))) continue;
+      victims.push([m.id, (head ? a.headDamage : a.damage) * PVP, head ? 1 : 0]); effects.puff(chest.lerp(eye, 0.15));
+    }
     for (const z of struck) {
       const head = z === aimed && onHead;
       hitList.push([z.id, head ? a.headDamage : a.damage, head ? 1 : 0]);
       if (z === aimed) chest.copy(end); else chest.set(z.pos.x, z.pos.y + (z.crawl ? 0.4 : 1.2), z.pos.z).lerp(eye, 0.15);
       effects.puff(chest);
     }
-    if (hitList.length) {
+    if (hitList.length || victims.length) {
       state.hits++;
-      const head = hitList[0][2] === 1;
+      const head = (hitList[0] || victims[0])[2] === 1;
       hud.hitmarker({ head, kill: false });
       audio.meleeHit(kind); if (head) audio.hit(true);
-      session.hit(hitList, fwd, weapon.current, kind);
+      session.hit(hitList, fwd, weapon.current, kind, undefined, victims);
     } else {
       const w = world.raycast(eye, fwd, a.range, worldHit);
       if (w) { reachTo.copy(w.point); effects.impact(reachTo, normal.copy(w.normal), w.surface); audio.impact(w.surface, reachTo); }
@@ -317,13 +337,26 @@ async function boot() {
   }
 
   function bitten(damage, x, z) {
-    if (state.mode !== 'playing' || !player.alive || state.time < state.shieldUntil) return;
+    if (state.mode !== 'playing' || !player.alive || state.time < state.shieldUntil) return false;
     const died = player.takeDamage(damage);
     state.healing = -1; hud.healProgress(null);
     audio.hurt();
     const away = Math.atan2(x - player.pos.x, -(z - player.pos.z)); // 0 = ahead, positive = clockwise.
     hud.damageFrom(Math.atan2(Math.sin(away + player.yaw), Math.cos(away + player.yaw)));
     if (died) die();
+    return died;
+  }
+  /** Another player shot, struck or blew up this one. */
+  function shotByPlayer(damage, x, z, id, name) {
+    if (!bitten(damage, x, z)) return;
+    hud.banner(`Uitgeschakeld door ${name}`, state.life === 'down' ? 'Je extra leven brengt je naar een safe house' : matesStanding() ? 'Je doet weer mee na deze golf' : '');
+    session.slain(id);
+  }
+  /** One player took out another; everybody hears about it. */
+  function fragged(byMe, wasMe, killer, victim, points) {
+    if (state.mode === 'menu') return;
+    if (byMe) { hud.hitmarker({ head: false, kill: true }); audio.kill(); hud.feed(`${victim} uitgeschakeld`, points); }
+    else if (!wasMe) hud.feed(`${killer} schakelde ${victim} uit`, 0);
   }
 
   /** A shot by a zombie, decided by the host: flash, tracer, dust where it lands and a crack when it passes close by. */
@@ -562,9 +595,10 @@ async function boot() {
     input.setEnabled(false); input.reset(); input.unlock();
     audio.gameOver(); audio.ambience(false);
     hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
-    if (session.score > state.best) { state.best = session.score; store.set('best', state.best); }
+    const ranks = session.ranking(), own = coop() ? ranks.find(r => r.me)?.points || 0 : session.score;
+    if (own > state.best) { state.best = own; store.set('best', state.best); }
     hud.showGameOver({
-      score: session.score, wave: session.wave, kills: state.kills, best: state.best, accuracy: state.shots ? state.hits / state.shots : 0,
+      score: own, total: session.score, ranks: coop() && ranks.length > 1 ? ranks : null, wave: session.wave, kills: state.kills, best: state.best, accuracy: state.shots ? state.hits / state.shots : 0,
     });
   }
 
@@ -670,7 +704,7 @@ async function boot() {
     if (state.mode === 'playing') stepPlayer(dt, t);
     else if (state.mode === 'menu') stepMenu(dt, t);
 
-    local.alive = player.alive && state.life === 'alive'; local.lives = state.lives; local.climb = !!player.ladder;
+    local.alive = player.alive && state.life === 'alive'; local.lives = state.lives; local.name = me.n = hud.name() || (coop() ? `Speler ${net.seat + 1}` : 'Speler'); local.climb = !!player.ladder;
     const house = state.mode === 'playing' ? safehouses.inside(player.pos) : null;
     local.safe = !!house && !!house.door && !house.door.open && house.door.hp > 0;
     if (state.mode !== 'paused') session.update(dt, t);
@@ -817,7 +851,7 @@ async function boot() {
       }
     }
     hud.setWave(Math.max(1, session.wave), session.inWave ? session.left : 0);
-    hud.setScore(session.score);
+    if (coop()) hud.setScore(session.tally.get(net.myId)?.points || 0, session.score); else hud.setScore(session.score);
     bars.length = 0; for (const b of session.bosses) bars.push({ name: bossName(session.wave, b.id), hp: b.hp, max: b.max }); hud.setBosses(bars);
   }
 
@@ -863,7 +897,7 @@ async function boot() {
     me.r[0] = Math.round(Math.atan2(Math.sin(q.yaw), Math.cos(q.yaw)) * 1000); me.r[1] = Math.round(q.pitch * 1000);
     me.v[0] = Math.round(q.velocity.x * 10); me.v[1] = Math.round(q.velocity.z * 10);
     me.c = q.crouch > 0.5 ? 1 : 0; me.x = weapon.aim > 0.5 ? 1 : 0; me.w = weapon.current; me.f = state.fired; me.k = state.swings * 4 + swinging;
-    me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0; me.n = hud.name() || 'Speler';
+    me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0; 
     net.setMe(me);
   }
   function stepMates(dt) {
@@ -880,7 +914,7 @@ async function boot() {
         audio.remoteShot(o.weapon, muzzle);
         dir.set(-Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), -Math.cos(m.yaw) * Math.cos(m.pitch));
         const blast = weapon.defs[o.weapon].blast;
-        if (blast) { rockets.launch(muzzle, dir, muzzle, weapon.defs[o.weapon], false); effects.backblast(muzzle, dir); shotsSeen.set(m.id, m.shots); continue; }
+        if (blast) { rockets.launch(muzzle, dir, muzzle, weapon.defs[o.weapon], m.id); effects.backblast(muzzle, dir); shotsSeen.set(m.id, m.shots); continue; }
         const w = world.raycast(muzzle, dir, 160, worldHit);
         end.copy(muzzle).addScaledVector(dir, w ? w.distance : 160);
         effects.tracer(muzzle, end, false); if (o.weapon !== 'heavy') effects.enemyFlash(muzzle, dir);
@@ -899,7 +933,11 @@ async function boot() {
     hud.setMedkits(state.medkits); hud.setLives(state.lives);
     hud.setSlots(weapon.slots.map(id => id ? { id, name: weapon.defs[id].name, active: id === weapon.current } : { id: null, name: '', active: false }));
     team.length = 0;
-    if (coop()) for (const m of session.mates) if (m.playing) team.push({ name: m.name, color: m.color, health: m.health, alive: m.alive, down: !m.alive });
+    if (coop() && session.mates.some(m => m.playing)) for (const r of session.ranking()) { // everybody here, most points first
+      const m = r.me ? null : session.mates.find(q => q.id === r.id && q.playing);
+      if (r.me) team.push({ name: r.name, me: true, points: r.points, color: '#ffffff', health: player.health, alive: player.alive, down: !player.alive });
+      else if (m) team.push({ name: m.name, points: r.points, color: m.color, health: m.health, alive: m.alive, down: !m.alive });
+    }
     hud.setTeam(team);
     if (session.lag > 4) hud.spectate('De verbinding met de host hapert'); else if (state.life !== 'out') hud.spectate(null);
   }

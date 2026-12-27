@@ -31,6 +31,22 @@ function moveAt(keys, t) {
   for (let j = 0; j < 7; j++) pose[j] = a[j + 1] + (b[j + 1] - a[j + 1]) * k;
 }
 
+/** Where a ray meets a standing or crouching player with the feet at p; writes into out { part, distance, point }. */
+const cO = new V3();
+export function rayPlayer(o, d, p, crouch, max, out) {
+  const top = crouch ? 1.12 : 1.68, dx = p.x - o.x, dz = p.z - o.z, dy = p.y + 0.9 - o.y, t = dx * d.x + dy * d.y + dz * d.z;
+  if (t < -2 || t - 2 > max || dx * dx + dy * dy + dz * dz - t * t > 2) return false;
+  let best = max, part = '';
+  const ball = (y, r, name) => { cO.set(p.x, p.y + y, p.z).sub(o); const b = cO.dot(d), q = b * b - cO.lengthSq() + r * r; if (q < 0) return; const h = b - Math.sqrt(q); if (h > 0 && h < best) { best = h; part = name; } };
+  ball(top, 0.17, 'head');
+  // the body: an upright cylinder from the ankles to the neck
+  const A = d.x * d.x + d.z * d.z;
+  if (A > 1e-6) { const R = 0.27, B = dx * d.x + dz * d.z, q = B * B - A * (dx * dx + dz * dz - R * R); if (q > 0) { const h = (B - Math.sqrt(q)) / A, y = o.y + d.y * h - p.y; if (h > 0 && h < best && y > 0.05 && y < top - 0.16) { best = h; part = y < top * 0.45 ? 'limb' : 'body'; } } }
+  if (!part) ball(top - 0.4, 0.27, 'body');
+  if (!part) return false;
+  out.part = part; out.distance = best; out.point.copy(d).multiplyScalar(best).add(o); return true;
+}
+
 export async function createAvatars({ scene, world, quality, weaponModel, onProgress }) {
   const rig = await createEnemies({ scene, world, quality, onProgress, puppets: MAX });
   const list = new Map(), empty = new THREE.BufferGeometry();
@@ -95,6 +111,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
     a.color = null; tint(a, a.tint); a.down = false; e.pose(0);
   }
 
+  const struck = { player: '', part: '', distance: 0, point: new V3() };
   const api = {
     /** Feed the newest state; call it once per received state or every frame with the same one. */
     set(id, st) {
@@ -124,6 +141,12 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       const a = list.get(id); if (!a || a.down) return false;
       if (a.model) out.copy(a.model.userData.tip).applyQuaternion(a.body.gunQ).add(a.body.gunP); else a.body.muzzle(out);
       return true;
+    },
+    /** The nearest player this ray hits: { player id, part, distance, point } or null. `skip` is left out, such as whoever fired. */
+    raycast(o, d, max, skip) {
+      let best = null;
+      for (const [id, a] of list) if (!a.down && id !== skip && a.buf.length && rayPlayer(o, d, a.body.pos, a.crouch > 0.5, best ? best.distance : max, struck)) { best = struck; struck.player = id; }
+      return best;
     },
     has(id) { return list.has(id); },
     /** World position of the head, for name lists or spectating. */

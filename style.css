@@ -33,6 +33,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #squad svg.x{opacity:.28;transform:rotate(80deg) scale(.8)}
 #score{top:calc(16px + var(--t));right:calc(22px + var(--r));text-align:right}
 #score>b{font-size:30px;line-height:.9}
+#scoreT{display:block;font-size:17px;line-height:1.3}#scoreT:empty{display:none}
 #feed{margin-top:8px;font-size:17px;line-height:1.35}
 #feed p{margin:0;animation:feed 3.2s forwards}#feed p b{margin-left:7px}
 @keyframes feed{0%{opacity:0;transform:translateX(12px)}6%,75%{opacity:1;transform:none}to{opacity:0}}
@@ -70,7 +71,8 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #hud svg{width:20px;height:20px;filter:drop-shadow(0 1px 2px #000a)}
 #hud #squad svg{width:15px;height:25px}#hud #dirs svg{width:300px;height:300px;filter:none}
 #squad.n{font-size:18px;font-weight:600;height:auto}
-#team{top:calc(80px + var(--t));left:calc(22px + var(--l));display:grid;gap:7px;width:120px}
+#team{top:calc(80px + var(--t));left:calc(22px + var(--l));display:grid;gap:7px;width:150px}
+#team>div{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px}#team>div>b{font-variant-numeric:tabular-nums}#team>div>.bar{grid-column:1/-1}#team .me>span{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 #team div{font-size:16px;line-height:1.1;font-weight:600}
 #team span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#team .bar{height:4px;margin-top:3px}#team .bar i{background:currentColor;transition:transform .2s}
 #team .down{opacity:.6}
@@ -112,7 +114,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .touch #slots{right:calc(142px + var(--r));bottom:calc(10px + var(--b));font-size:16px}.touch #slots span:not(.on),.touch #slots i{display:none}.touch #slots span.on{box-shadow:none}
 .touch #prompt,.touch #medN{display:none}
 .touch #carry{left:calc(196px + var(--l));bottom:calc(11px + var(--b));font-size:20px}
-.touch #team{left:calc(116px + var(--l));top:calc(14px + var(--t));width:88px;gap:4px}.touch #team div{font-size:14px}.touch #team .bar{height:3px;margin-top:1px}
+.touch #team{left:calc(116px + var(--l));top:calc(14px + var(--t));width:118px;gap:4px}.touch #team div{font-size:14px}.touch #team .bar{height:3px;margin-top:1px}
 .touch #spec{bottom:62%;font-size:18px}
 .touch #squad{flex-wrap:wrap;width:92px;height:auto}
 
@@ -179,6 +181,8 @@ body:not([data-view=room]):not([data-state=menu]) #quit{display:none}[data-view=
 #stats{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;margin:22px 0 0}
 #stats div:first-child{grid-column:1/-1}#stats dt{font-size:15px;opacity:.85}#stats dd{margin:0;font:600 32px/1 var(--num);font-variant-numeric:tabular-nums}
 #stats div:first-child dd{font-size:68px;line-height:.9}
+#stats .ranks{grid-column:1/-1;display:grid;gap:4px}#stats .ranks dt{font-size:19px;font-weight:600;opacity:1}#stats .ranks dd{display:grid;grid-template-columns:18px minmax(0,1fr) auto auto;gap:10px;align-items:baseline;font-size:19px;font-weight:500;line-height:1.35;font-family:inherit}#stats .ranks i,#stats .ranks em{font-style:normal;opacity:.8;font-size:15px}#stats .ranks span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#stats .ranks b{min-width:62px;text-align:right}#stats .ranks .me{font-weight:700}#stats .ranks .sum{border-top:1px solid;margin-top:3px;padding-top:4px}
+#ff{display:none;font-size:16px;margin:12px 0 0}[data-state=menu][data-view=room] #ff{display:block}
 #help{margin-top:24px}#help ul{list-style:none;margin:0;padding:0;font-size:15px}
 .kb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 22px}
 .kb li{display:flex;justify-content:space-between;gap:10px;align-items:center}.kb span{order:2;white-space:nowrap}
@@ -221,10 +225,11 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 .inner{width:100%;margin:auto 0 0;padding:calc(90px + var(--t)) calc(22px + var(--r)) calc(18px + var(--b)) calc(22px + var(--l))}
 .touch #rotate{display:block}#help{margin-top:18px}#settings{margin-top:14px;padding-top:10px}
 #compass{display:none}#tSwap{right:calc(100px + var(--r));bottom:calc(203px + var(--b))}#tMed{left:calc(14px + var(--l));bottom:calc(206px + var(--b))}#tUse{bottom:calc(310px + var(--b))}#who{margin-top:14px}.cols{grid-template-columns:minmax(0,1fr)}
-.touch #carry{left:calc(20px + var(--l));bottom:calc(40px + var(--b))}.touch #slots{right:calc(24px + var(--r));bottom:calc(53px + var(--b))}.touch #team{left:calc(16px + var(--l));top:calc(88px + var(--t))}
+.touch #carry{left:calc(20px + var(--l));bottom:calc(40px + var(--b))}.touch #slots{right:calc(24px + var(--r));bottom:calc(53px + var(--b))}.touch #team{left:calc(16px + var(--l));top:calc(104px + var(--t))}
 #banner{top:25%}#dirs{transform:scale(.8)}
 #wave{left:calc(16px + var(--l))}
 #stick{left:calc(62px + var(--l));bottom:calc(92px + var(--b))}#tFire2{display:none}
 #tFire{right:calc(18px + var(--r))}#tAds{right:calc(112px + var(--r))}#tReload{right:calc(104px + var(--r))}#tCrouch{right:calc(26px + var(--r));bottom:calc(238px + var(--b))}#tMelee{right:calc(172px + var(--r));bottom:calc(150px + var(--b))}#tJump{bottom:calc(172px + var(--b))}}
 @media(max-width:360px){.seg span{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){.pulse{animation:none}*{transition:none!important}}
+@media (max-height:460px){#stats div:first-child dd{font-size:44px}#stats{gap:8px 24px}#stats .ranks{gap:1px}#stats .ranks dd{font-size:17px}#stats dd{font-size:26px}}

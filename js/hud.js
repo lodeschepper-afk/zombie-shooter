@@ -172,11 +172,18 @@ export function createHud() {
       state('menu');
     },
     showPause({ coop = net.status === 'joined' } = {}) { head('Pauze', coop ? 'Je team vecht door en de zombies ook. Je bent nog steeds kwetsbaar.' : 'De zombies wachten op je.', 'Verder spelen'); $('best').textContent = ''; state('pause'); },
-    showGameOver({ score = 0, wave = 1, kills = 0, accuracy = 0, best = 0 } = {}) {
+    showGameOver({ score = 0, total = score, ranks = null, wave = 1, kills = 0, accuracy = 0, best = 0 } = {}) {
       head(net.status === 'joined' ? 'Jullie zijn overrompeld' : 'Je bent overrompeld', '', net.status === 'joined' ? 'Nog een keer met z’n allen' : 'Nog een keer');
       const acc = accuracy <= 1 ? accuracy * 100 : accuracy;
       $('stats').innerHTML = [['Score', nl(score)], ['Golf bereikt', nl(wave)], ['Zombies geveld', nl(kills)], ['Trefzekerheid', nl(acc) + '%'], ['Beste score', nl(Math.max(best, score))]]
         .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+      if (ranks) { // the table of a game together; names come from other people, so only as text
+        $('stats').firstChild.firstChild.textContent = 'Jouw score';
+        const box = el('div', 'ranks'), most = ranks[0].points, draw = ranks.length > 1 && ranks[1].points === most;
+        box.append(el('dt', '', draw ? 'Gelijkspel' : ranks[0].me ? 'Jij hebt gewonnen' : `${ranks[0].name} heeft gewonnen`));
+        for (const [i, r] of ranks.entries()) { const d = el('dd', r.me ? 'me' : ''); d.append(el('i', '', `${i + 1}`), el('span', '', r.name), el('em', '', `${nl(r.kills)} zombies, ${nl(r.frags)} ${r.frags === 1 ? 'speler' : 'spelers'}`), el('b', '', nl(r.points))); box.append(d); }
+        const t = el('dd', 'sum'); t.append(el('i'), el('span', '', 'Samen'), el('em'), el('b', '', nl(total))); box.append(t); $('stats').firstChild.after(box);
+      }
       $('best').textContent = score > 0 && score >= best ? 'Nieuwe beste score!' : '';
       state('over');
     },
@@ -206,7 +213,8 @@ export function createHud() {
       if (r < health - 0.5) flash.animate([{ opacity: Math.min(0.75, 0.25 + (health - r) / 50) }, { opacity: 0 }], { duration: 320, easing: 'ease-out' });
       health = r;
     },
-    setScore(n) { if (changed('score', n)) $('scoreN').textContent = nl(n); },
+    /** total: the points of all players together, left out when playing alone. */
+    setScore(n, total) { if (changed('score', n)) $('scoreN').textContent = nl(n); if (changed('total', total)) $('scoreT').textContent = total === undefined ? '' : `Samen ${nl(total)}`; },
     // figures stand for the zombies of this wave, in threes as in the drawing; big waves show a number
     setWave(n, left) {
       if (!changed('wave', n + '/' + left)) return;
@@ -279,14 +287,14 @@ export function createHud() {
       $('slots').replaceChildren(...slots.flatMap((w, i) => { if (!w || !w.id) return []; const s = el('span', w.active ? 'on' : ''); s.append(el('i', '', i + 1), w.name); return [s]; }));
     },
     setTeam(list) {
-      if (!changed('team', list.map(p => [p.name, p.color, Math.round(p.health), p.alive, p.down].join()).join('|'))) return;
+      if (!changed('team', list.map(p => [p.name, p.color, p.points, Math.round(p.health), p.alive, p.down].join()).join('|'))) return;
       const box = $('team');
       while (box.children.length > list.length) box.lastChild.remove();
       list.forEach((p, i) => {
         let d = box.children[i];
-        if (!d) { d = el('div'); const b = el('div', 'bar'); b.append(el('i')); d.append(el('span'), b); box.append(d); }
+        if (!d) { d = el('div'); const b = el('div', 'bar'); b.append(el('i')); d.append(el('span'), el('b'), b); box.append(d); }
         const out = p.alive === false || p.down;
-        d.className = out ? 'down' : ''; d.lastChild.style.color = COLOR.test(p.color) ? p.color : '';
+        d.className = (out ? 'down' : '') + (p.me ? ' me' : ''); d.children[1].textContent = nl(p.points || 0); d.lastChild.style.color = COLOR.test(p.color) ? p.color : '';
         d.firstChild.textContent = String(p.name || 'Speler').slice(0, 14) + (out ? ', uit' : '');
         d.lastChild.firstChild.style.transform = `scaleX(${out ? 0 : Math.max(0, Math.min(1, p.health / 100)) || 0})`;
       });
