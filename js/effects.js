@@ -133,6 +133,21 @@ export function createEffects({ scene, camera, quality = {} }) {
       const n = Math.round(16 * big * Math.max(0.6, amount)); for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = rnd(0.8, 4.5); emit(smoke, p.x, p.y + 0.2, p.z, Math.cos(a) * v, rnd(0.6, 3.4), Math.sin(a) * v, rnd(0.35, 0.8) * big, rnd(1.4, 2.6), rnd(0.7, 1.5), 0.55, 0.52, 0.47, rnd(0.4, 0.7), 2.4, 0.9, (Math.random() * 4) | 0); }
       for (let i = 0; i < 12; i++) spark(p.x, p.y + 0.1, p.z, rnd(-1, 1), 1.2, rnd(-1, 1), rnd(2, 6));
     },
+    /** A rocket goes off at p: flash, fire, dark smoke, a ring of dust and sparks. */
+    explosion(p) {
+      const r4 = () => (Math.random() * 4) | 0, k = Math.max(0.6, amount);
+      emit(glow, p.x, p.y + 0.4, p.z, 0, 0, 0, 7, 0, 0.10, 1, 0.85, 0.55, 1.8, 0, 0, r4()); for (let i = 0; i < 4; i++) emit(glow, p.x + rnd(-0.8, 0.8), p.y + rnd(0.2, 1.2), p.z + rnd(-0.8, 0.8), 0, 0, 0, rnd(2.4, 4), 0, rnd(0.12, 0.24), 1, 0.5, 0.14, 1.5, 0, 0, r4());
+      for (let i = 0, n = Math.round(15 * k); i < n; i++) { const a = Math.random() * 6.283, v = rnd(1, 6.5); emit(smoke, p.x, p.y + 0.3, p.z, Math.cos(a) * v, rnd(0.5, 6), Math.sin(a) * v, rnd(0.9, 1.7), rnd(5, 9), rnd(0.35, 0.8), 3.2, 1.05, 0.22, 0.95, 3, -0.6, r4()); }
+      for (let i = 0, n = Math.round(17 * k); i < n; i++) { const a = Math.random() * 6.283, v = rnd(0.6, 4), g = rnd(0.10, 0.22); emit(smoke, p.x, p.y + rnd(0.2, 0.9), p.z, Math.cos(a) * v, rnd(1, 4.6), Math.sin(a) * v, rnd(1.1, 2), rnd(3, 5), rnd(2.4, 4.6), g, g * 0.94, g * 0.86, rnd(0.7, 0.95), 1.5, -0.3, r4()); }
+      for (let i = 0, n = Math.round(14 * k); i < n; i++) { const a = (i / n) * 6.283, v = rnd(8, 13); emit(smoke, p.x, p.y + 0.1, p.z, Math.cos(a) * v, rnd(0.2, 1), Math.sin(a) * v, 0.5, rnd(3, 5), rnd(0.7, 1.2), 0.5, 0.44, 0.35, 0.4, 3.4, 0, r4()); }
+      for (let i = 0; i < 26; i++) spark(p.x, p.y + 0.2, p.z, rnd(-1, 1), rnd(0.2, 1.4), rnd(-1, 1), rnd(6, 15));
+    },
+    /** Smoke behind a flying rocket. */
+    trail(p, dir) { emit(smoke, p.x, p.y, p.z, -dir.x * 2 + rnd(-0.3, 0.3), -dir.y * 2 + rnd(0, 0.4), -dir.z * 2 + rnd(-0.3, 0.3), rnd(0.14, 0.24), rnd(0.8, 1.4), rnd(0.7, 1.3), 0.62, 0.6, 0.57, rnd(0.4, 0.6), 2, -0.1, (Math.random() * 4) | 0); },
+    /** The blast that leaves the back of the tube. */
+    backblast(p, dir) {
+      for (let i = 0; i < 14; i++) { const v = rnd(3, 11); emit(smoke, p.x - dir.x, p.y - dir.y, p.z - dir.z, -dir.x * v + rnd(-1.3, 1.3), -dir.y * v + rnd(-0.6, 1.4), -dir.z * v + rnd(-1.3, 1.3), rnd(0.2, 0.4), rnd(2, 3.6), rnd(0.6, 1.4), 0.6, 0.57, 0.52, rnd(0.3, 0.5), 2.6, -0.15, (Math.random() * 4) | 0); }
+    },
     /** One puff of the orange smoke that marks an airdrop. */
     beacon(x, y, z) { emit(smoke, x, y, z, rnd(0.1, 0.5), rnd(1.6, 2.4), rnd(-0.2, 0.2), rnd(0.3, 0.5), rnd(1.5, 2.3), rnd(3, 4.5), 0.95, 0.3, 0.08, rnd(0.35, 0.5), 0.35, -0.12, (Math.random() * 4) | 0); },
     tracer(from, to, enemy) {

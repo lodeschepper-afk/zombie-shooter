@@ -1,9 +1,10 @@
-// First-person weapons, all modelled after two hand-drawn sketches: loads baked geometry, shades it, animates it.
-// Per-gun numbers, poses and animations live in weapon-a.js and weapon-b.js; the rifle's are below.
+// First-person weapons, all modelled after hand-drawn sketches: loads baked geometry, shades it, animates it.
+// Per-gun numbers, poses and animations live in weapon-a.js, weapon-b.js and weapon-c.js; the rifle's are below.
 import * as THREE from 'three';
 import { fetchBinary } from './bin.js';
 import { WEAPONS_A } from './weapon-a.js';
 import { WEAPONS_B } from './weapon-b.js';
+import { WEAPONS_C } from './weapon-c.js';
 
 const DIR = './assets/weapon/';
 const SCALE = 0.5;              // view model is shrunk towards the eye: looks identical, does not clip walls
@@ -137,7 +138,7 @@ const RIFLE = {
     v.mag.position.set(mx, my, mz); v.mag.rotation.x = mr;
   },
 };
-const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B };
+const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B, ...WEAPONS_C };
 export const DEFS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => [id, s.def]));
 const NONE = { id: null, name: 'Geen wapen', damage: { body: 0, head: 0, limb: 0 }, pellets: 0, interval: 1, auto: false, magSize: 0, reserveMax: 0, reserveStart: 0, range: 0, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 0.8, melee: false, ammoless: true, penetrate: 0, moveFactor: 1, spread: [0.02, 0, 0.02, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 1 };
 const START = ['rifle', 'axe', null];
@@ -156,13 +157,14 @@ let worldP = null;
 export function loadWorldModels({ quality = {} } = {}) {
   return worldP || (worldP = (async () => {
     const aniso = quality.anisotropy || 4;
-    const ids = Object.keys(SPECS), [metal, weave, ...bins] = await Promise.all([loadTex('metal.jpg', aniso), loadTex('weave.jpg', aniso), ...ids.map((id) => loadBin(DIR + id + '_w.json', () => {}))]);
+    const ids = [...Object.keys(SPECS), 'rocket'], [metal, weave, ...bins] = await Promise.all([loadTex('metal.jpg', aniso), loadTex('weave.jpg', aniso), ...ids.map((id) => loadBin(DIR + id + '_w.json', () => {}))]);
     const off = new THREE.Vector3(0, -GRIP_Y, GRIP_A), pt = ([y, a]) => new THREE.Vector3(0, y - GRIP_Y, GRIP_A - a), info = {}, protos = {};
     ids.forEach((id, i) => {
       const { g, center, scale } = bins[i].geo.world, mat = makeMaterial({ mapA: metal, mapB: weave, hands: false, heat: { value: 0 } }), mesh = new THREE.Mesh(g, mat);
       mat.userData.rest = { value: new THREE.Matrix4().compose(center, new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale)) };
-      mesh.position.copy(center).add(off); mesh.scale.setScalar(scale); mesh.castShadow = mesh.receiveShadow = true;
-      protos[id] = mesh; info[id] = [pt(SPECS[id].world.muzzle), pt(SPECS[id].world.foregrip)];
+      mesh.position.copy(center); if (id !== 'rocket') mesh.position.add(off); // the rocket of the RPG turns around its own collar
+      mesh.scale.setScalar(scale); mesh.castShadow = mesh.receiveShadow = true;
+      protos[id] = mesh; const w = (SPECS[id] || SPECS.rpg).world; info[id] = [pt(w.muzzle), pt(w.foregrip)];
     });
     return (id) => {
       const o = new THREE.Group(), k = protos[id] ? id : 'rifle'; o.name = 'weapon-' + k; o.add(protos[k].clone());
@@ -278,6 +280,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
   const kz = { x: 0, v: 0 }, kp = { x: 0, v: 0 }, ky = { x: 0, v: 0 }, kr = { x: 0, v: 0 }, springs = [kz, kp, ky, kr];
   let lagX = 0, lagY = 0, bobT = 0, sprintK = 0, crouchK = 0, moveK = 0, airK = 0, landK = 0, wasGrounded = true;
   let lastShot = -10, sinceShot = 10, heatV = 0, bloom = 0, flashT = 0, burst = 0, camP = 0, camY = 0, boltT = 1, triggerK = 0, time = 0;
+  let spinK = 0;                                                                   // 0..1, how fast the barrels of the minigun turn
   let reloadT = -1, swapped = false, emptyReload = false, lastTry = -10;
   let hit = null, meleeT = 0, meleeSide = 1, meleeDone = false;                       // running melee attack
   let swapT = -1, shown = null;                                                    // weapon change: `shown` is the model on screen
@@ -311,7 +314,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     get mag() { return state().mag; }, set mag(v) { if (curId()) state().mag = v; },
     get reserve() { return state().reserve; }, set reserve(v) { if (curId()) state().reserve = v; },
     get magSize() { return api.def.magSize; }, get fireInterval() { return api.def.interval; }, get reloadTime() { return api.def.reloadTime; },
-    get swapping() { return swapT >= 0; }, get scoped() { return scope.visible && scopeU.uK.value > 0.9; },
+    get swapping() { return swapT >= 0; }, get spin() { return spinK; }, get scoped() { return scope.visible && scopeU.uK.value > 0.9; },
     ammoOf(id) { return ammo[id] && { mag: ammo[id].mag, reserve: ammo[id].reserve }; },
     muzzleWorld(t) { return flash.getWorldPosition(t); },
     spread() { const s = api.def.spread; return lerp(s[0] + moveK * s[1] + airK * 0.03, s[2] + moveK * s[3] + airK * 0.02, api.aim) * lerp(1, 0.75, crouchK) + bloom * lerp(s[4], s[5], api.aim); },
@@ -326,8 +329,10 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
       const d = api.def, st = state(), held = now - lastTry < 0.06; lastTry = now;
       if (d.melee || !(st.mag > 0) || swapT >= 0 || hit || sprintK > 0.55) return false;
       if (api.reloading) return false;
+      if (d.spinUp && spinK < 0.97) return false;
       if (now - lastShot < d.interval * (held && !d.auto ? d.holdRate || 1 : 1)) return false;
-      lastShot = now; st.mag--; burst = sinceShot < 0.25 ? burst + 1 : 0; sinceShot = 0;
+      lastShot = d.spinUp && now - lastShot < 2 * d.interval ? lastShot + d.interval : now; st.mag--; // keeps the pace of the minigun at any frame rate
+      burst = sinceShot < 0.25 ? burst + 1 : 0; sinceShot = 0;
       const cr = lerp(1, d.crouchRecoil || 0.8, crouchK), a = lerp(1, 0.55, api.aim) * lerp(1, cr, 0.6), r = Math.random() - 0.5, k = d.kick, c = d.cam;
       kz.v += k[0] * a; kp.v += k[1] * a * (0.85 + Math.random() * 0.3); ky.v += r * k[2] * a; kr.v += (Math.random() - 0.5) * k[3] * a;
       camP += (c[0] + Math.min(burst, 8) * c[1]) * lerp(1, 0.72, api.aim) * cr;
@@ -379,7 +384,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     worldModel,
     reset() {
       START.forEach((id, i) => { slots[i] = id; if (id) fill(id); }); cur = 0; beginSwap(true);
-      api.aim = sprintK = heatV = bloom = camP = camY = 0; lastShot = lastTry = -10; sinceShot = 10; for (const s of springs) s.x = s.v = 0; scope.visible = false; gun.visible = true;
+      api.aim = spinK = sprintK = heatV = bloom = camP = camY = 0; lastShot = lastTry = -10; sinceShot = 10; for (const s of springs) s.x = s.v = 0; scope.visible = false; gun.visible = true;
       for (const v of viewList) { if (!v.cases) continue; for (const c of v.cases.list) c.life = 0; for (let i = 0; i < v.cases.list.length; i++) v.cases.mesh.setMatrixAt(i, ZERO); v.cases.mesh.instanceMatrix.needsUpdate = true; v.cases.live = 0; }
     },
     update,
@@ -397,7 +402,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
 
   // pose accumulators, written by the per-weapon animations
   const P = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }, L = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }, H = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
-  const C = { t: 0, busy: false, empty: false, emptyReload: false, cyc: 0, aim: 0, time: 0, dt: 0, sinceShot: 10, burst: 0, melee: null, mt: 0, side: 1, sprint: 0, P, L, H, ease, pulse, lerp, clamp };
+  const C = { t: 0, busy: false, empty: false, emptyReload: false, cyc: 0, aim: 0, time: 0, dt: 0, spin: 0, sinceShot: 10, burst: 0, melee: null, mt: 0, side: 1, sprint: 0, P, L, H, ease, pulse, lerp, clamp };
 
   function updateReload(dt) {
     reloadT += dt / api.def.reloadTime;
@@ -426,6 +431,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     moveK = damp(moveK, st.grounded === false ? 0.2 : speed, 9, dt); airK = damp(airK, st.grounded === false ? 1 : 0, 10, dt);
     if (st.grounded !== false && !wasGrounded) landK = 1; wasGrounded = st.grounded !== false; landK = damp(landK, 0, 9, dt);
     bloom = damp(bloom, 0, 5.5, dt); heatV = damp(heatV, 0, 0.35, dt); heat.value = clamp(heatV * 1.4 - 0.35, 0, 1); triggerK = damp(triggerK, 0, 22, dt);
+    const turning = d.spinUp && (st.trigger || st.ads) && !busy && swapT < 0 && api.mag > 0; spinK = clamp(spinK + (turning ? dt / d.spinUp : -dt / 1.1), 0, 1); if (!d.spinUp) spinK = 0;
     lagX = damp(lagX, clamp((st.lookDX || 0) / Math.max(dt, 0.004) * 0.012, -0.07, 0.07), 11, dt); lagY = damp(lagY, clamp((st.lookDY || 0) / Math.max(dt, 0.004) * 0.012, -0.06, 0.06), 11, dt);
     for (let i = 0, h = dt / 3; i < 3; i++) { springStep(kz, 420, 30, h); springStep(kp, 330, 26, h); springStep(ky, 300, 24, h); springStep(kr, 320, 22, h); }
     // camera recoil: fast rise, partial recovery is left to the player
@@ -468,7 +474,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     L.x = L.y = L.z = L.rx = L.ry = L.rz = H.x = H.y = H.z = H.rx = H.ry = H.rz = 0;
     const mine = shown.id === d.id; // false while the previous weapon is being lowered
     C.t = mine ? clamp(reloadT, 0, 1) : 0; C.busy = busy && mine; C.empty = ammo[shown.id].mag === 0; C.emptyReload = emptyReload; C.cyc = boltT < 1 ? Math.sin(boltT * Math.PI) : 0;
-    C.aim = a; C.time = time; C.dt = dt; C.sinceShot = sinceShot; C.burst = burst; C.sprint = sprintK; C.melee = mine ? hit : null; C.mt = hit ? clamp(meleeT / hit.duration, 0, 1) : 0; C.side = meleeSide;
+    C.aim = a; C.time = time; C.dt = dt; C.sinceShot = sinceShot; C.burst = burst; C.sprint = sprintK; C.spin = spinK; C.melee = mine ? hit : null; C.mt = hit ? clamp(meleeT / hit.duration, 0, 1) : 0; C.side = meleeSide;
     shown.spec.anim(shown, C);
     if (shown.trigger) shown.trigger.position.z = triggerK * 0.004;
     shown.handL.position.set(L.x, L.y, L.z); shown.handL.rotation.set(L.rx, L.ry, L.rz);

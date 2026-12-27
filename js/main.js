@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createWorld } from './world.js';
 import { createWeapon } from './weapon.js';
 import { createEffects } from './effects.js';
+import { createRockets } from './rockets.js';
 import { createZombies, SLAM } from './zombies.js';
 import { createAvatars } from './avatars.js';
 import { createSafehouses } from './safehouse.js';
@@ -124,6 +125,7 @@ async function boot() {
     onLadder() { if (!ladderHint) { ladderHint = true; hud.banner('', input.isTouch ? 'Duim naar voren: omhoog. Springen: loslaten' : 'Lopen: omhoog klimmen. Spatie: loslaten'); } },
   });
   let ladderHint = false;
+  const rockets = createRockets({ scene, world, zombies, effects, model: weaponModel, onExplode: explode });
   const post = createPost({ renderer, scene, camera, quality, sunDir: world.sunDir });
 
   // ---- state ----
@@ -176,6 +178,7 @@ async function boot() {
     camera.getWorldDirection(fwd);
     weapon.muzzleWorld(muzzle);
     audio.shot(weapon.current);
+    if (def.blast) { fireRocket(def); return; }
     hitList.length = 0;
     let anyHead = false, impacts = 0;
     const through = def.penetrate || 0;
@@ -219,6 +222,33 @@ async function boot() {
       audio.hit(anyHead);
       session.hit(hitList, fwd, weapon.current);
     }
+  }
+
+  // ---- rockets ----
+  function fireRocket(def) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * weapon.spread();
+    dir.copy(fwd).addScaledVector(right, Math.cos(a) * r).addScaledVector(upv, Math.sin(a) * r).normalize();
+    rockets.launch(origin, dir, muzzle, def, true);
+    effects.backblast(muzzle, fwd); effects.muzzleSmoke(muzzle, fwd);
+  }
+  /** A rocket went off at p. Only for the own rocket (mine) is the damage worked out here. */
+  function explode(p, def, mine, direct) {
+    if (state.mode === 'menu') return;
+    effects.explosion(p); audio.explosion(p); jolt(p, 1.1);
+    if (!mine || state.mode !== 'playing') return;
+    const B = def.blast; hitList.length = 0;
+    for (const z of zombies.list) {
+      if (!z.alive) continue;
+      const tall = z.type === 'boss' ? 1.6 : z.crawl ? 0.4 : 1.1, d = z === direct ? 0 : Math.max(0, Math.hypot(z.pos.x - p.x, z.pos.y + tall - p.y, z.pos.z - p.z) - 1);
+      if (d > B.radius) continue;
+      chest.set(z.pos.x, z.pos.y + tall, z.pos.z);
+      if (z !== direct && !world.lineOfSight(p, chest) && !world.lineOfSight(p, chest.setY(z.pos.y + tall * 1.5))) continue; // behind cover
+      hitList.push([z.id, z === direct ? Math.max(B.damage, def.damage.body) : B.damage * (1 - 0.8 * d / B.radius), 0]);
+    }
+    hitList.sort((a, b) => b[1] - a[1]); hitList.length = Math.min(hitList.length, B.targets);
+    if (hitList.length) { state.hits++; hud.hitmarker({ head: false, kill: false }); audio.hit(false); session.hit(hitList, dir.set(0, 1, 0), 'rpg', undefined, p); }
+    const near = Math.hypot(player.pos.x - p.x, player.pos.y + 1 - p.y, player.pos.z - p.z);
+    if (near < 3.6) bitten(Math.round(38 * (1 - near / 3.6)) + 2, p.x, p.z); // standing too close hurts
   }
 
   // ---- axe and bayonet ----
@@ -367,12 +397,13 @@ async function boot() {
       else { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0); }
     }
   }
-  /** The own share of an airdrop. kind: 1 extra life, 2 drum pistol, 4 heavy gun (the guns only into a free slot). */
+  /** The own share of an airdrop. kind: 1 extra life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG (the guns only into a free slot). */
   function shared(kind) {
     if (state.mode !== 'playing') return;
     audio.pickup('ammo'); audio.pickup('medkit'); weapon.addAmmo('all'); state.medkits = Math.min(MAX_MEDKITS, state.medkits + 2); hud.feed('Airdrop: munitie en medkits', 0);
     if (kind & 1 && state.lives < MAX_LIVES) { state.lives++; hud.feed('Extra leven', 0); }
-    const id = kind & 4 ? 'heavy' : kind & 2 ? 'drum' : null;
+    const id = kind & 16 ? 'rpg' : kind & 8 ? 'minigun' : kind & 4 ? 'heavy' : kind & 2 ? 'drum' : null;
+    if (id && !weapon.has(id) && !weapon.slots.includes(null)) hud.feed(`${weapon.defs[id].name}: geen plek, berg eerst iets op`, 0);
     if (id && weapon.defs[id] && !weapon.has(id) && weapon.slots.includes(null)) { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0); }
   }
   /** After a boss wave everybody is fully supplied again. */
@@ -474,7 +505,7 @@ async function boot() {
   }
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame() {
-    weapon.reset(); effects.reset(); player.reset(); standApart(); input.reset();
+    weapon.reset(); effects.reset(); rockets.reset(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: 'alive', deathTimer: 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
@@ -620,10 +651,10 @@ async function boot() {
 
   // ---- simulation ----
   const cmd = { x: 0, y: 0, sprint: false, crouch: false, ads: false, jump: false, factor: 1 };
-  const wpn = { ads: false, sprint: false, speed01: 0, grounded: true, crouch: false, lookDX: 0, lookDY: 0, time: 0 };
+  const wpn = { ads: false, sprint: false, speed01: 0, grounded: true, crouch: false, trigger: false, lookDX: 0, lookDY: 0, time: 0 };
   const me = { p: [0, 0, 0], r: [0, 0], v: [0, 0] };
   const shotsSeen = new Map(), swingsSeen = new Map(), avatarArgs = {}, team = [];
-  let onTarget = false, sprintBlock = 0, sendIn = 0, slowTick = 0, target = null;
+  let onTarget = false, sprintBlock = 0, nextRocket = 0, sendIn = 0, slowTick = 0, target = null;
 
   function setFov(aim) {
     const f = THREE.MathUtils.lerp(baseFov, baseFov * (weapon.def.adsFov || 1), aim);
@@ -651,6 +682,8 @@ async function boot() {
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
     world.update(dt, t, camera);
+    audio.spin(state.mode === 'playing' && player.alive ? weapon.spin : 0);
+    if (state.mode !== 'paused') rockets.update(dt);
     effects.update(dt);
     audio.setListener(camera);
   }
@@ -675,6 +708,7 @@ async function boot() {
     if (live) {
       if (rel) reloadUntil = t + 1.5; // Asked during a bolt or pump stroke: follows right after it.
       if (t < reloadUntil && startReload()) reloadUntil = 0;
+      if (nextRocket && t > nextRocket) { nextRocket = 0; if (weapon.def.blast && !weapon.mag) reloadUntil = t + 0.5; } // the RPG loads itself again
       if (med) startMedkit();
       let swapped = false;
       if (slot >= 0) swapped = weapon.slots[slot] && weapon.slots[slot] !== weapon.current && weapon.select(slot);
@@ -701,7 +735,7 @@ async function boot() {
     player.update(dt, cmd); makeRoom(dt);
 
     if (firing && !weapon.swapping && !weapon.attacking) {
-      if (weapon.mag > 0) { if (weapon.tryFire(t)) { trigger = true; shoot(); } }
+      if (weapon.mag > 0) { if (weapon.tryFire(t)) { trigger = true; shoot(); if (weapon.def.blast) nextRocket = t + 0.45; } }
       else if (!weapon.reloading) {
         if (weapon.reserve > 0) startReload();
         else if (t - (state.lastDry || 0) > 0.35) { state.lastDry = t; audio.dry(); trigger = true; }
@@ -713,7 +747,7 @@ async function boot() {
       else hud.healProgress(state.healing / MEDKIT_TIME);
     }
     wpn.ads = cmd.ads; wpn.sprint = player.sprint; wpn.speed01 = player.speed01; wpn.grounded = player.grounded;
-    wpn.crouch = cmd.crouch; wpn.lookDX = dYaw; wpn.lookDY = dPitch; wpn.time = t;
+    wpn.trigger = firing; wpn.crouch = cmd.crouch; wpn.lookDX = dYaw; wpn.lookDY = dPitch; wpn.time = t;
     weapon.update(dt, wpn);
     if (live) {
       player.yaw += weapon.recoil.yaw;
@@ -845,6 +879,8 @@ async function boot() {
         if (!avatars.muzzle(m.id, muzzle)) muzzle.set(m.x, m.y + 1.4, m.z);
         audio.remoteShot(o.weapon, muzzle);
         dir.set(-Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), -Math.cos(m.yaw) * Math.cos(m.pitch));
+        const blast = weapon.defs[o.weapon].blast;
+        if (blast) { rockets.launch(muzzle, dir, muzzle, weapon.defs[o.weapon], false); effects.backblast(muzzle, dir); shotsSeen.set(m.id, m.shots); continue; }
         const w = world.raycast(muzzle, dir, 160, worldHit);
         end.copy(muzzle).addScaledVector(dir, w ? w.distance : 160);
         effects.tracer(muzzle, end, false); if (o.weapon !== 'heavy') effects.enemyFlash(muzzle, dir);
@@ -921,7 +957,7 @@ async function boot() {
   normal.set(0, 1, 0);
   for (const s of ['dirt', 'concrete', 'metal', 'wood']) effects.impact(end, normal, s);
   effects.puff(end); effects.tracer(camera.position, end, false); effects.tracer(camera.position, end, true);
-  effects.enemyFlash(end, dir); effects.muzzleSmoke(end, dir); effects.shock(end, 8, 8); effects.burst(end);
+  effects.enemyFlash(end, dir); effects.muzzleSmoke(end, dir); effects.explosion(end); effects.shock(end, 8, 8); effects.burst(end);
   effects.update(0.016);
   render(); airdrop.prewarm(false); shake = 0;
   effects.reset();

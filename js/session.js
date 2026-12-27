@@ -6,7 +6,7 @@
 // World state (net.setWorld), absolute: { g, ph 0|1|2, w wave, l left, t total, q still to spawn, b tenths of a second to the
 //   next wave (-1 while fighting), sc score, k [[peer,kills]], d [[open,hp]], i items, z [zombie snapshots],
 //   bo [[zombie,hp,max]] living bosses, bq bosses still to come, ad 0 or [number, x dm, z dm, age ds, contents, last wave, [peers that had their share]] }
-// Events: client -> host: hit {h:[[zombie, damage, part 0|1|2]], d:[x,y,z], w weapon, m melee kind}, door {i,o}, take {i}, open {n}
+// Events: client -> host: hit {h:[[zombie, damage, part 0|1|2]], d:[x,y,z], w weapon, m melee kind, b [x,y,z] centre of a blast in cm}, door {i,o}, take {i}, open {n}
 //         host -> client: bite {a,x,z}, bang {i zombie, p end point in cm, h hits somebody}, credit {p points, h headshot, k zombie type}, got {i,k,w}, gone {i},
 //         rock {i,f,p,t,e}, share {n}, reward {w}
 import * as THREE from 'three';
@@ -45,7 +45,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const remote = new Map(); // peer id -> validated state
   const players = [], slots = Array.from({ length: 4 }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), alive: true, safe: false, climb: false, remote: false }));
   const zArgs = { players, doors, time: 0 };
-  const dir = new THREE.Vector3(), rate = new Map(), pending = new Map();
+  const UP = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), rate = new Map(), pending = new Map();
   let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0; // zombies with a gun still to come in this wave
 
   const online = () => net.status === 'joined';
@@ -157,10 +157,10 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   }
   function repairBroken() { for (const d of doors) if (d.hp < d.maxHp) { const broken = d.hp <= 0; d.setHp(d.maxHp); if (broken) d.setOpen(true); } }
 
-  // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, 2 drum pistol, 4 heavy gun), end last wave, had peers } ----
+  // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG), end last wave, had peers } ----
   function callDrop(rich) {
     if (!host()) return false; const at = dropSite(world, zombies.nav, players); if (!at) return false;
-    endDrop(); const r = Math.random(); s.drop = { n: 1 + Math.floor(Math.random() * 9e4), x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, t: 0, kind: (rich || Math.random() < 0.35 ? 1 : 0) | (rich || r > 0.75 ? 4 : r > 0.4 ? 2 : 0), end: s.wave + 1, had: new Set() };
+    endDrop(); const r = Math.random(); s.drop = { n: 1 + Math.floor(Math.random() * 9e4), x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, t: 0, kind: (rich || Math.random() < 0.35 ? 1 : 0) | (rich ? (r > 0.5 ? 16 : 8) : r > 0.87 ? 16 : r > 0.74 ? 8 : r > 0.58 ? 4 : r > 0.32 ? 2 : 0), end: s.wave + 1, had: new Set() };
     return true;
   }
   function endDrop() { if (s.drop?.solid) zombies.nav.block(s.drop.x, s.drop.z, 1.1, false); s.drop = null; }
@@ -190,9 +190,14 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
 
   // ---- damage and credit ----
   /** hits: [[zombieId, damage, part]] from the local player's shot, or from a swing of the given kind. */
-  function hit(hits, d, weapon, melee) {
-    if (host()) { for (const h of hits) applyHit(myId(), h[0], h[1], h[2], d); return; }
-    net.send('hit', { h: hits.slice(0, 8).map(h => [h[0], Math.round(h[1]), h[2]]), d: [d.x, d.y, d.z].map(v => Math.round(v * 100) / 100), w: weapon, m: melee }, 'host');
+  function hit(hits, d, weapon, melee, blast) {
+    if (host()) { for (const h of hits) applyHit(myId(), h[0], h[1], h[2], blast ? awayFrom(blast, h[0], d) : d); return; }
+    net.send('hit', { b: blast ? [blast.x, blast.y, blast.z].map(v => Math.round(v * 100)) : undefined, h: hits.slice(0, blast ? weapons[weapon].blast.targets : 8).map(h => [h[0], Math.round(h[1]), h[2]]), d: [d.x, d.y, d.z].map(v => Math.round(v * 100) / 100), w: weapon, m: melee }, 'host');
+  }
+  /** Direction in which a blast at p throws this zombie. */
+  function awayFrom(p, id, d) {
+    const z = zombies.find(id); if (!z) return d;
+    dir.set(z.pos.x - p.x, 0.35, z.pos.z - p.z); return dir.lengthSq() > 0.2 ? dir.normalize() : d;
   }
   function applyHit(by, id, amount, part, d) {
     const z = zombies.find(id);
@@ -257,12 +262,24 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     b.v = Math.min(perSecond, b.v + (clock - b.t) * perSecond); b.t = clock;
     if (b.v < n) return false; b.v -= n; return true;
   }
+  /** A rocket of another player went off: the zombies must be near it, and it must be within reach of that player. */
+  function remoteBlast(from, m, w, data) {
+    const B = w.blast; if (!Array.isArray(data.b) || data.b.length !== 3 || !data.b.every(isNum) || !allowed(from + '*', 0.9, 1)) return;
+    const [x, y, z] = data.b.map(v => num(v, -2e4, 2e4) / 100); if (Math.hypot(x - m.x, y - m.y, z - m.z) > w.range + 20) return;
+    const p = new THREE.Vector3(x, y, z), done = new Set();
+    for (const h of data.h.slice(0, B.targets)) {
+      if (!Array.isArray(h) || !Number.isInteger(h[0]) || done.has(h[0])) continue; done.add(h[0]);
+      const q = zombies.find(h[0]); if (!q || !q.alive || Math.hypot(q.pos.x - x, q.pos.y + 1 - y, q.pos.z - z) > B.radius + 3) continue;
+      applyHit(from, h[0], num(h[1], 0, Math.max(B.damage, w.damage.body)), 0, awayFrom(p, h[0], UP));
+    }
+  }
   /** A hit from another player: never more, further or faster than the weapon they hold can do. */
   function remoteHit(from, m, data) {
     const w = typeof data.w === 'string' && Object.hasOwn(weapons, data.w) ? weapons[data.w] : null;
     if (!w || (data.w !== m.weapon && data.w !== m.before)) return;
     const a = typeof data.m === 'string' ? (w.attacks && Object.hasOwn(w.attacks, data.m) ? w.attacks[data.m] : null) : w.melee ? null : w;
     if (!a) return;
+    if (a.blast) { remoteBlast(from, m, a, data); return; }
     const melee = a !== w, gap = melee ? a.duration || w.interval || 0.6 : w.interval;
     if (!allowed(from, Math.min(0.9, gap * 0.8), 1)) return;
     // Zombies and players have moved on by the time this arrives, hence the slack.
@@ -346,7 +363,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (!Array.isArray(a) || !a.slice(0, 6).every(isNum) || a.length < 7 || !Array.isArray(a[6])) { if (s.drop) endDrop(); return; }
     const n = int(a[0], 1, 1e5), t = num(a[3], 0, 1e5) / 10; let d = s.drop;
     if (!d || d.n !== n) { endDrop(); pending.delete('drop'); d = s.drop = { n, x: num(a[1], -800, 800) / 10, z: num(a[2], -900, 900) / 10, t, had: new Set() }; }
-    if (Math.abs(t - d.t) > 0.4) d.t = t; d.kind = int(a[4], 0, 7); d.end = int(a[5], 0, 100); const me = d.had.has(myId()); d.had.clear(); if (me) d.had.add(myId());
+    if (Math.abs(t - d.t) > 0.4) d.t = t; d.kind = int(a[4], 0, 31); d.end = int(a[5], 0, 100); const me = d.had.has(myId()); d.had.clear(); if (me) d.had.add(myId());
     for (const id of a[6].slice(0, 8)) if (typeof id === 'string' && id.length < 64) d.had.add(id);
   }
 

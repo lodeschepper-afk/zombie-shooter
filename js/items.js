@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createKit, itemGeometry } from './item-models.js';
 
-const NAMES = { rifle: 'geweer', bayonet: 'bajonetgeweer', axe: 'strijdbijl', drum: 'trommelpistool', heavy: 'zwaar geweer' };
+const NAMES = { rifle: 'geweer', bayonet: 'bajonetgeweer', axe: 'strijdbijl', drum: 'trommelpistool', heavy: 'zwaar geweer', minigun: 'minigun', rpg: 'RPG' };
 const LABEL = { medkit: 'Medkit pakken', life: 'Extra leven pakken', ammo: 'Munitie pakken' };
 // [kind, x, z, yaw, weapon, up]. Things lie on the highest support that is less than 1.6 m above the ground, or below `up` when given.
 const SPOTS = [
@@ -15,6 +15,8 @@ const SPOTS = [
   // the zones further out, on the ground or on something low
   ['ammo', 52, -20, 0.4], ['medkit', 58, 8, 1.2], ['weapon', 55.3, -11, 0.7, 'drum'], ['ammo', 57, 44, 0.2], ['medkit', 51, 40, 1.1], ['ammo', -52, 48, 0.6], ['medkit', -60, 46, 0.2], ['weapon', -58, 19.5, 0.4, 'drum'],
   ['ammo', 15, 66, 0.9], ['medkit', 22, 66, 0.4], ['ammo', 36, -62, 0.4], ['medkit', 26, -56, 1.4], ['ammo', -30, -66, 0.8], ['medkit', -34, -58, 0.3], ['ammo', -52, -20, 1.9], ['medkit', -44, 14, 0.7], ['ammo', 2, 60, 0.3], ['ammo', 40, 34, 0.7],
+  // the two big ones need a ladder: on the roof of the house, on the high platform in the east, and one more of each further out
+  ['weapon', 15, 37.2, 0.5, 'minigun', 5], ['weapon', 38.3, 25.3, 1.3, 'rpg', 7], ['weapon', 17.5, 62.5, 0.8, 'rpg', 6], ['weapon', 58, -16.65, 1.5, 'minigun', 16],
   // rewards for climbing
   ['life', 3.5, -47, 0.3, null, 20], ['weapon', 10.2, -48.9, 0.6, 'heavy', 20], ['life', 55, -16.6, 0.2, null, 16], ['life', 59, 46, 0.6, null, 12], ['weapon', 52, 42, 0.3, 'rifle', 12], ['life', -55, 50, 0.5, null, 9], ['ammo', 15, 61.5, 0.2, null, 6],
   ['life', -24, 74, 0.4, null, 8], ['medkit', -46, -26, 0.1, null, 8], ['ammo', 38.5, 26, 0.8, null, 7], ['medkit', -8, -66, 0.8, null, 8], ['life', 27.2, -54.2, 0.2, null, 9.4], ['life', -57, -73.5, 0.7, null, 9], ['ammo', -48.5, 5, 0.1, null, 6], ['medkit', 21, -68, 0.2, null, 5],

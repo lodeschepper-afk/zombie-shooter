@@ -79,6 +79,24 @@ const RECIPES = {
     tone(a, sr, { amp: 2.3, f0: 125 * v, f1: 44, sweep: 0.03, decay: 0.085, attack: 0.002 }); noise(a, sr, { at: 0.02, amp: 0.7, decay: 0.11, lp0: 900, lp1: 160, sweep: 0.08 });
     metal(a, sr, 0.034, 980 * v, 0.34, 0.02); noise(a, sr, { at: 0.034, amp: 0.7, decay: 0.007, lp0: 5500, hp: 500 }); metal(a, sr, 0.082, 760 * v, 0.36, 0.024); noise(a, sr, { at: 0.082, amp: 0.8, decay: 0.009, lp0: 4200, hp: 400 });
   }), sr, 0.92, 1.2)],
+  shotMinigun: [5, sr => finish(make(sr, 0.3, a => { // one round out of many: short, so that the row stays a row
+    const v = 1 + rnd() * 0.06;
+    noise(a, sr, { amp: 2.2, decay: 0.0026, hp: 2100 }); noise(a, sr, { amp: 3, decay: 0.017 * v, lp0: 9200, lp1: 900, sweep: 0.014 });
+    tone(a, sr, { amp: 1.7, f0: 215 * v, f1: 62, sweep: 0.015, decay: 0.046 }); noise(a, sr, { at: 0.006, amp: 0.75, decay: 0.06, lp0: 2200, lp1: 320, sweep: 0.05 }); metal(a, sr, 0.018, 1900 * v, 0.12, 0.01);
+  }), sr, 0.92, 1.5)],
+  spin: [1, sr => { // loop: the electric motor and the turning barrels; play speed follows the turning speed
+    const n = sr * 1 | 0, a = new Float32Array(n); let l = 0;
+    for (let i = 0; i < n; i++) { const t = i / sr, w = 6.283185 * t; l += (rnd() - l) * 0.25; const beat = 0.7 + 0.3 * Math.sin(w * 53); a[i] = (0.5 * Math.sin(w * 424 + 0.5 * Math.sin(w * 53)) + 0.32 * Math.sin(w * 848) + 0.18 * Math.sin(w * 1272) + 0.35 * Math.sin(w * 106) + l * 0.5) * beat; }
+    return a.map(v => v * 0.4);
+  }],
+  shotRpg: [2, sr => finish(make(sr, 1.6, a => { const v = 1 + rnd() * 0.05; // a thump, then the motor of the rocket leaving
+    tone(a, sr, { amp: 2.2, f0: 120 * v, f1: 38, sweep: 0.04, decay: 0.13, attack: 0.001 }); noise(a, sr, { amp: 2.8, decay: 0.05, lp0: 6500, lp1: 500, sweep: 0.05 });
+    noise(a, sr, { at: 0.03, attack: 0.05, amp: 1.7, decay: 0.32, lp0: 5200, lp1: 700, sweep: 0.5, hp: 180 }); noise(a, sr, { at: 0.05, attack: 0.08, amp: 0.7, decay: 0.24, lp0: 9000, hp: 2400 });
+  }), sr, 0.96, 1.6)],
+  explosion: [3, sr => finish(make(sr, 2.6, a => { const v = 1 + rnd() * 0.08;
+    noise(a, sr, { amp: 3.4, decay: 0.012, hp: 900 }); noise(a, sr, { amp: 3.8, decay: 0.13 * v, lp0: 7500, lp1: 260, sweep: 0.09 }); tone(a, sr, { amp: 3, f0: 88 * v, f1: 25, sweep: 0.09, decay: 0.34, attack: 0.001 });
+    noise(a, sr, { at: 0.05, attack: 0.05, amp: 1.5, decay: 0.55, lp0: 850, lp1: 90, sweep: 0.5 }); for (let i = 0; i < 26; i++) noise(a, sr, { at: 0.25 + Math.random() * 1.5, amp: 0.2 * Math.random(), decay: 0.01, lp0: 4200, hp: 700 }); // falling bits
+  }), sr, 0.97, 2)],
   swing: [4, sr => finish(make(sr, 0.42, a => { const v = 1 + rnd() * 0.1; // air over two blades
     noise(a, sr, { at: 0.02, attack: 0.1 * v, amp: 1.5, decay: 0.05, lp0: 700, lp1: 3400, sweep: 0.09, hp: 260 }); noise(a, sr, { at: 0.05, attack: 0.08 * v, amp: 0.7, decay: 0.035, lp0: 6500, hp: 1700 });
   }), sr, 0.85)],
@@ -234,7 +252,7 @@ const RECIPES = {
 };
 
 const HALF = new Set(['groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'plane', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
-const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66 };
+const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95 };
 const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
 const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
 const PICKUP = { medkit: 'heal', life: 'life', ammo: 'ammo', weapon: 'gunUp' };
@@ -253,7 +271,7 @@ const ZOMBIE = {
 };
 
 export function createAudio({ context } = {}) {
-  let ctx = null, master, dry, wet, windGain, buffers = null, muted = false, camera = null, wantWind = false, windSrc = null;
+  let ctx = null, master, dry, wet, windGain, buffers = null, muted = false, camera = null, wantWind = false, windSrc = null, spinSrc = null, spinGain = null;
   const voices = [], lastAt = {};
 
   function build() {
@@ -368,7 +386,16 @@ export function createAudio({ context } = {}) {
     impact(surface, pos) { play(buffers?.[surface] ? surface : 'dirt', { gain: 0.6, pos, ref: 8, pri: 0, rate: 0.9 + Math.random() * 0.25 }); },
     footstep(surface, run) { play(surface === 'dirt' ? 'stepDirt' : surface === 'metal' ? 'stepMetal' : 'stepHard', { gain: run ? 0.3 : 0.17, send: 0.06, rate: run ? 1.06 : 0.97 }); },
     hit(head) { play(head ? 'head' : 'hit', { gain: head ? 0.32 : 0.26, send: 0, pri: 2 }); },
-    kill() { play('kill', { gain: 0.36, send: 0.05, pri: 2 }); },
+    /** Call every frame with the speed of the minigun's barrels, 0..1. */
+    spin(level) {
+      if (!ctx || !buffers) return;
+      if (level > 0.01 && !spinSrc) { spinSrc = ctx.createBufferSource(); spinSrc.buffer = buffers.spin[0]; spinSrc.loop = true; spinGain = ctx.createGain(); spinGain.gain.value = 0; spinSrc.connect(spinGain); spinGain.connect(dry); spinSrc.start(); }
+      if (!spinSrc) return;
+      if (level <= 0.01) { try { spinSrc.stop(); } catch { /* ended */ } spinSrc.disconnect(); spinGain.disconnect(); spinSrc = spinGain = null; return; }
+      spinGain.gain.setTargetAtTime(0.16 * level, ctx.currentTime, 0.03); spinSrc.playbackRate.setTargetAtTime(0.35 + 0.85 * level, ctx.currentTime, 0.03);
+    },
+    explosion(pos) { play('explosion', { gain: 1.15, pos, ref: 30, send: 0.45, pri: 2 }); },
+    kill() { if (every('kill', 0.05)) play('kill', { gain: 0.36, send: 0.05, pri: 2 }); },
     hurt() { if (every('hurt', 0.08)) play('hurt', { gain: 0.7, send: 0.05, pri: 2 }); },
     heal() { play('heal', { gain: 0.4, send: 0.05, pri: 2 }); },
     slam(pos) { play('slam', { gain: 1, pos, ref: 26, send: 0.35, pri: 2 }); },

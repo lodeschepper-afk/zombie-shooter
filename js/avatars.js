@@ -14,6 +14,8 @@ const HOLD = {
   bayonet: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.035, -0.32) },
   heavy: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.03, -0.36) },
   drum: { butt: new V3(0.035, 0.03, 0.5), gripL: new V3(-0.028, -0.05, 0.0) },
+  minigun: { butt: new V3(0.02, 0.44, 0.2), gripL: new V3(0, 0.215, -0.14) }, // low at the hip, the other hand on the carrying handle
+  rpg: { butt: new V3(0.02, 0.085, 0.14), gripL: new V3(0, 0.08, -0.175) }, // the tube rests on the shoulder
   axe: { butt: new V3(), gripL: new V3(0, 0, 0.2), axe: true },
 };
 // The axe in both hands and the bayonet lunge: [time, yaw, pitch, roll of the shaft, right, up, forward, turn of the body].
