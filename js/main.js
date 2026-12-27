@@ -306,6 +306,29 @@ async function boot() {
   }
   const matesStanding = () => session.mates.some(m => m.playing && (m.alive || m.lives > 0));
 
+  // Teammates start side by side, not inside each other; walking into one gently pushes you aside.
+  const SEAT_X = [0, 1.4, -1.4, 2.8];
+  function standApart() {
+    if (!coop()) return;
+    const p = player.pos, yaw = player.yaw, off = SEAT_X[net.seat] || 0;
+    p.x += Math.cos(yaw) * off; p.z -= Math.sin(yaw) * off;
+    world.collide(p, 0.34, 1.8); p.y = Math.max(p.y, world.heightAt(p.x, p.z));
+    player.applyCamera(0);
+  }
+  function makeRoom(dt) {
+    if (!coop() || state.life !== 'alive') return;
+    const p = player.pos;
+    for (const m of session.mates) {
+      if (!m.playing || !m.alive || Math.abs(m.y - p.y) > 1.5) continue;
+      let dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
+      if (d >= 0.75) continue;
+      if (d < 0.02) { const a = net.seat * 1.7; dx = Math.cos(a); dz = Math.sin(a); d = 1; }
+      const k = Math.min(0.75 - Math.min(d, 0.75) || 0.05, 2.2 * dt) / d;
+      p.x += dx * k; p.z += dz * k;
+      world.collide(p, 0.34, player.crouch > 0.5 ? 1.25 : 1.8);
+    }
+  }
+
   function comeBack() {
     if (state.life === 'down') state.lives = Math.max(0, state.lives - 1);
     let best = null, bd = 1e9;
@@ -414,7 +437,7 @@ async function boot() {
   }
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame() {
-    weapon.reset(); effects.reset(); player.reset(); input.reset();
+    weapon.reset(); effects.reset(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: 'alive', deathTimer: 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, healing: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
@@ -636,7 +659,7 @@ async function boot() {
     if (!pull) trigger = false;
     sprintBlock = firing || weapon.attacking ? 0.25 : sprintBlock - dt;
     cmd.sprint = live && !!input.sprint && sprintBlock <= 0 && !weapon.reloading && !healing;
-    player.update(dt, cmd);
+    player.update(dt, cmd); makeRoom(dt);
 
     if (firing && !weapon.swapping && !weapon.attacking) {
       if (weapon.mag > 0) { if (weapon.tryFire(t)) { trigger = true; shoot(); } }
