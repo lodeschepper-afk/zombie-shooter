@@ -11,6 +11,7 @@ import { createItems } from './items.js';
 import { createNet } from './net.js';
 import { PVP, createSession, PHASE, isBossWave, bossName } from './session.js';
 import { createAirdrop, DROP } from './airdrop.js';
+import { CARS, createCars, landed, place, touches } from './cars.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createInput } from './input.js';
@@ -115,13 +116,22 @@ async function boot() {
     scene, world, smoke: (x, y, z) => effects.beacon(x, y, z), onPlane: () => { if (state.mode === 'playing') { audio.plane(); hud.banner('Airdrop onderweg', 'Volg de oranje rook: munitie en medkits'); } },
     onLand: p => { if (state.mode !== 'menu') { effects.burst(p, 1.2); audio.thud(p); jolt(p, 0.35); } },
   });
+  const cars = createCars({
+    scene, world, quality, effects, audio,
+    async compile(o) { // shaders and textures ahead of time, a little per frame, so that nothing stops when the car arrives
+      o.traverse(q => { if (q.isMesh) for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (q.material[k]) renderer.initTexture(q.material[k]); });
+      const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const done = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(was); await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
+    },
+    onCrash: (c, k) => { session.crash(c, k); shake = Math.max(shake, Math.min(1, k / 14)); if (k > 11) bitten(Math.round((k - 11) * 1.6), c.x - Math.sin(c.yaw) * 5, c.z - Math.cos(c.yaw) * 5); },
+    onPlane: c => { if (state.mode === 'playing') { audio.plane(); hud.banner(`Er komt een ${CARS[c.kind].name} aan`, 'Hij hangt aan de parachute, volg de oranje rook'); } },
+  });
   /** Something heavy shakes the picture, less with distance. */
   let shake = 0; const jolt = (p, k) => { shake = Math.max(shake, k * Math.max(0, 1 - player.eye.distanceTo(p) / 26)); };
 
   const player = createPlayer({
     camera, world,
     onStep: (surface, run) => audio.footstep(surface, run),
-    onLand: surface => audio.footstep(surface, true),
+    onLand: surface => audio.land(surface),
     onLadder() { if (!ladderHint) { ladderHint = true; hud.banner('', input.isTouch ? 'Duim naar voren: omhoog. Springen: loslaten' : 'Lopen: omhoog klimmen. Spatie: loslaten'); } },
   });
   let ladderHint = false;
@@ -393,10 +403,10 @@ async function boot() {
     player.applyCamera(0);
   }
   function makeRoom(dt) {
-    if (!coop() || state.life !== 'alive' || player.ladder) return;
+    if (!coop() || state.life !== 'alive' || player.ladder || ridden) return;
     const p = player.pos;
     for (const m of session.mates) {
-      if (!m.playing || !m.alive || Math.abs(m.y - p.y) > 1.5) continue;
+      if (!m.playing || !m.alive || m.sits || Math.abs(m.y - p.y) > 1.5) continue;
       let dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
       if (d >= 0.75) continue;
       if (d < 0.02) { const a = net.seat * 1.7; dx = Math.cos(a); dz = Math.sin(a); d = 1; }
@@ -465,6 +475,8 @@ async function boot() {
     else if (n.type === 'door') session.toggleDoor(n.ref);
     else if (n.type === 'locker') openLocker();
     else if (n.type === 'station') useStation();
+    else if (n.type === 'car') session.getIn(n.ref);
+    else if (n.type === 'out') { if (Math.abs(ridden?.car.v || 0) > 7) hud.feed('Rem eerst af', 0); else { session.getOut(); leaveCar(); } }
   }
   function useStation() {
     if (state.time < (state.stationAt || 0)) { hud.feed('De verbandpost is nog leeg', 0); return; }
@@ -538,7 +550,7 @@ async function boot() {
   }
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame() {
-    weapon.reset(); effects.reset(); rockets.reset(); player.reset(); standApart(); input.reset();
+    weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: 'alive', deathTimer: 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
@@ -584,7 +596,7 @@ async function boot() {
     input.setEnabled(false); input.reset(); input.unlock();
     audio.ambience(false); hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
     if (weapon.object) weapon.object.visible = true;
-    player.reset(); weapon.reset();
+    leaveCar(); player.reset(); weapon.reset();
     hud.showMenu(state.best);
     netNote = message || '';
   }
@@ -701,6 +713,7 @@ async function boot() {
     const t = state.time;
     net.update(dt);
 
+    if (state.mode !== 'paused') for (const c of session.cars) if (!(session.ride?.car === c && session.ride.seat === 0 && state.mode === 'playing')) cars.follow(c, dt, session.reported(c));
     if (state.mode === 'playing') stepPlayer(dt, t);
     else if (state.mode === 'menu') stepMenu(dt, t);
 
@@ -711,6 +724,8 @@ async function boot() {
     if (state.mode === 'playing') followSession(dt);
     else if (state.wantsIn && session.phase === PHASE.play) enterGame();
 
+    if (!carsAsked && state.mode === 'playing' && (session.wave >= 5 || session.cars.length)) { carsAsked = true; cars.preload(); }
+    if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); }
     if (state.mode !== 'paused') airdrop.update(dt, t, session.drop, session.hadDrop());
     safehouses.update(dt, camera); items.update(dt, t);
@@ -722,11 +737,70 @@ async function boot() {
     audio.setListener(camera);
   }
 
+  // ---- in a car ----
+  let carsAsked = false, ridden = null, orbit = 0, orbitT = 0, camYaw = 0, hintT = 0; const at = new THREE.Vector3(), back = new THREE.Vector3(), chase = new THREE.Vector3(), bumped = new Map();
+  function enterCar(q) {
+    const first = !ridden; ridden = { car: q.car, seat: q.seat }; orbit = 0; camYaw = q.car.yaw; hintT = 5; world.ownCar = cars.local(q.car).mover; state.healing = state.opening = -1; hud.healProgress(null);
+    if (first) player.yaw = q.car.yaw; player.pitch = q.seat ? player.pitch : -0.12; chase.set(0, 0, 0); audio.door('close', player.pos);
+    if (!q.seat) hud.banner('', input.isTouch ? 'Duim naar voren is gas, springen is de handrem' : 'WASD: rijden. Spatie: handrem. E: uitstappen');
+    else hud.banner('', 'Jij schiet, de bestuurder rijdt');
+  }
+  function leaveCar() { // also after dying, or when the car is gone
+    if (!ridden) return; const c = ridden.car; ridden = null; world.ownCar = null; hud.setCar(null);
+    if (session.cars.includes(c) && landed(c)) { cars.exit(c, player.pos); audio.door('open', player.pos); }
+    player.velocity.set(0, 0, 0); player.pitch = Math.max(-0.4, Math.min(0.4, player.pitch)); if (weapon.object) weapon.object.visible = player.alive; player.applyCamera(0);
+  }
+  /** The nearest car with a free seat within reach. */
+  function carNear() {
+    for (const c of session.cars) if (landed(c) && Math.abs(player.pos.y - c.y) < 1.4 && touches(c, player.pos.x, player.pos.z, 1.1) && c.seats.includes('')) { carTarget.ref = c; carTarget.label = c.seats[0] ? `Meerijden in de ${CARS[c.kind].name}` : `Instappen: ${CARS[c.kind].title}`; return carTarget; }
+    return null;
+  }
+  const carTarget = { type: 'car', ref: null, label: '' }, outTarget = { type: 'out', ref: null, label: 'Uitstappen' }, wheelTarget = { type: 'car', ref: null, label: 'Achter het stuur' };
+  /** Whoever stands in the way: the host does the damage, the driver feels the blow. */
+  function bumpInto(c, t) {
+    if (Math.abs(c.v) < 2.5) return;
+    for (const z of zombies.list) {
+      if (!z.alive || Math.abs(z.pos.y - c.y) > 1.6 || (bumped.get(z.id) || -9) > t || !touches(c, z.pos.x, z.pos.z, 0.35 * (z.girth || 1) + 0.25)) continue;
+      bumped.set(z.id, t + 0.5); end.set(z.pos.x, z.pos.y + 1, z.pos.z); effects.puff(end); effects.puff(end); const k = Math.min(1, Math.abs(c.v) / 18); audio.bump(end, k); shake = Math.max(shake, 0.1 + 0.3 * k * (z.type === 'boss' ? 2 : 1));
+      cars.slow(c, z.type === 'boss' ? 0.15 : z.type === 'brute' ? 0.7 : 0.95);
+    }
+    if (bumped.size > 60) bumped.clear();
+  }
+  function chaseCamera(c, dt) {
+    const K = CARS[c.kind]; if ((orbitT -= dt) <= 0 && Math.abs(c.v) > 2) orbit *= Math.exp(-2.5 * dt); camYaw += Math.atan2(Math.sin(c.yaw - camYaw), Math.cos(c.yaw - camYaw)) * (1 - Math.exp(-7 * dt));
+    const yaw = camYaw + orbit, pitch = Math.min(0.35, player.pitch), cp = Math.cos(pitch); at.set(c.x, c.y + 1.5, c.z); back.set(Math.sin(yaw) * cp, -Math.sin(pitch) + 0.2, Math.cos(yaw) * cp).normalize();
+    const far = K.eye[0] + Math.min(1.2, Math.abs(c.v) * 0.045), w = world.raycast(at, back, far + 0.3, worldHit), d = w ? Math.max(1.2, w.distance - 0.3) : far; chase.x = d < chase.x || !chase.x ? d : chase.x + (d - chase.x) * (1 - Math.exp(-5 * dt));
+    camera.position.copy(at).addScaledVector(back, chase.x); camera.position.y = Math.max(camera.position.y, world.heightAt(camera.position.x, camera.position.z) + 0.35);
+    camera.rotation.set(pitch - 0.1, yaw, -c.steer * Math.min(1, Math.abs(c.v) / 15) * 0.06); const f = baseFov * (1 + 0.16 * Math.min(1, Math.abs(c.v) / 30)); if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); }
+    if (shake > 0.002) { shake *= Math.exp(-5 * dt); camera.rotation.z += Math.sin(state.time * 47) * 0.03 * shake; camera.rotation.x += Math.sin(state.time * 61) * 0.022 * shake; } camera.updateMatrixWorld(true);
+  }
+  /** Behind the wheel: this replaces everything else in stepPlayer. */
+  function stepDriver(dt, t, live, look, use, med) {
+    const c = ridden.car, K = CARS[c.kind]; orbit = THREE.MathUtils.clamp(orbit + (live ? look.dx : 0), -3.1, 3.1); player.pitch = THREE.MathUtils.clamp(player.pitch + (live ? look.dy : 0), -0.9, 0.3); if (look.dx || look.dy) orbitT = 1.6;
+    cars.drive(c, dt, live ? input.move.y : 0, live ? input.move.x : 0, live && input.hold); bumpInto(c, t);
+    place(c, K.seats[0], at); player.yaw = c.yaw + orbit; player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at);
+    if (live && med) startMedkit(); if (state.healing >= 0) { state.healing += dt; if (state.healing >= MEDKIT_TIME) { state.healing = -1; state.medkits--; player.heal(MEDKIT_HEAL); audio.heal(); hud.healProgress(null); } else hud.healProgress(state.healing / MEDKIT_TIME); }
+    chaseCamera(c, dt); if (weapon.object) weapon.object.visible = false;
+    target = outTarget; hud.setPrompt(input.isTouch || (hintT -= dt) > 0 || Math.abs(c.v) < 2 ? outTarget.label : null); hud.setHealth(Math.ceil(player.health)); hud.setCompass(player.yaw); mark();
+    hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: true }); if (live && use) useNearest(outTarget);
+  }
+  /** The arrow to the airdrop, or to a car nobody has touched yet. */
+  function mark() {
+    let q = null, bd = 1e9; const see = (x, z) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; q = { x, z }; } };
+    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (!q) { hud.setMark(null); return; }
+    const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
+  }
+
   function stepPlayer(dt, t) {
-    input.update(dt);
+    input.update(dt); const q = player.alive ? session.ride : null; if (q && (!ridden || ridden.car !== q.car || ridden.seat !== q.seat)) enterCar(q); else if (!q && ridden) leaveCar();
     const live = player.alive && !state.overlay && !state.locker;
     const zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov / 2));
     const look = input.consumeLook();
+    if (ridden && ridden.seat === 0) {
+      if (input.consume('pause')) { pause(); if (state.mode !== 'playing') return; }
+      const use = input.consume('use'), med = input.consume('medkit'); for (const n of ['reload', 'jump', 'melee', 'heavy', 'next', 'prev', ...SLOTS]) input.consume(n);
+      wpn.ads = wpn.sprint = wpn.trigger = false; wpn.speed01 = wpn.lookDX = wpn.lookDY = 0; wpn.time = t; weapon.update(dt, wpn); stepDriver(dt, t, live, look, use, med); return;
+    }
     let k = zoom;
     if (input.isTouch && onTarget) k *= 0.55; // Light aim help for thumbs.
     const dYaw = live ? look.dx * k : 0, dPitch = live ? look.dy * k : 0;
@@ -766,7 +840,10 @@ async function boot() {
     if (!pull) trigger = false;
     sprintBlock = firing || weapon.attacking ? 0.25 : sprintBlock - dt;
     cmd.sprint = live && !!input.sprint && sprintBlock <= 0 && !weapon.reloading && !healing;
-    player.update(dt, cmd); makeRoom(dt);
+    if (ridden) { // standing in the back, or up through the roof: the car carries the player along
+      const c = ridden.car, turned = c.yaw - camYaw; camYaw = c.yaw; if (Math.abs(turned) < 1) player.yaw += turned; cmd.sprint = false;
+      place(c, CARS[c.kind].seats[ridden.seat], at); player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at); hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: false });
+    } else { player.update(dt, cmd); makeRoom(dt); }
 
     if (firing && !weapon.swapping && !weapon.attacking) {
       if (weapon.mag > 0) { if (weapon.tryFire(t)) { trigger = true; shoot(); if (weapon.def.blast) nextRocket = t + 0.45; } }
@@ -797,15 +874,16 @@ async function boot() {
       camera.getWorldDirection(dir);
       target = items.nearest(player.eye, dir);
       const d = session.drop, off = d && d.t >= DROP.land && !session.hadDrop() ? Math.hypot(d.x - player.pos.x, d.z - player.pos.z) : 99, by = off < 2.6 && Math.abs(player.pos.y + 0.6 - airdrop.pos.y) < 2;
-      if (by && (!target || target.type !== 'item')) target = dropTarget;
+      if (by && (!target || target.type !== 'item')) target = dropTarget; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
+      if (ridden) { target = ridden.car.seats[0] ? outTarget : wheelTarget; wheelTarget.ref = ridden.car; }
       if (state.opening >= 0) {
         if (!by) { state.opening = -1; hud.healProgress(null); }
         else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); session.openDrop(); }
         else hud.healProgress(state.opening, 'Airdrop openen');
       }
-      hud.setPrompt(labelOf(target));
+      hud.setPrompt(ridden && !input.isTouch && (hintT -= dt) < 0 && Math.abs(ridden.car.v) > 2 ? null : labelOf(target));
       if (use) useNearest(target);
-      for (const it of items.list) {
+      if (!ridden) for (const it of items.list) {
         if (it.active && it.kind !== 'weapon' && Math.abs(it.pos.y - player.pos.y) < 1.8 && Math.hypot(it.pos.x - player.pos.x, it.pos.z - player.pos.z) < 1.1 && useful(it)) session.take(it);
       }
       if (input.isTouch) {
@@ -820,7 +898,7 @@ async function boot() {
     hud.setSpread(weapon.spread() / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * viewH / 2);
     hud.setAds(player.alive ? weapon.aim : 1);
     hud.setCompass(player.yaw);
-    const q = session.drop; if (q && !session.hadDrop()) { const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z)); } else hud.setMark(null);
+    mark();
   }
   const dropTarget = { type: 'drop', ref: null, label: 'Airdrop openen' }, bars = [];
   let reloadUntil = 0;
@@ -897,7 +975,8 @@ async function boot() {
     me.r[0] = Math.round(Math.atan2(Math.sin(q.yaw), Math.cos(q.yaw)) * 1000); me.r[1] = Math.round(q.pitch * 1000);
     me.v[0] = Math.round(q.velocity.x * 10); me.v[1] = Math.round(q.velocity.z * 10);
     me.c = q.crouch > 0.5 ? 1 : 0; me.x = weapon.aim > 0.5 ? 1 : 0; me.w = weapon.current; me.f = state.fired; me.k = state.swings * 4 + swinging;
-    me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0; 
+    me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0;
+    if (ridden && ridden.seat === 0) { const c = ridden.car; me.q = [c.n, Math.round(c.x * 100), Math.round(c.z * 100), Math.round(c.yaw * 1000), Math.round(c.v * 10), Math.round(c.steer * 1000)]; } else delete me.q;
     net.setMe(me);
   }
   function stepMates(dt) {
@@ -906,7 +985,12 @@ async function boot() {
       const o = avatarArgs;
       o.name = m.name; o.color = m.color; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
       o.vx = m.vx; o.vz = m.vz; o.weapon = weapon.defs[m.weapon] ? m.weapon : 'rifle'; o.ads = m.ads; o.alive = m.alive; o.down = !m.alive;
+      m.sits = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = place(c, CARS[c.kind].seats[i], m.place ||= new THREE.Vector3()); o.hide = i === 0; o.mate = ridden?.car === c; } }
+      o.seat = m.sits; if (!m.sits) o.hide = o.mate = false;
       avatars.set(m.id, o);
+      const pace = Math.hypot(m.vx, m.vz); if (m.alive && !m.sits && !m.climb && pace > 1 && state.mode !== 'menu') { // the feet of the others
+        m.walked = (m.walked || 0) + pace * dt; if (m.walked > (pace > 5.2 ? 2.5 : 1.9)) { m.walked = 0; const s = world.collide(chest.set(m.x, m.y + 0.05, m.z), 0.1, 0.5); if (m.y - s.floorY < 0.3) audio.remoteStep(s.surface || 'dirt', chest, pace > 5.2); }
+      }
       const seenShots = shotsSeen.get(m.id);
       if (seenShots !== undefined && m.shots > seenShots && m.alive && state.mode !== 'menu') {
         avatars.fire(m.id);
@@ -1040,7 +1124,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = {
-    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, useNearest, airdrop, debugWave: n => session.debugWave(n),
+    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, useNearest, airdrop, cars, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

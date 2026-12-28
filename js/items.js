@@ -24,15 +24,6 @@ const SPOTS = [
 // inside the safehouses, in local (u, v): on the crate next to the cot
 const HOUSE = [['medkit', 0.97, 2.22, 0.2], ['ammo', 2.05, 2.2, 0.1]];
 
-/** Soft upright glow that marks a weapon from far away; it dies out close by so it never hides the thing itself. */
-function createBeam() {
-  const geo = new THREE.CylinderGeometry(0.16, 0.22, 5, 14, 1, true).translate(0, 2.5, 0);
-  const mat = new THREE.ShaderMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, uniforms: { k: { value: 1 } },
-    vertexShader: 'varying vec3 vN, vP; varying float vH; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vP = p.xyz; vN = normalMatrix * normal; vH = position.y / 5.0; gl_Position = projectionMatrix * p; }',
-    fragmentShader: 'uniform float k; varying vec3 vN, vP; varying float vH; void main() { vec3 n = normalize(vN), v = normalize(-vP); float e = abs(dot(normalize(n.xz), normalize(v.xz))); float a = pow(e, 3.0) * pow(1.0 - vH, 1.6) * smoothstep(2.5, 9.0, length(vP)) * k; gl_FragColor = vec4(vec3(1.0, 0.62, 0.22) * a, 1.0); }' });
-  return { geo, mat };
-}
-
 export function createItems({ scene, world, safehouses, quality, weaponModel }) {
   const kit = createKit(world), group = new THREE.Group(); group.name = 'items'; scene.add(group);
   const mats = { medkit: kit.make(0.9, 0.05, { emissive: 0x1f5a38 }), life: kit.make(0.85, 0.05, { emissive: 0xb65a20 }), ammo: kit.make(0.8, 0.35, { emissive: 0x9a8a3c }) };
@@ -40,7 +31,7 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
   const geo = { medkit: itemGeometry('medkit'), life: itemGeometry('life'), ammo: itemGeometry('ammo') };
   const list = [], spots = [], eye = new THREE.Vector3(), d = new THREE.Vector3();
 
-  const beam = createBeam(); let eyeAge = 9, tick = 0;
+  let eyeAge = 9, tick = 0;
   const support = (x, z, r, up) => { let y = world.heightAt(x, z); const top = up ?? y + 1.6;
     for (const c of world.colliders) if (!c.thin && x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ && c.maxY > y && c.maxY < top) y = c.maxY; return y; };
 
@@ -51,7 +42,6 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
       if (m) { const h = new THREE.Group(); h.add(m); h.rotation.z = Math.PI / 2 - 0.06; const b = new THREE.Box3().setFromObject(h); h.position.set(-(b.min.x + b.max.x) / 2, -b.min.y + 0.004, -(b.min.z + b.max.z) / 2); obj.add(h); }
     } else { const g = geo[kind], m = new THREE.Mesh(g.body, mats[kind]); obj.add(m); if (g.decal) obj.add(new THREE.Mesh(g.decal, kit.decal)); }
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = o.material !== kit.decal; o.receiveShadow = true; } });
-    if (kind === 'weapon') { const b = new THREE.Mesh(beam.geo, beam.mat); b.renderOrder = 3; b.name = 'beam'; obj.add(b); }
     obj.position.copy(pos); obj.rotation.y = yaw; obj.visible = false; group.add(obj);
     const it = { id, kind, weapon: weapon || null, pos: pos.clone().setY(pos.y + 0.12), active: false, object: obj, label: kind === 'weapon' ? `${NAMES[weapon] ? NAMES[weapon][0].toUpperCase() + NAMES[weapon].slice(1) : 'Wapen'} pakken` : LABEL[kind] };
     list.push(it); spots.push(it.pos);
@@ -92,9 +82,9 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
       }
       return hit.ref ? hit : null;
     },
-    update(dt, time) { const k = 0.05 + 0.13 * (0.5 + 0.5 * Math.sin(time * 2.2)) ** 3; mats.medkit.emissiveIntensity = k; mats.life.emissiveIntensity = k; mats.ammo.emissiveIntensity = k; beam.mat.uniforms.k.value = 0.6 + 0.2 * Math.sin(time * 1.7);
-      // small things far away are not drawn; the glow of a weapon stays
-      eyeAge += dt; if (++tick % 20 === 0) for (const i of list) if (i.active) { const near = eyeAge > 1 || i.pos.distanceToSquared(eye) < 55 * 55; if (i.kind !== 'weapon') i.object.visible = near; else for (const c of i.object.children) if (c.name !== 'beam') c.visible = near; } },
+    update(dt, time) { const k = 0.05 + 0.13 * (0.5 + 0.5 * Math.sin(time * 2.2)) ** 3; mats.medkit.emissiveIntensity = k; mats.life.emissiveIntensity = k; mats.ammo.emissiveIntensity = k;
+      // small things far away are not drawn
+      eyeAge += dt; if (++tick % 20 === 0) for (const i of list) if (i.active) { const near = eyeAge > 1 || i.pos.distanceToSquared(eye) < 55 * 55; i.object.visible = near; } },
     reset() { for (const i of list) setActive(i.id, false); },
   };
   return api;

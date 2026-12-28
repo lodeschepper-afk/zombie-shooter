@@ -5,6 +5,8 @@ import { DefaultLoadingManager } from 'three';
 export const asset = (url) => (window.ASSET_V && url.startsWith('./assets/') ? `${url}?v=${window.ASSET_V}` : url);
 DefaultLoadingManager.setURLModifier(asset); // every texture loader
 
+export async function fetchJson(url) { const res = await fetch(asset(url)); if (!res.ok) throw new Error(`${url} ${res.status}`); return res.json(); }
+
 export async function fetchBinary(url) {
   const res = await fetch(asset(url));
   if (!res.ok) throw new Error(`${url} ${res.status}`);

@@ -14,7 +14,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
     pos: new THREE.Vector3(), velocity: new THREE.Vector3(), eye: new THREE.Vector3(),
     yaw: 0, pitch: 0, health: 100, alive: true, grounded: true, crouch: 0, sprint: false, speed01: 0,
     surface: 'dirt', sinceHit: 99, hurt: 0, ladder: null, // the ladder this player hangs on
-    reset, respawn, update, applyCamera, takeDamage, heal,
+    reset, respawn, update, applyCamera, takeDamage, heal, sit,
   };
   let eyeH = STAND, smoothY = 0, dip = 0, dipV = 0, bob = 0, bobAmp = 0, stepAcc = 0, roll = 0, shake = 0, deathT = 0, coyote = 0;
   let rung = 0, ladderWait = 0, ladderSign = 1, latched = false, moveT = -1, moveFor = 0.3, moveTo = null; // climbing
@@ -41,13 +41,23 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
     return false;
   }
 
+  /** Instead of update() for whoever sits or stands in a car: at = where the feet are. */
+  function sit(dt, at) {
+    p.pos.copy(at); p.ladder = null; moveT = -1; p.grounded = true; p.sprint = false; p.speed01 = 0; p.crouch = damp(p.crouch, 0, 12, dt); bobAmp = damp(bobAmp, 0, 8, dt); roll = damp(roll, 0, 7, dt);
+    vitals(dt); smoothY = p.pos.y; applyCamera(dt);
+  }
+
   function heal(n) { p.health = Math.min(100, p.health + n); }
 
-  function update(dt, cmd) {
+  function vitals(dt) {
     p.sinceHit += dt;
     if (p.alive && p.sinceHit > 5 && p.health < REGEN_TO) p.health = Math.min(REGEN_TO, p.health + 8 * dt);
     p.hurt = damp(p.hurt, p.alive ? Math.max(0, 1 - p.health / 55) * 0.8 + Math.max(0, 0.35 - p.sinceHit) : 1, 6, dt);
     shake = Math.max(0, shake - dt * 3);
+  }
+
+  function update(dt, cmd) {
+    vitals(dt);
 
     if (!p.alive) {
       deathT += dt; p.ladder = null; moveT = -1;

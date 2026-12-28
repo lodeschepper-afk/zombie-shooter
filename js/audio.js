@@ -1,5 +1,7 @@
-// All sounds are synthesised once into buffers, then played as cheap one-shot voices.
-const MAX_VOICES = 30;
+// Most sounds are synthesised once into buffers, then played as cheap one-shot voices. Footsteps, and the start, tyres and
+// crashes of the cars are recordings (assets/sound, see CREDITS.txt there); until those are in, synthesised steps stand in.
+import { fetchJson } from './bin.js';
+const MAX_VOICES = 34;
 
 // ---- small offline DSP kit -------------------------------------------------
 const rnd = () => Math.random() * 2 - 1;
@@ -57,6 +59,18 @@ function voice(a, sr, { at = 0, dur, f0, F, amp = 1, breath = 0.25, growl = 0.3,
 const mix = (p, q) => u => p.map((v, i) => v + (q[i] - v) * u);
 const swell = (up, down) => u => Math.min(1, u / up) * Math.min(1, (1 - u) / down) ** 1.3;
 const between = (a, b) => a + Math.random() * (b - a);
+
+/** One second of a running engine: `cycles` whole working cycles, `cyl` uneven bangs in each, ringing in the exhaust. */
+function engine(sr, cycles, cyl, force, uneven, ring, drive, air = 0.12) {
+  const n = sr | 0, a = new Float32Array(n), off = force.map(() => rnd() * uneven); let l = 0;
+  for (let c = 0; c < cycles; c++) for (let k = 0; k < cyl; k++) {
+    const at = (c + (k + off[k]) / cyl) / cycles * n, amp = force[k] * (1 + rnd() * 0.07), len = n / cycles * 0.7;
+    for (let i = 0; i < len; i++) { const t = i / sr, e = Math.min(1, t / 0.0012) * Math.exp(-t * (cyl > 4 ? 95 : 70)); a[((at + i + n) | 0) % n] += amp * e * (Math.sin(6.2832 * ring * t) + 0.55 * Math.sin(6.2832 * ring * 2.13 * t + 0.6) + 0.3 * Math.sin(6.2832 * ring * 4.4 * t) + rnd() * air * 1.6); }
+  }
+  for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) { l += (a[i] - l) * (0.22 + 0.4 * air); if (r) a[i] = l; } // twice round, so that the ends meet
+  let m = 0, q = 0; for (const v of a) { m = Math.max(m, Math.abs(v)); q += v / n; } for (let i = 0; i < n; i++) a[i] = Math.tanh((a[i] - q) / m * drive * 1.6) / Math.tanh(drive * 1.6) * 0.8;
+  return a;
+}
 
 const RECIPES = {
   shotBayonet: [3, sr => finish(make(sr, 1.4, a => { // full-power marksman rifle: hard crack, deep body, long roll
@@ -209,6 +223,9 @@ const RECIPES = {
   stepMetal: [3, sr => finish(make(sr, 0.4, a => {
     metal(a, sr, 0, 310 + rnd() * 30, 0.4, 0.05); tone(a, sr, { amp: 0.8, f0: 130, f1: 80, decay: 0.05 }); noise(a, sr, { amp: 0.7, decay: 0.01, lp0: 4000 });
   }), sr)],
+  // engines: loops of whole cycles, one low and calm, one under load; the play speed follows the revs
+  v8: [1, sr => engine(sr, 20, 8, [1, 0.72, 0.95, 0.6, 1.06, 0.8, 0.88, 0.66], 0.05, 82, 0.9)], v8Load: [1, sr => engine(sr, 20, 8, [1, 0.75, 1, 0.68, 1.05, 0.85, 0.94, 0.7], 0.05, 130, 3.2, 0.5)],
+  four: [1, sr => engine(sr, 20, 4, [1, 0.8, 0.94, 0.86], 0.09, 105, 1.1, 0.22)], fourLoad: [1, sr => engine(sr, 20, 4, [1, 0.84, 0.97, 0.88], 0.08, 160, 2.6, 0.6)],
   hit: [2, sr => finish(make(sr, 0.12, a => { tone(a, sr, { amp: 1, f0: 900, f1: 520, sweep: 0.01, decay: 0.016 }); noise(a, sr, { amp: 1.2, decay: 0.006, lp0: 6000, hp: 800 }); }), sr)],
   head: [1, sr => finish(make(sr, 0.3, a => { metal(a, sr, 0, 1650, 0.8, 0.045); noise(a, sr, { amp: 1.2, decay: 0.005, hp: 1500 }); }), sr)],
   kill: [1, sr => finish(make(sr, 0.4, a => { tone(a, sr, { amp: 1, f0: 330, f1: 250, decay: 0.05 }); tone(a, sr, { at: 0.075, amp: 1, f0: 180, f1: 120, decay: 0.07 }); noise(a, sr, { amp: 0.8, decay: 0.01, lp0: 4000 }); }), sr)],
@@ -271,7 +288,8 @@ const ZOMBIE = {
 };
 
 export function createAudio({ context } = {}) {
-  let ctx = null, master, dry, wet, windGain, buffers = null, muted = false, camera = null, wantWind = false, windSrc = null, spinSrc = null, spinGain = null;
+  let ctx = null, master, dry, wet, windGain, buffers = null, muted = false, camera = null, wantWind = false, windSrc = null, spinSrc = null, spinGain = null, real = false, foot = 1;
+  const engines = new Map(), lastTake = {};
   const voices = [], lastAt = {};
 
   function build() {
@@ -295,7 +313,14 @@ export function createAudio({ context } = {}) {
     windGain = ctx.createGain(); windGain.gain.value = 0; windGain.connect(master);
     buffers = {};
     for (const [k, [n, f]] of Object.entries(RECIPES)) buffers[k] = Array.from({ length: n }, () => { const q = HALF.has(k) && sr > 40000 ? sr / 2 : sr, d = f(q), b = ctx.createBuffer(1, d.length, q); b.copyToChannel(d, 0); return b; });
-    return true;
+    recordings(); return true;
+  }
+  async function recordings() {
+    try {
+      const all = await fetchJson('./assets/sound/real.json'), out = {};
+      for (const [k, list] of Object.entries(all)) out[k] = await Promise.all(list.map(b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Promise((yes, no) => { ctx.decodeAudioData(u.buffer, yes, no); }); }));
+      for (const k in out) buffers['r_' + k] = out[k]; real = true;
+    } catch (e) { console.warn('sound', e); }
   }
   function impulse(sr) { // open yard: a few slaps from walls, then a dark diffuse tail
     const n = sr * 1.7 | 0, b = ctx.createBuffer(2, n, sr);
@@ -311,9 +336,9 @@ export function createAudio({ context } = {}) {
   }
 
   // priority 2 = own gun and alerts, 1 = normal, 0 = details that may be dropped
-  function play(name, { gain = 1, rate = 1, send = 0.2, pos = null, ref = 10, pri = 1, delay = 0 } = {}) {
+  function play(name, { gain = 1, rate = 1, send = 0.2, pos = null, ref = 10, pri = 1, delay = 0, side = 0 } = {}) {
     if (!ctx || muted || (!context && ctx.state !== 'running')) return;
-    let pan = 0, cut = 0;
+    let pan = side, cut = 0;
     if (pos && camera) {
       const e = camera.matrixWorld.elements, x = pos.x - e[12], y = pos.y - e[13], z = pos.z - e[14], d = Math.hypot(x, y, z);
       gain *= ref / (ref + d); if (gain < 0.004) return;
@@ -328,7 +353,8 @@ export function createAudio({ context } = {}) {
       const v = voices.splice(k, 1)[0]; try { v.g.gain.setTargetAtTime(0, ctx.currentTime, 0.008); v.s.stop(ctx.currentTime + 0.05); } catch { /* ended */ }
     }
     const set = buffers[name], s = ctx.createBufferSource(), g = ctx.createGain(), w = ctx.createGain(), t = ctx.currentTime + delay;
-    s.buffer = set[Math.random() * set.length | 0]; s.playbackRate.value = rate * (1 + rnd() * 0.03); g.gain.value = gain; w.gain.value = send;
+    let k = Math.random() * set.length | 0; if (set.length > 2 && k === lastTake[name]) k = (k + 1) % set.length; lastTake[name] = k; // never the same take twice in a row
+    s.buffer = set[k]; s.playbackRate.value = rate * (1 + rnd() * 0.03); g.gain.value = gain; w.gain.value = send;
     let node = s;
     if (cut) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.min(cut, ctx.sampleRate * 0.45); f.Q.value = 0.3; node.connect(f); node = f; }
     node.connect(g); node = g;
@@ -337,6 +363,12 @@ export function createAudio({ context } = {}) {
     const v = { s, g, pri }; voices.push(v);
     s.onended = () => { const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1); node.disconnect(); w.disconnect(); g.disconnect(); };
     s.start(t);
+  }
+  const STEP = { dirt: ['r_dirt', 1], concrete: ['r_hard', 0.85], wood: ['r_wood', 0.9], metal: ['r_metal', 0.8] };
+  /** One foot on the ground. force: 1 is a normal step. */
+  function step(surface, force, o = {}) {
+    if (!real) { play(surface === 'dirt' ? 'stepDirt' : surface === 'metal' ? 'stepMetal' : 'stepHard', { gain: 0.2 * force, send: 0.06, ...o }); return; }
+    const [name, g] = STEP[surface] || STEP.concrete; play(name, { gain: 0.95 * g * force, send: surface === 'dirt' ? 0.03 : 0.1, rate: 0.94 + Math.random() * 0.12, ...o });
   }
   const every = (k, gap) => { const t = ctx ? ctx.currentTime : 0; if (t - (lastAt[k] ?? -9) < gap) return false; lastAt[k] = t; return true; };
   function wind() {
@@ -371,6 +403,7 @@ export function createAudio({ context } = {}) {
     remoteSwing(kind, pos) { play(SWING[kind] || 'swing', { gain: 0.7, pos, ref: 4, send: 0.05, pri: 0 }); },
     zombie(kind, pos) {
       const z = ZOMBIE[kind]; if (!z || !every('z' + kind, z.gap)) return;
+      if (kind === 'step' && real) { step('dirt', 0.75, { pos, ref: 4, pri: 0, send: 0.04, rate: 0.78 + Math.random() * 0.2 }); return; }
       play(z.buf, { gain: z.gain, pos, ref: z.ref, send: z.send, pri: z.pri, rate: z.lo + Math.random() * z.span });
       if (kind === 'aim') play('gunUp', { gain: 0.9, pos, ref: 12, send: 0.2, pri: 1, delay: 0.25 });
     },
@@ -384,7 +417,36 @@ export function createAudio({ context } = {}) {
     reload(seconds = 2.35) { play('reload', { gain: 0.42, send: 0.08, pri: 2, rate: Math.max(0.6, Math.min(1.8, 1.974 / seconds)) }); },
     dry() { if (every('dry', 0.12)) play('dry', { gain: 0.24, send: 0.04, pri: 2 }); },
     impact(surface, pos) { play(buffers?.[surface] ? surface : 'dirt', { gain: 0.6, pos, ref: 8, pri: 0, rate: 0.9 + Math.random() * 0.25 }); },
-    footstep(surface, run) { play(surface === 'dirt' ? 'stepDirt' : surface === 'metal' ? 'stepMetal' : 'stepHard', { gain: run ? 0.3 : 0.17, send: 0.06, rate: run ? 1.06 : 0.97 }); },
+    /** The own feet, left and right in turn; force about 0.4 (sneaking) to 1.6 (landing). */
+    footstep(surface, run, force = run ? 1.25 : 0.8) {
+      foot = -foot; step(surface, force * (0.9 + Math.random() * 0.2), { side: foot * 0.16, pri: 1 });
+      if (real && run && Math.random() < 0.8) play('r_cloth', { gain: 0.16, send: 0, pri: 0, delay: 0.05, side: -foot * 0.1 });
+    },
+    /** Both feet at once after a jump or a fall. */
+    land(surface) { step(surface, 1.5, { side: -0.12, rate: 0.86 }); step(surface, 1.2, { side: 0.14, delay: 0.028, rate: 0.93 }); if (real) play('r_cloth', { gain: 0.3, send: 0, pri: 0 }); },
+    remoteStep(surface, pos, run) { step(surface, run ? 1.3 : 0.85, { pos, ref: 5, pri: 0 }); },
+    // ---- cars
+    /** Call every frame for every car; e = null when its engine is off. e: { kind, speed 0..1, load 0..1, x, y, z, inside }. */
+    engine(id, e, dt = 0.016) {
+      let v = engines.get(id); if (!ctx || !buffers || (!e && !v)) return; const t = ctx.currentTime;
+      if (!e) { engines.delete(id); for (const g of [v.a.g, v.b.g]) g.gain.setTargetAtTime(0, t, 0.12); for (const s of [v.a.s, v.b.s]) s.stop(t + 0.7); return; }
+      if (!v) {
+        const out = ctx.createGain(), f = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null, w = ctx.createGain(); f.type = 'lowpass'; w.gain.value = 0.12; out.connect(f); let last = f; if (pan) { f.connect(pan); last = pan; } last.connect(dry); last.connect(w); w.connect(wet);
+        const loop = name => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffers[name][0]; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(out); s.start(t + 0.35); return { s, g }; };
+        const n = e.kind === 'rs6' ? 'v8' : 'four'; v = { a: loop(n), b: loop(n + 'Load'), out, f, pan, gear: 0, rev: 0.25, load: 0, age: 0 }; engines.set(id, v); v.a.s.onended = () => { out.disconnect(); last.disconnect(); w.disconnect(); };
+        if (real) play('r_start', { gain: 0.6, pos: e.inside ? null : e, ref: 8, rate: e.kind === 'rs6' ? 0.92 : 1.08, pri: 2 });
+      }
+      v.age += dt; const gears = e.kind === 'rs6' ? 7 : 4, top = i => ((i + 1) / gears) ** 1.25; if (e.speed > top(v.gear) && v.gear < gears - 1) v.gear++; else if (v.gear > 0 && e.speed < top(v.gear - 1) * 0.8) v.gear--;
+      const want = Math.max(0.24, Math.min(1.08, e.speed / top(v.gear) * 0.95)) + e.load * 0.06 + (v.age < 0.9 ? 0.25 * Math.sin(Math.min(1, v.age / 0.9) * 3.14) : 0); v.rev += (want - v.rev) * (1 - Math.exp(-(want > v.rev ? 7 : 11) * dt)); v.load += (Math.min(1, e.load * 1.3) - v.load) * (1 - Math.exp(-6 * dt));
+      let vol = e.inside ? 0.5 : 0.8, pan = 0, cut = e.inside ? 5200 : 9000;
+      if (!e.inside && camera) { const m = camera.matrixWorld.elements, x = e.x - m[12], y = e.y - m[13], z = e.z - m[14], d = Math.hypot(x, y, z); vol *= 12 / (12 + d); cut = Math.max(500, 9000 * Math.exp(-d / 50)); pan = d > 1 ? (x * m[0] + y * m[1] + z * m[2]) / d * 0.8 : 0; }
+      const rate = (e.kind === 'rs6' ? 2.35 : 2.2) * v.rev; for (const q of [v.a, v.b]) q.s.playbackRate.setTargetAtTime(rate, t, 0.03);
+      v.a.g.gain.setTargetAtTime((0.55 + 0.25 * v.rev) * (1 - 0.6 * v.load), t, 0.05); v.b.g.gain.setTargetAtTime(0.75 * v.load * (0.5 + 0.5 * v.rev), t, 0.05); v.out.gain.setTargetAtTime(muted ? 0 : vol, t, 0.05); v.f.frequency.setTargetAtTime(cut, t, 0.08); v.pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+    },
+    skid(pos) { if (real && every('skid', 0.55)) play('r_skid', { gain: 0.42, pos, ref: 9, pri: 1, rate: 0.92 + Math.random() * 0.16 }); },
+    crash(pos, k) { if (every('crash', 0.2)) play(real ? 'r_crash' : 'metal', { gain: 0.5 + 0.6 * Math.min(1, k), pos, ref: 12, pri: 2, send: 0.25 }); },
+    /** A body against the front of a car. */
+    bump(pos, k) { if (every('bump', 0.06)) { play('slam', { gain: 0.35 + 0.4 * k, pos, ref: 9, rate: 1.9, pri: 1, send: 0.08 }); play('metal', { gain: 0.25, pos, ref: 8, rate: 0.55, pri: 0 }); } },
     hit(head) { play(head ? 'head' : 'hit', { gain: head ? 0.32 : 0.26, send: 0, pri: 2 }); },
     /** Call every frame with the speed of the minigun's barrels, 0..1. */
     spin(level) {

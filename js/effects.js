@@ -144,6 +144,10 @@ export function createEffects({ scene, camera, quality = {} }) {
     },
     /** Smoke behind a flying rocket. */
     trail(p, dir) { emit(smoke, p.x, p.y, p.z, -dir.x * 2 + rnd(-0.3, 0.3), -dir.y * 2 + rnd(0, 0.4), -dir.z * 2 + rnd(-0.3, 0.3), rnd(0.14, 0.24), rnd(0.8, 1.4), rnd(0.7, 1.3), 0.62, 0.6, 0.57, rnd(0.4, 0.6), 2, -0.1, (Math.random() * 4) | 0); },
+    /** Sand thrown up by a wheel; vx, vz: speed of the car, k: how much. */
+    dust(p, vx, vz, k) { emit(smoke, p.x, p.y, p.z, vx * 0.25 + rnd(-0.6, 0.6), rnd(0.3, 1.1), vz * 0.25 + rnd(-0.6, 0.6), rnd(0.25, 0.45), rnd(1.6, 2.8), rnd(0.8, 1.7), 0.58, 0.5, 0.4, k * rnd(0.22, 0.42), 1.6, 0.1, (Math.random() * 4) | 0); },
+    /** Smoke from an engine that suffered too much. */
+    fume(p, black) { const g = black ? 0.1 : 0.55; emit(smoke, p.x + rnd(-0.3, 0.3), p.y, p.z + rnd(-0.2, 0.2), rnd(-0.2, 0.4), rnd(1, 1.9), rnd(-0.2, 0.2), rnd(0.2, 0.4), rnd(1, 1.9), rnd(1.4, 2.6), g, g, g, rnd(0.35, 0.6), 0.6, -0.2, (Math.random() * 4) | 0); },
     /** The blast that leaves the back of the tube. */
     backblast(p, dir) {
       for (let i = 0; i < 14; i++) { const v = rnd(3, 11); emit(smoke, p.x - dir.x, p.y - dir.y, p.z - dir.z, -dir.x * v + rnd(-1.3, 1.3), -dir.y * v + rnd(-0.6, 1.4), -dir.z * v + rnd(-1.3, 1.3), rnd(0.2, 0.4), rnd(2, 3.6), rnd(0.6, 1.4), 0.6, 0.57, 0.52, rnd(0.3, 0.5), 2.6, -0.15, (Math.random() * 4) | 0); }

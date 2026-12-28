@@ -650,7 +650,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
           this.actT += dt; if ((dist < this.revealAt && this.los) || dist < 6 || this.actT > 45) this.reveal();
           else if (this.state === S_WAVE) { face = T.pos; if (this.stateT > this.phase) { this.state = S_ACT; this.stateT = 0; this.phase = rnd(1.8, 3.6); } } else if (this.los && dist < 42 && this.stateT > (this.phase || 0.1)) { this.state = S_WAVE; this.stateT = 0; this.phase = rnd(2.6, 5); this.helpT = Math.min(this.helpT, 0.3); } else want = this.los ? 1.05 * (0.55 + 0.45 * Math.sin(now * 1.9 + this.seed)) : 1.5;
         } else if (this.state === S_REVEAL) { face = T.pos; if (this.stateT > 0.62) { this.state = S_CHASE; this.stateT = 0; } } else if (this.state >= S_SLAM) face = this.act(dt, players, dist, dy); else {
-          const reach = this.crawl ? 1.15 : this.T.reach, busy = this.atk >= 0; want = this.crawl ? 0.75 : this.pace * (1 + (this.type === 'walker' ? 0.35 : 0.1) * diff);
+          const reach = (this.crawl ? 1.15 : this.T.reach) + (T.ride ? 0.9 : 0), busy = this.atk >= 0; want = this.crawl ? 0.75 : this.pace * (1 + (this.type === 'walker' ? 0.35 : 0.1) * diff);
           if (this.type === 'boss') { if (this.hp < this.maxHp * 0.33) want *= 1.2; if (this.barred || dist < 2) this.hold = true; if (this.barred && Math.hypot(this.way.x - P.x, this.way.z - P.z) < 0.4) want = 0; if (!busy && this.decide(dt, dist, dy)) { want = 0; face = T.pos; } }
           else if (this.type !== 'runner' && this.type !== 'deceiver' && !this.crawl) want *= 1 + (this.los ? 0.4 : 0.95) * clamp((dist - 15) / 14, 0, 1); // nobody waits a minute for a walker
           if (this.gun) { own = this.gunner(dt, dist, players, diff); if (own >= 0) { want = own; if (own === 0) face = T.pos; } }
@@ -879,13 +879,13 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     for (const p of players) if (p.alive && eyeLos(p.pos, z.head)) return; const c = spot(players, z.type); if (!c) return;
     z.farT = 0; z.born = now; z.pos.set(c[0], world.heightAt(c[0], c[1]), c[1]); z.floor = z.pos.y; z.vel.set(0, 0, 0); z.think = z.retarget = 0; z.stuck = z.fails = 0; z.ax = c[0]; z.az = c[1]; z.lad = null; z.fallV = 0;
   }
-  function spawn(type, count = 1, { difficulty = 0, players = [] } = {}, hp = 0) {
+  function spawn(type, count = 1, { difficulty = 0, tough = 1, players = [] } = {}, hp = 0) {
     if (!TYPES[type] || !authority) return 0; const c = spot(players, type); if (!c) return 0; let n = 0;
     for (let i = 0; i < count && countAlive() < cap; i++) {
       let x = c[0], z = c[1];
       for (let q = 0; q < 12 && i; q++) { const a = Math.random() * TAU, r = 0.9 + i * 0.35 + q * 0.1, k = nav.nearest(c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r, 4); if (k < 0) continue; x = nav.cx(k); z = nav.cz(k); let ok = !inHouse(x, z, 0.5); for (const o of list) if (o.alive && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.7) ok = false; if (ok) break; }
       let yaw = Math.random() * TAU, bd = 1e9; for (const p of players) { const d = Math.hypot(p.pos.x - x, p.pos.z - z); if (p.alive && d < bd) { bd = d; yaw = Math.atan2(p.pos.x - x, p.pos.z - z) + rnd(-0.5, 0.5); } }
-      const o = add(newId(), type, x, z, yaw); if (!o) break; o.hp = o.maxHp = hp || Math.round(TYPES[type].hp * (1 + 0.5 * difficulty)); if (type === 'boss') { o.cdCall = 7; o.enter(S_CALL); o.done = true; } n++;
+      const o = add(newId(), type, x, z, yaw); if (!o) break; o.hp = o.maxHp = hp || Math.round(TYPES[type].hp * (1 + 0.5 * difficulty) * tough); if (type === 'boss') { o.cdCall = 7; o.enter(S_CALL); o.done = true; } n++;
     }
     return n;
   }
@@ -990,7 +990,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     if (!(dt > 0)) return; dt = Math.min(dt, 0.1); now += dt; tick++;
     lodEye = eye || api.eye || (players.length ? players[0].pos : null);
     let key = 0; const D = doors(); for (let i = 0; i < D.length; i++) { const c = !D[i].open && D[i].hp > 0 ? 1 : 0; nav.closed[i + 1] = c; key = (key * 31 + c + 1) | 0; } if (key !== closedKey) { closedKey = key; nav.epoch++; for (const z of list) z.think = 0; }
-    if (authority) { for (const p of players) if (p.alive) { if (p.climb) { p.feet = p.pos.y - 1.66; continue; } v4.set(p.pos.x, p.pos.y - 1.05, p.pos.z); const y = world.collide(v4, 0.05, 0.5).floorY; p.feet = Number.isFinite(y) ? y : p.pos.y - 1.6; } nav.update(players, now, tier === 'low' ? 1.6 : 1.2, list.some((z) => z.alive && z.type === 'boss')); if (tick % 12 === 0) gather(players); }
+    if (authority) { for (const p of players) if (p.alive) { if (p.climb) { p.feet = p.pos.y - 1.66; continue; } if (p.ride) { p.feet = world.heightAt(p.pos.x, p.pos.z); continue; } v4.set(p.pos.x, p.pos.y - 1.05, p.pos.z); const y = world.collide(v4, 0.05, 0.5).floorY; p.feet = Number.isFinite(y) ? y : p.pos.y - 1.6; } nav.update(players, now, tier === 'low' ? 1.6 : 1.2, list.some((z) => z.alive && z.type === 'boss')); if (tick % 12 === 0) gather(players); }
     flyRocks(dt, players);
     for (let i = list.length - 1; i >= 0; i--) { const z = list[i]; if (!z) continue; if (!z.alive) { z.updateDead(dt); continue; } if (authority) z.ai(dt, players, difficulty); else if (hostOff !== null) interpolate(z, dt); z.present(dt, players); }
   }

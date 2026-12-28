@@ -233,3 +233,18 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:360px){.seg span{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){.pulse{animation:none}*{transition:none!important}}
 @media (max-height:460px){#stats div:first-child dd{font-size:44px}#stats{gap:8px 24px}#stats .ranks{gap:1px}#stats .ranks dd{font-size:17px}#stats dd{font-size:26px}}
+
+/* in a car */
+#car{display:none;right:calc(24px + var(--r));bottom:calc(20px + var(--b));text-align:right;width:190px}.drive #car,.ride #car{display:block}
+#car b{font-size:54px;line-height:.8}#car span{font-size:22px;margin-left:8px;opacity:.85}#car .bar{height:6px;margin-top:12px;box-shadow:0 0 3px #0006}#car em{display:block;margin-top:4px;font-style:normal;font-size:16px;font-weight:600;opacity:.85}
+#car.low em{color:#ff7a63}#car.low .bar i{background:var(--red)}
+.ride #car{bottom:calc(120px + var(--b))}.ride #car b{font-size:30px}.ride #car span{font-size:17px}.ride #car .bar{margin-top:6px}
+.drive :is(#cross,#ammo,#slots){display:none}.drive #touch :is(#tFire,#tFire2,#tAds,#tMelee,#tReload,#tSwap,#tCrouch){display:none!important}
+.touch.drive #car{bottom:calc(16px + var(--b))}.touch #car b{font-size:40px}.touch.ride #car{right:auto;left:50%;transform:translateX(-50%);bottom:calc(8px + var(--b));width:120px;text-align:center}.touch.ride #car b{font-size:22px}.touch.ride #car em{display:none}
+.drive.touch #tUse,.ride.touch #tUse{left:auto;right:calc(92px + var(--r));bottom:calc(176px + var(--b));transform:none}.ride.touch #tUse{bottom:calc(242px + var(--b))}
+.drive #tJump{width:82px;height:82px;right:calc(30px + var(--r));bottom:calc(84px + var(--b))}
+#help li.w{grid-column:1/-1}
+.drive:not(.touch) #prompt{bottom:auto;top:23%}.drive #banner{top:14%}
+.touch.drive #car{bottom:calc(12px + var(--b));width:130px}.touch.drive #car b{font-size:32px}.touch.drive #car span{font-size:17px}.touch.drive #car .bar{margin-top:5px}.touch.drive #car em{display:none}
+.drive #tJump{bottom:calc(92px + var(--b))}.drive.touch #tUse{bottom:calc(188px + var(--b))}
+#credits{margin:14px 0 0;font-size:14px;opacity:.8}#credits a{color:inherit}

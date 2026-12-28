@@ -7,14 +7,14 @@ export const DROP = { release: 5, land: 13, gone: 13 };
 const HIGH = 46, SPEED = 42, clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 
 /** Host only: a flat, open place 20 to 45 m from the team, not behind a long detour. */
-export function dropSite(world, nav, players) {
+export function dropSite(world, nav, players, room = 2) {
   const team = players.filter(p => p.alive), P = team.length ? team : players, up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3();
   if (!P.length) return null;
   let cx = 0, cz = 0; for (const p of P) { cx += p.pos.x / P.length; cz += p.pos.z / P.length; }
   let best = null, bs = 1e9;
-  for (let i = 0; i < 90; i++) {
-    const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 25, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-    let ok = true; for (let dx = -2; dx <= 2 && ok; dx += 1) for (let dz = -2; dz <= 2 && ok; dz += 1) if (!nav.open(x + dx, z + dz)) ok = false;
+  for (let i = 0; i < (room > 2 ? 260 : 90); i++) {
+    const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * (room > 2 ? 35 : 25), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    let ok = true; for (let dx = -room; dx <= room && ok; dx += 1) for (let dz = -room; dz <= room && ok; dz += 1) if (!nav.open(x + dx, z + dz)) ok = false;
     if (!ok) continue;
     const y = world.heightAt(x, z), slope = Math.max(Math.abs(world.heightAt(x + 1, z) - world.heightAt(x - 1, z)), Math.abs(world.heightAt(x, z + 1) - world.heightAt(x, z - 1)));
     if (slope > 0.3 || [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].some(([dx, dz]) => world.raycast(at.set(x + dx, y + 1, z + dz), up, 60))) continue;
@@ -36,7 +36,8 @@ function crateTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-export function createAirdrop({ scene, world, onPlane = () => {}, onLand = () => {}, smoke = () => {} }) {
+/** cargo: something else hangs under the parachute (a car), which follows `fall` by itself. */
+export function createAirdrop({ scene, world, cargo = false, onPlane = () => {}, onLand = () => {}, smoke = () => {} }) {
   const group = new THREE.Group(); group.name = 'airdrop'; group.visible = false; scene.add(group);
   // ---- crate
   const crate = new THREE.Group(), side = new THREE.MeshStandardMaterial({ map: crateTexture(), roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0 }); side.emissiveMap = side.map;
@@ -50,6 +51,7 @@ export function createAirdrop({ scene, world, onPlane = () => {}, onLand = () =>
   const chute = new THREE.Group(), canopy = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })); canopy.position.y = 3.6; canopy.scale.y = 0.8;
   const lines = []; for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = 3.1 * Math.sin(Math.PI * 0.42), y = 3.6 + 3.1 * Math.cos(Math.PI * 0.42) * 0.8; lines.push(Math.cos(a) * r, y, Math.sin(a) * r, Math.cos(a) * 0.5, 1.05, Math.sin(a) * 0.4); }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)); chute.add(canopy, new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2822 })));
+  crate.visible = !cargo; if (cargo) { canopy.scale.set(1.9, 1.5, 1.9); canopy.position.y = 5.2; chute.children[1].scale.set(1.9, 1.62, 2.4); }
   const fall = new THREE.Group(); fall.add(crate, chute); group.add(fall);
   // ---- plane: a heavy transport, only ever seen from far below
   const plane = new THREE.Group(), pm = new THREE.MeshStandardMaterial({ color: 0x5b6158, roughness: 0.7, metalness: 0.2 }), dark = new THREE.MeshStandardMaterial({ color: 0x23251f, roughness: 0.8 });
@@ -62,7 +64,7 @@ export function createAirdrop({ scene, world, onPlane = () => {}, onLand = () =>
   const at = new THREE.Vector3();
   function clear() { if (solid) { solid.minY = solid.maxY = -1000; solid = null; } n = 0; group.visible = false; landed = heard = false; }
   const api = {
-    group, pos: at,
+    group, pos: at, fall,
     /** drop: the session's record or null; mine: this player had a share. */
     update(dt, time, drop, mine) {
       if (!drop) { if (n) clear(); return; }
@@ -76,12 +78,13 @@ export function createAirdrop({ scene, world, onPlane = () => {}, onLand = () =>
       const over = clamp01((t - DROP.land) / 1.5); chute.visible = t < DROP.land + 2.6; if (chute.visible) { chute.scale.set(0.3 + 0.7 * open, (0.4 + 0.6 * open) * (1 - over * 0.93), 0.3 + 0.7 * open); chute.position.set(over * 2.4, over * 0.1, over * 0.8); }
       if (t >= DROP.land && !landed) {
         landed = true; if (t < DROP.land + 1) onLand(at); const turned = Math.abs(Math.sin(crate.rotation.y)) > 0.5, w = turned ? 0.57 : 0.77, d = turned ? 0.77 : 0.57;
-        solid = { minX: drop.x - w, maxX: drop.x + w, minY: ground - 0.5, maxY: ground + 1.1, minZ: drop.z - d, maxZ: drop.z + d, surface: 'metal' }; world.colliders.push(solid);
+        if (!cargo) solid = { minX: drop.x - w, maxX: drop.x + w, minY: ground - 0.5, maxY: ground + 1.1, minZ: drop.z - d, maxZ: drop.z + d, surface: 'metal' }; if (solid) world.colliders.push(solid);
       }
       side.emissiveIntensity = mine ? 0 : 0.1 + 0.12 * (0.5 + 0.5 * Math.sin(time * 3)); lid.rotation.z = landed && mine ? 0.32 : 0; lid.position.set(landed && mine ? 0.28 : 0, landed && mine ? 1.2 : 1.06, 0);
       if (!mine && (puff -= dt) <= 0) { puff = 0.11; smoke(drop.x + 0.9, ground + 0.15, drop.z + 0.7); }
     },
     reset: clear,
+    dispose() { scene.remove(group); group.traverse(o => o.geometry?.dispose()); },
     /** Every part visible in front of the camera once, for the warm-up. */
     prewarm(on, x = 0, z = 0) { group.visible = on; if (on) { plane.position.set(x, world.heightAt(x, z) + 30, z - 60); fall.position.set(x, world.heightAt(x, z), z); } },
   };

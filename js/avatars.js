@@ -126,7 +126,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       drawTag(a, String(st.name || 'Speler').slice(0, 14), a.tint);
       arm(a, typeof st.weapon === 'string' ? st.weapon : 'rifle');
       const p = a.raw || (a.raw = {}), x = num(st.x, -500, 500, p.x || 0), y = num(st.y, -50, 100, p.y ?? world.heightAt(x, 0)), z = num(st.z, -500, 500, p.z || 0), yaw = num(st.yaw, -1e4, 1e4), pitch = num(st.pitch, -1.5, 1.5);
-      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb;
+      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb; a.seat = st.seat || null; a.hide = !!st.hide; a.mate = !!st.mate;
       const vx = num(st.vx, -12, 12), vz = num(st.vz, -12, 12);
       if (p.x === x && p.y === y && p.z === z && p.yaw === yaw && p.pitch === pitch && a.buf.length) return;
       const jump = !a.fresh && Math.hypot(x - p.x, z - p.z) > 5; p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.pitch = pitch;
@@ -143,9 +143,9 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       return true;
     },
     /** The nearest player this ray hits: { player id, part, distance, point } or null. `skip` is left out, such as whoever fired. */
-    raycast(o, d, max, skip) {
+    raycast(o, d, max, skip = null) { // hide: behind the wheel, out of reach; mate: in the same car as the local player
       let best = null;
-      for (const [id, a] of list) if (!a.down && id !== skip && a.buf.length && rayPlayer(o, d, a.body.pos, a.crouch > 0.5, best ? best.distance : max, struck)) { best = struck; struck.player = id; }
+      for (const [id, a] of list) if (!a.down && !a.hide && !(a.mate && skip === null) && id !== skip && a.buf.length && rayPlayer(o, d, a.body.pos, a.crouch > 0.5, best ? best.distance : max, struck)) { best = struck; struck.player = id; }
       return best;
     },
     has(id) { return list.has(id); },
@@ -166,6 +166,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         if (n && t >= s.t) { const k = clamp((t - s.t) / Math.max(n.t - s.t, 1e-3), 0, 1); at.set(s.x + (n.x - s.x) * k, s.y + (n.y - s.y) * k, s.z + (n.z - s.z) * k); yaw = s.yaw + wrap(n.yaw - s.yaw) * k; pitch = s.pitch + (n.pitch - s.pitch) * k; }
         else { const k = clamp(t - s.t, 0, 0.2); at.set(s.x + s.vx * k, s.y, s.z + s.vz * k); yaw = s.yaw; pitch = s.pitch; }
 
+        e.root.visible = e.gun.visible = !a.hide || a.down;
         if (a.wantDown && !a.down) { a.down = true; e.die(null, 'body'); }
         else if (!a.wantDown && a.down) { start(a, a.raw); }
         if (a.down) {
@@ -173,7 +174,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
           at.copy(e.rp[0]); tagAt(a, at.x, at.y + 0.55, at.z, camera); continue;
         }
         // smooth out what is left, measure the speed that is really shown so that the feet match the ground
-        const f = 1 - Math.exp(-22 * dt), px = e.pos.x, pz = e.pos.z;
+        const f = 1 - Math.exp(-22 * dt); if (a.seat && !a.down) { e.pos.copy(at.copy(a.seat)); e.vel.set(0, 0, 0); } const px = e.pos.x, pz = e.pos.z;
         e.pos.lerp(at, f); va.set((e.pos.x - px) / dt, 0, (e.pos.z - pz) / dt);
         const g = 1 - Math.exp(-12 * dt); e.vel.x += (va.x - e.vel.x) * g; e.vel.z += (va.z - e.vel.z) * g;
         const sp = Math.hypot(e.vel.x, e.vel.z);
@@ -194,7 +195,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         let twist = 0;
         if ((a.axe || a.move) && !lad) twist = swingPose(a, dt); else e.turn = e.shift = null;
         e.aimYaw += twist; e.pose(dt); e.aimYaw -= twist;
-        tagAt(a, e.wp[5].x, e.wp[5].y + 0.34, e.wp[5].z, camera);
+        tagAt(a, e.wp[5].x, a.hide ? e.pos.y + 2.35 : e.wp[5].y + 0.34, e.wp[5].z, camera); if (a.hide && a.mate) a.tag.s.visible = false;
       }
     },
     reset() { for (const id of [...list.keys()]) api.remove(id); },

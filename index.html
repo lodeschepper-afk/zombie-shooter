@@ -10,10 +10,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="./style.css?v=83f9dda905">
+<link rel="stylesheet" href="./style.css?v=a628dd19f5">
 <script>window.PUBLIC_URL = 'https://lodeschepper-afk.github.io/zombie-shooter/'; // address of the public website, shown where playing together needs a Claude account</script>
-<script>window.ASSET_V = '55dca0b09c';</script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/","./js/airdrop.js":"./js/airdrop.js?v=02e6d4bd22","./js/audio.js":"./js/audio.js?v=976721c1ed","./js/avatars.js":"./js/avatars.js?v=a6f5ab8cf4","./js/bin.js":"./js/bin.js?v=9a8b568510","./js/effects.js":"./js/effects.js?v=1622d8469d","./js/enemies.js":"./js/enemies.js?v=268338a689","./js/hud.js":"./js/hud.js?v=ee1ac80e6a","./js/input.js":"./js/input.js?v=a70d32e325","./js/item-models.js":"./js/item-models.js?v=39b1b83a8b","./js/items.js":"./js/items.js?v=edb745c238","./js/net-p2p.js":"./js/net-p2p.js?v=3bf43e981f","./js/net.js":"./js/net.js?v=28ee949674","./js/player.js":"./js/player.js?v=fd63d16389","./js/post.js":"./js/post.js?v=08c6d505dd","./js/rockets.js":"./js/rockets.js?v=e9aa1f17a9","./js/safehouse.js":"./js/safehouse.js?v=15ba2c1a53","./js/session.js":"./js/session.js?v=15675cb74d","./js/weapon-a.js":"./js/weapon-a.js?v=8018b0d791","./js/weapon-b.js":"./js/weapon-b.js?v=1f10a4491b","./js/weapon-c.js":"./js/weapon-c.js?v=243f469d24","./js/weapon.js":"./js/weapon.js?v=b16be16040","./js/world-climb.js":"./js/world-climb.js?v=308c860661","./js/world-house.js":"./js/world-house.js?v=98acb51a9a","./js/world-kit.js":"./js/world-kit.js?v=00c34d0e64","./js/world-mat.js":"./js/world-mat.js?v=85c95bf25e","./js/world-props.js":"./js/world-props.js?v=058cb1f875","./js/world-shelter.js":"./js/world-shelter.js?v=a344b8910e","./js/world-terrain.js":"./js/world-terrain.js?v=ed9b5d3774","./js/world-zones.js":"./js/world-zones.js?v=eebf12d93b","./js/world.js":"./js/world.js?v=bcabc05076","./js/zombies.js":"./js/zombies.js?v=2b67a0722f"}}</script>
+<script>window.ASSET_V = '43c633e9f1';</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/","./js/airdrop.js":"./js/airdrop.js?v=299723ed9c","./js/audio.js":"./js/audio.js?v=e5a7ef7393","./js/avatars.js":"./js/avatars.js?v=294a821659","./js/bin.js":"./js/bin.js?v=8f108b12f6","./js/car-models.js":"./js/car-models.js?v=87c1c2abc2","./js/cars.js":"./js/cars.js?v=90c285d0c3","./js/effects.js":"./js/effects.js?v=f11b1c0cba","./js/enemies.js":"./js/enemies.js?v=268338a689","./js/hud.js":"./js/hud.js?v=6f594f351e","./js/input.js":"./js/input.js?v=6f1ae78300","./js/item-models.js":"./js/item-models.js?v=39b1b83a8b","./js/items.js":"./js/items.js?v=22c45e42c8","./js/net-p2p.js":"./js/net-p2p.js?v=3bf43e981f","./js/net.js":"./js/net.js?v=d9458b0aa0","./js/player.js":"./js/player.js?v=a3d66bf711","./js/post.js":"./js/post.js?v=08c6d505dd","./js/rockets.js":"./js/rockets.js?v=e9aa1f17a9","./js/safehouse.js":"./js/safehouse.js?v=15ba2c1a53","./js/session.js":"./js/session.js?v=0e6cecd9b8","./js/weapon-a.js":"./js/weapon-a.js?v=8018b0d791","./js/weapon-b.js":"./js/weapon-b.js?v=1f10a4491b","./js/weapon-c.js":"./js/weapon-c.js?v=243f469d24","./js/weapon.js":"./js/weapon.js?v=b16be16040","./js/world-climb.js":"./js/world-climb.js?v=308c860661","./js/world-house.js":"./js/world-house.js?v=98acb51a9a","./js/world-kit.js":"./js/world-kit.js?v=00c34d0e64","./js/world-mat.js":"./js/world-mat.js?v=85c95bf25e","./js/world-props.js":"./js/world-props.js?v=058cb1f875","./js/world-shelter.js":"./js/world-shelter.js?v=a344b8910e","./js/world-terrain.js":"./js/world-terrain.js?v=ed9b5d3774","./js/world-zones.js":"./js/world-zones.js?v=eebf12d93b","./js/world.js":"./js/world.js?v=86e8f82316","./js/zombies.js":"./js/zombies.js?v=7bc950f9b8"}}</script>
 </head>
 <body data-state="loading">
 <canvas id="game" aria-label="Speelveld"></canvas>
@@ -35,6 +35,7 @@
   <div id="prompt"><kbd>E</kbd><span id="promptT"></span></div>
   <div id="carry"><span id="medN"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M9 6V3.5h6V6M12 10v6M9 13h6"/></svg><b>0</b></span><span id="lifeN"><svg viewBox="0 0 24 24"><path d="M12 20C5 15 3 11.5 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 11.5 19 15 12 20z"/></svg><b>0</b></span></div>
   <div id="slots"></div>
+  <div id="car"><b id="kmhN">0</b><span>km/u</span><div class="bar"><i id="carBar"></i></div><em id="carT">Auto</em></div>
   <div id="health"><b id="hpN">100</b><div class="bar"><i id="hpBar"></i></div></div>
   <div id="ammo"><b id="magN">40</b><span id="resN">0</span><em id="ammoMsg"></em></div>
 </div>
@@ -103,9 +104,10 @@
         <li><span><kbd>Spatie</kbd></span>Springen</li>
         <li><span><kbd>C</kbd></span>Hurken</li>
         <li><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>Wapen kiezen</li>
-        <li><span><kbd>E</kbd></span>Deur, kist, oppakken</li>
+        <li><span><kbd>E</kbd></span>Deur, kist, oppakken, in en uit de auto</li>
         <li><span><kbd>H</kbd></span>Medkit</li>
         <li><span><kbd>Esc</kbd></span>Pauze</li>
+        <li class="w">Auto, vanaf golf 10: rijden met WASD, spatie is de handrem</li>
       </ul>
       <ul class="tc">
         <li><span>Linkerduim</span>Lopen, ver naar voren is rennen</li>
@@ -115,6 +117,7 @@
         <li><span>Mesknop</span>Steken met de bajonet</li>
         <li><span>Pijlenknop</span>Ander wapen</li>
         <li><span>Plusknop</span>Medkit gebruiken</li>
+        <li><span>Auto</span>Vanaf golf 10. Linkerduim is gas en stuur, springen is handrem</li>
       </ul>
       <p id="rotate">Draai je telefoon voor een breder beeld.</p>
     </div>
@@ -125,6 +128,7 @@
       </fieldset>
       <div class="row"><label for="sens">Gevoeligheid</label><input type="range" id="sens" min="0.2" max="3" step="0.1" value="1"><output id="sensO" for="sens">1,0</output></div>
       <label class="row" for="snd"><span>Geluid</span><input type="checkbox" id="snd" class="sw" checked></label>
+      <p id="credits">Auto's: <a href="https://sketchfab.com/3d-models/e56f674a5a754db1a54548d3b75848f5" target="_blank" rel="noopener">Audi RS 6</a> van AWMehmet52 en <a href="https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3" target="_blank" rel="noopener">Lightbody Pickup '85</a> van Daniel Zhabotinsky, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, aangepast.</p>
     </details>
   </div>
 </main>
@@ -139,6 +143,6 @@
 
 <div id="error" role="alert" hidden><p></p><button type="button" id="reloadPage">Opnieuw laden</button></div>
 <noscript>Zet JavaScript aan om te spelen.</noscript>
-<script type="module" src="./js/main.js?v=e9d3ae09a6"></script>
+<script type="module" src="./js/main.js?v=2c4597800c"></script>
 </body>
 </html>

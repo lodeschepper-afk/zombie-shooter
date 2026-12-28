@@ -41,7 +41,7 @@ export function createInput(canvas, { sensitivity = 1 } = {}) {
     if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
     switch (e.code) {
       case 'KeyR': press('reload'); break;
-      case 'Space': press('jump'); break;
+      case 'Space': press('jump'); held.add('space'); break;
       case 'KeyE': case 'KeyF': press('use'); break;
       case 'KeyH': press('medkit'); break;
       case 'Digit1': case 'Digit2': case 'Digit3': press('slot' + e.code[5]); break;
@@ -55,7 +55,7 @@ export function createInput(canvas, { sensitivity = 1 } = {}) {
     e.preventDefault();
   });
   addEventListener('keyup', e => {
-    const k = KEYS[e.code];
+    const k = KEYS[e.code]; if (e.code === 'Space') held.delete('space');
     if (k) { held.delete(k); if (!isTouch) keysToMove(); }
     // macOS sends no keyup for keys held together with Cmd
     if (e.key === 'Meta') { held.clear(); if (!isTouch) keysToMove(); }
@@ -207,6 +207,8 @@ export function createInput(canvas, { sensitivity = 1 } = {}) {
     get fire() { return fireDown || latch > 0; },
     get ads() { return adsMouse || adsToggle; },
     get sprint() { return (held.has('run') && move.y > 0) || touchRun; },
+    /** The jump button is being held: the handbrake of a car. */
+    get hold() { return held.has('space') || [...touches.values()].some(t => t.act === 'jump'); },
     get crouch() { return crouchToggle || held.has('duck'); },
     consumeLook() { out.dx = look.dx; out.dy = look.dy; look.dx = look.dy = 0; return out; },
     consume(n) { return edges.delete(n); },

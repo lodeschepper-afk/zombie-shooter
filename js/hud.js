@@ -257,6 +257,11 @@ export function createHud() {
       if (changed('bossN', list.length ? list.map(b => b.name).join('|') : '')) { $('boss').innerHTML = list.map(() => '<div><b></b><div class="bar"><u></u><i></i></div></div>').join(''); list.forEach((b, i) => { $('boss').children[i].firstChild.textContent = b.name; }); }
       list.forEach((b, i) => { const k = Math.round(Math.max(0, b.hp / b.max) * 400) / 400; if (changed('boss' + i, k)) for (const e of $('boss').children[i].lastChild.children) e.style.transform = `scaleX(${k})`; });
     },
+    /** The dashboard: { kmh, hp, driver } while in a car, null outside. */
+    setCar(c) {
+      const on = c ? (c.driver ? 'drive' : 'ride') : ''; if (changed('carOn', on)) { body.classList.toggle('drive', on === 'drive'); body.classList.toggle('ride', on === 'ride'); } if (!c) return;
+      text('kmh', $('kmhN'), String(Math.round(c.kmh))); const h = Math.round(c.hp); if (changed('carHp', h)) { $('carBar').style.transform = `scaleX(${h / 100})`; $('car').classList.toggle('low', h <= 30); text('carT', $('carT'), h > 0 ? 'Auto' : 'Motor kapot tot de volgende golf'); }
+    },
     /** Marker for the airdrop: angle to the right of where one looks, in radians, and the distance. null hides it. */
     setMark(angle, dist) {
       const on = angle !== null, m = $('mark'); if (changed('markOn', on)) m.classList.toggle('on', on); if (!on) return;

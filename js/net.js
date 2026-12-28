@@ -12,7 +12,7 @@ import { p2pTransport, BROKERS } from './net-p2p.js';
 const MAX_PLAYERS = 4, LIMIT = 3900, EVENT_MAX = 900, QUEUE_MAX = 600;
 const SEND_MS = 40, BEAT_MS = 1000, STALE_MS = 5000, GONE_MS = 1500, LAPSE_MS = 10000;
 // The 5 is the version of the game: raise it whenever old and new pages must not share a room.
-const PREFIX = 'schets7-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+const PREFIX = 'schets8-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const PLAYER_COLORS = ['#ffb347', '#6fc3ff', '#9be36b', '#ff8fa3'];
 
 // ---- compact numbers: each value takes a fixed number of URL-safe base64 characters (6 bits each) ----

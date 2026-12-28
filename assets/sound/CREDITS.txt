@@ -1,0 +1,3 @@
+real.json: recordings released under CC0 1.0: footsteps, cloth, crashes, engine start and tyres from Kenney
+(Impact Sounds, RPG Audio, https://kenney.nl) and from OpenGameArt and Freesound contributors, collected in the npm
+package game-sound-effects. Cut, balanced and layered for this game. All other sounds are synthesised in js/audio.js.
