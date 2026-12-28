@@ -21,7 +21,7 @@ const SPOTS = [
 ];
 // Places worth a look or a climb: [x, z, up]. A gun lies on one of these or anywhere on the ground, next to something, and somewhere else every wave.
 const PLACES = [[3.6, 35.4], [23.6, -23.1], [-3.4, 34.6], [24.5, 8.5], [-26, -10.5], [47, 38], [-9.6, 8.6], [1.2, -23.8], [-18.4, 24.8], [17.9, 35.4], [55.3, -11], [-58, 19.5], [15, 37.2, 5], [38.3, 25.3, 7], [17.5, 62.5, 6], [58, -16.65, 16], [10.2, -48.9, 20], [52, 42, 12], [13.4, 41.4]];
-const GUNS = 22, CODE = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'; // most guns lying around at once; alphabet of the network state
+const GUNS = 36, CODE = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'; // most guns lying around at once; alphabet of the network state
 // inside the safehouses, in local (u, v): on the crate next to the cot
 const HOUSE = [['medkit', 0.97, 2.22, 0.2], ['ammo', 2.05, 2.2, 0.1]];
 
@@ -68,12 +68,12 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
 
   /** A place on the ground that people can walk to, preferably beside something, or now and then one of the special places. */
   function place(nav, taken, before, players, near, special) {
-    const fits = (x, z, gap) => before.every((q) => Math.hypot(q.x - x, q.z - z) > 4) && taken.every((q) => Math.hypot(q.x - x, q.z - z) > gap) && players.every((p) => Math.hypot(p.pos.x - x, p.pos.z - z) > 6);
+    const fits = (x, z, gap) => before.every((q) => Math.hypot(q.x - x, q.z - z) > 3) && taken.every((q) => Math.hypot(q.x - x, q.z - z) > gap) && players.every((p) => Math.hypot(p.pos.x - x, p.pos.z - z) > 6);
     if (!near && Math.random() < special) for (const [x, z, up] of shuffle([...PLACES])) if (fits(x, z, 5)) return { x, y: support(x, z, 0.1, up), z };
     let best = null, bs = -1;
     for (let n = 0, found = 0; n < 900 && found < 7; n++) {
-      let x, z; if (near) { const a = Math.random() * 6.283, r = 7 + Math.random() * 20; x = near.x + Math.cos(a) * r; z = near.z + Math.sin(a) * r; } else { const k = Math.random() * nav.n | 0; if (!nav.free[k]) continue; x = nav.cx(k); z = nav.cz(k); }
-      if (!nav.open(x, z) || !fits(x, z, near ? 5 : 11)) continue; found++;
+      let x, z; if (near) { const a = Math.random() * 6.283, r = 7 + Math.random() * (near.far || 20); x = near.x + Math.cos(a) * r; z = near.z + Math.sin(a) * r; } else { const k = Math.random() * nav.n | 0; if (!nav.free[k]) continue; x = nav.cx(k); z = nav.cz(k); }
+      if (!nav.open(x, z) || !fits(x, z, near ? 5 : 9)) continue; found++;
       let c = Math.random() * 3; for (let i = 0; i < 8; i++) if (!nav.open(x + Math.cos(i * 0.785) * 1.4, z + Math.sin(i * 0.785) * 1.4)) c++;
       if (c > bs) { bs = c; best = { x, y: support(x, z, 0.1), z }; }
     }
@@ -88,15 +88,16 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
     hostRefill(wave = 1, { nav, players = [], team = 1 } = {}) {
       const seen = (i) => players.some((p) => p.alive && Math.hypot(p.pos.x - i.pos.x, p.pos.z - i.pos.z) < 9);
       const fill = (kind, want) => { const all = list.filter((i) => i.kind === kind), old = all.filter((i) => i.active && !seen(i)); for (const i of old) setActive(i.id, false); let n = want - all.filter((i) => i.active).length; const free = shuffle(all.filter((q) => !q.active)); for (const i of free) { if (n-- <= 0) break; setActive(i.id, true); } };
-      fill('ammo', 12); fill('medkit', 9); if (wave % 2 === 0 || wave === 1) fill('life', 3);
+      fill('ammo', 16); fill('medkit', 9); if (wave % 2 === 0 || wave === 1) fill('life', 3);
       if (!nav) return;
       const want = weaponsForWave(team), taken = [], before = guns.filter((g) => g.weapon).map((g) => ({ x: g.pos.x, z: g.pos.z }));
       for (const g of guns) if (g.active) { if (!seen(g)) { setActive(g.id, false); continue; } taken.push(g.pos); const k = want.findIndex((id, n) => n > 0 && tierOf(id) === g.tier); if (k > 0) want.splice(k, 1); }
       // everybody starts with a knife, so the first plain guns are not far from the start
-      let close = wave === 1 ? Math.min(5, team + 1) : 0; const start = world.playerStart.pos;
+      let close = wave === 1 ? Math.min(9, team + 3) : 0; const start = world.playerStart.pos, there = players.filter((p) => p.alive);
+      let turn = 0; // later on, every other gun lies within a short walk of one of the players
       for (const id of want) {
         const g = guns.find((q) => !q.active); if (!g) break; const plain = tierOf(id) === tierOf('drum') && id !== 'axe';
-        const at = place(nav, taken, before, players, plain && close > 0 ? start : null, plain ? 0.2 : 0.4) || place(nav, taken, before, [], null, 1); if (!at) continue; if (plain && close > 0) close--;
+        const by = !plain || close <= 0 ? (turn++ & 1) && there.length ? there[(turn >> 1) % there.length].pos : null : start, at = place(nav, taken, before, players, by && { x: by.x, z: by.z, far: by === start ? 20 : 34 }, plain ? 0.15 : 0.3) || place(nav, taken, before, [], null, 1); if (!at) continue; if (plain && close > 0) close--;
         put(g, encode(id, at.x, at.y, at.z)); setActive(g.id, true); taken.push(g.pos);
       }
     },
@@ -124,7 +125,7 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
     },
     update(dt, time) { const k = 0.05 + 0.13 * (0.5 + 0.5 * Math.sin(time * 2.2)) ** 3; mats.medkit.emissiveIntensity = k; mats.life.emissiveIntensity = k; mats.ammo.emissiveIntensity = k;
       // small things far away are not drawn
-      eyeAge += dt; if (++tick % 20 === 0) for (const i of list) if (i.active) { const near = eyeAge > 1 || i.pos.distanceToSquared(eye) < 55 * 55; i.object.visible = near; } },
+      eyeAge += dt; if (++tick % 20 === 0) for (const i of list) if (i.active) { const near = eyeAge > 1 || i.pos.distanceToSquared(eye) < 80 * 80; i.object.visible = near; } },
     reset() { for (const i of list) setActive(i.id, false); },
   };
   return api;

@@ -1,6 +1,7 @@
 // Zombies: MakeHuman (CC0) bodies on a 23 bone rig that is posed completely by hand written code (gait, leg and arm IK,
 // attacks, crawling, ragdolls), flow field navigation, capsule hitboxes and compact network snapshots.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fetchBinary, asset } from './bin.js';
 
 const DIR = './assets/zombies/';
@@ -30,11 +31,12 @@ export const TYPES = {
   brute: { hp: 480, points: 400, name: 'Bruut', speed: [1.5, 2.1], dmg: 30, door: 42, reach: 1.75, atk: 1.5, models: ['brute'] },
   deceiver: { hp: 160, points: 300, name: 'Bedrieger', speed: [8, 8.4], dmg: 20, door: 12, reach: 1.35, atk: 0.75, models: ['jacket'] },
   shooter: { hp: 90, points: 200, name: 'Schutter', speed: [1.35, 1.9], dmg: 11, door: 8, reach: 1.3, atk: 1.15, models: ['shirt', 'tee', 'suit'], shot: [7, 10] },
+  stalker: { hp: 170, points: 500, name: 'De Stille', speed: [7.2, 7.8], dmg: 24, door: 12, reach: 1.7, atk: 0.62, models: ['stalker'] },
   boss: { hp: 5200, points: 2500, name: 'Baas', speed: [2.1, 2.3], dmg: 26, door: 95, reach: 2.5, atk: 1.35, models: ['brute'] },
 };
-const TYPE_LIST = ['walker', 'runner', 'brute', 'deceiver', 'shooter', 'boss'];
+const TYPE_LIST = ['walker', 'runner', 'brute', 'deceiver', 'shooter', 'boss', 'stalker'];
 const MODELS = ['shirt', 'tee', 'suit', 'runner', 'brute', 'jacket'];
-const SCALE = { shirt: 1.02, tee: 1.05, suit: 1, runner: 1.05, brute: 1.17, jacket: 1.04 };
+const SCALE = { shirt: 1.02, tee: 1.05, suit: 1, runner: 1.05, brute: 1.17, jacket: 1.04, stalker: 1.13 };
 const TINTS = { // multiplies the colour of the upper garment
   shirt: [[1, 1, 1], [0.72, 0.8, 0.95], [1.05, 0.8, 0.62]], tee: [[1, 1, 1], [0.62, 0.8, 0.78], [1.15, 0.72, 0.6]], suit: [[1, 1, 1], [1.25, 1.12, 0.95], [0.85, 0.95, 1.2]],
   runner: [[1, 1, 1], [0.52, 0.6, 0.7], [0.85, 0.55, 0.42]], brute: [[1, 1, 1], [0.8, 0.62, 0.5], [0.7, 0.8, 0.95]], jacket: [[1, 1, 1], [0.7, 0.85, 1.1], [1.1, 0.75, 0.6]],
@@ -254,8 +256,23 @@ class Nav {
 }
 
 // ---------- model loading ----------
-async function loadModel(name, low, tex) {
-  const [buf, d, n] = await Promise.all([fetchBinary(DIR + name + '.json'), tex(name + '_d.webp', true, low), tex(name + '_n.webp', false, low)]);
+/** Makes the silent one out of an ordinary body: long arms and fingers, a long neck, hardly any flesh. Works on the resting pose. */
+function starve(pos, nor, jn, wt, J, E) {
+  const O = J.map((j) => j.clone()), move = J.map(() => null), seg = (from, to, k, shift) => { const d = to.clone().sub(from), l = d.length(); return { o: from.clone(), d: d.divideScalar(l), k: k - 1, s: shift.clone() }; };
+  for (const s of [0, 1]) {
+    const tip = E[s ? 'tipR' : 'tipL'], A = O[UPARM[s]], B = O[FOARM[s]], C = O[HAND[s]], a = seg(A, B, 1.12, new V3()), b = seg(B, C, 1.32, B.clone().sub(A).multiplyScalar(0.12)), c = seg(C, tip, 1.55, b.s.clone().addScaledVector(C.clone().sub(B), 0.32));
+    move[UPARM[s]] = a; move[FOARM[s]] = b; move[HAND[s]] = move[FING[s]] = c; const F = O[FING[s]].clone(), l = tip.clone().sub(C).length();
+    J[FOARM[s]].add(b.s); J[HAND[s]].add(c.s); J[FING[s]].copy(F).add(c.s).addScaledVector(c.d, F.sub(C).dot(c.d) * 0.55); tip.add(c.s).addScaledVector(c.d, l * 0.55);
+  }
+  move[NECK] = seg(O[NECK], O[HEAD], 1.5, new V3()); const up = O[HEAD].clone().sub(O[NECK]).multiplyScalar(0.5); move[HEAD] = move[JAW] = { o: O[HEAD], d: new V3(0, 1, 0), k: 0, s: up }; J[HEAD].add(up); J[JAW].add(up); E.head.add(up);
+  const p = new V3(), q = new V3(), r = new V3();
+  for (let i = 0; i < pos.length / 3; i++) {
+    p.fromArray(pos, i * 3); q.set(0, 0, 0); let head = 0; for (let c = 0; c < 4; c++) { const w = wt[i * 4 + c] / 255, m = move[jn[i * 4 + c]]; if (!w) continue; if (jn[i * 4 + c] === HEAD || jn[i * 4 + c] === JAW) head += w; if (!m) continue; q.addScaledVector(m.s, w); if (m.k) q.addScaledVector(m.d, w * m.k * Math.max(0, r.subVectors(p, m.o).dot(m.d))); }
+    const thin = 0.011 * (1 - Math.min(1, head)); for (let c = 0; c < 3; c++) pos[i * 3 + c] = p.getComponent(c) + q.getComponent(c) - (nor[i * 4 + c] / 127) * thin;
+  }
+}
+async function loadModel(name, low, tex, from = null) {
+  const [buf, d, n] = await Promise.all([fetchBinary(DIR + (from || name) + '.json'), from ? null : tex(name + '_d.webp', true, low), from ? null : tex(name + '_n.webp', false, low)]);
   const L = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, L))), at = 4 + L, nv = h.nv, g = (k, T) => new T(buf.slice(at + h.segs[k][0], at + h.segs[k][0] + h.segs[k][1] * T.BYTES_PER_ELEMENT));
   const P = g('pos', Uint16Array), N = g('nor', Int8Array), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), ro = new Uint8Array(nv * 4);
   for (let i = 0; i < nv; i++) {
@@ -263,8 +280,8 @@ async function loadModel(name, low, tex) {
     ro[i * 4] = N[i * 4 + 3] * 2; ro[i * 4 + 1] = P[i * 4 + 3] === 0 ? 255 : 0; ro[i * 4 + 2] = P[i * 4 + 3] === 4 ? 255 : 0; // roughness, is skin, is eye
   }
   const attrs = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 4, true), uv: new THREE.BufferAttribute(g('uv', Uint16Array), 2, true), mat3v: new THREE.BufferAttribute(ro, 4, true), skinIndex: new THREE.BufferAttribute(g('jn', Uint8Array), 4), skinWeight: new THREE.BufferAttribute(g('wt', Uint8Array), 4, true) };
+  const J = h.joints.map((j) => new V3(...j)), E = {}; for (const k in h.ends) E[k] = new V3(...h.ends[k]); if (from) starve(pos, nor, attrs.skinIndex.array, attrs.skinWeight.array, J, E);
   const lods = ['i0', 'i1'].map((k) => { const q = new THREE.BufferGeometry(); for (const a in attrs) q.setAttribute(a, attrs[a]); q.setIndex(new THREE.BufferAttribute(g(k, Uint16Array), 1)); q.boundingSphere = new THREE.Sphere(new V3(0, 0.9, 0), 1.9); return q; });
-  const J = h.joints.map((j) => new V3(...j)), E = {}; for (const k in h.ends) E[k] = new V3(...h.ends[k]);
   const limb = (a, b, c, leg) => {
     const d1 = J[b].clone().sub(J[a]), d2 = J[c].clone().sub(J[b]), l1 = d1.length(), l2 = d2.length(), hinge = leg ? new V3(1, 0, 0) : d1.clone().cross(d2);
     return { l1, l2, i1: limbQ(d1, hinge, new Q4()).invert(), i2: limbQ(d2, hinge, new Q4()).invert() };
@@ -277,7 +294,7 @@ async function loadModel(name, low, tex) {
   };
 }
 const GLSL_V = 'attribute vec4 mat3v;varying vec4 vMat;\n';
-function makeMaterial(M, tint, boss) {
+function makeMaterial(M, tint, boss, ghost) {
   const m = new THREE.MeshStandardMaterial({ map: M.maps.d, normalMap: M.maps.n, normalScale: new THREE.Vector2(1, -1), roughness: 1, metalness: 0, alphaTest: 0.24, side: THREE.DoubleSide, envMapIntensity: 0.9 });
   const uT = { value: new THREE.Color(...tint) }, uB = { value: 1 }; if (boss) m.userData.fire = uB;
   m.onBeforeCompile = (s) => {
@@ -297,8 +314,20 @@ function makeMaterial(M, tint, boss) {
     // the boss: ashen skin and burning eyes
     if (boss) s.fragmentShader = 'uniform float uFire;\n' + s.fragmentShader.replace('float lum0=', 'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.34)))*vec3(.62,.6,.66),vMat.y*.8)*mix(vec3(.62,.44,.4),vec3(1.),vMat.y);float lum0=')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vMat.z*vec3(9.,2.2,.35)*uFire;');
+    if (ghost) { // bone white skin, black clothes, holes for eyes and a mouth torn open to the ears
+      s.uniforms.uEye = { value: ghost.eye }; s.uniforms.uMouth = { value: ghost.mouth }; s.uniforms.uArch = { value: ghost.arch }; s.uniforms.uFace = m.userData.face = { value: 0 };
+      s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest=position;');
+      s.fragmentShader = 'varying vec3 vRest;uniform vec3 uEye,uMouth;uniform float uFace;uniform vec2 uArch;\n' + s.fragmentShader.replace('float lum0=', `if(vMat.y<.5&&vMat.z<.5&&vRest.y>uEye.y-.045)discard;vec3 rp=vec3(abs(vRest.x),vRest.yz);float gl=dot(diffuseColor.rgb,vec3(.333));
+        float inner=gl_FrontFacing?smoothstep(.012,.05,diffuseColor.r-diffuseColor.g*1.7):1.;float socket=1.-smoothstep(.45,1.15,length((rp-uEye)*vec3(1./.030,1./.027,1./.05)));if(abs(rp.y-uMouth.y)<.034&&rp.x<.05&&rp.z<uArch.x-.011-rp.x*rp.x*uArch.y&&rp.z>uArch.x-.09)inner=1.;vec2 mp=vec2(rp.x,rp.y-uMouth.y-rp.x*rp.x*9.);float grin=(1.-smoothstep(.6,1.2,length(mp*vec2(1./.062,1./.0105))))*step(uMouth.z-.075,rp.z);
+        float w1=sin(vRest.x*210.+sin(vRest.y*160.)*2.1+sin(vRest.z*130.)*1.7),w2=sin(vRest.y*190.+sin(vRest.x*175.+1.3)*2.3+vRest.z*90.);float vein=(1.-smoothstep(.0,.16,abs(w1+w2*.8)))*.75;
+        float dx=rp.x-uEye.x+.004*sin(vRest.y*170.+sign(vRest.x)*2.),run=(1.-smoothstep(.0015,.0075,abs(dx)+max(0.,uEye.y-.085-rp.y)*.15))*step(rp.y,uEye.y-.005)*smoothstep(uEye.y-.16,uEye.y-.03,rp.y);
+        vec3 skin=vec3(.50,.505,.47)*(.22+gl*1.75)*(1.-vein*.55);skin*=mix(vec3(1.),vec3(.35,.30,.34),1.-smoothstep(.9,1.9,length((rp-uEye)*vec3(1./.030,1./.030,1./.06))));skin=mix(skin,vec3(.006,.004,.005),max(run*.93,inner));skin=mix(skin,vec3(.004,.002,.002),clamp(socket*1.25,0.,1.));skin=mix(skin,vec3(.02,.002,.002),clamp(grin*1.3,0.,1.));
+        diffuseColor.rgb=mix(vec3(gl*.085)*(1.-inner*.97),skin,vMat.y);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.002),vMat.z);float lum0=`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float sp=1.-smoothstep(.0020,.0036,length(rp.xy-uEye.xy+vec2(.001,.0)));totalEmissiveRadiance+=vMat.z*sp*vec3(5.,4.6,4.2);totalEmissiveRadiance+=diffuseColor.rgb*uFace*vec3(1.,.97,.92);`);
+    }
   };
-  m.customProgramCacheKey = () => (boss ? 'zombie1b' : 'zombie1');
+  m.customProgramCacheKey = () => (ghost ? 'zombie1g' : boss ? 'zombie1b' : 'zombie1');
   return m;
 }
 
@@ -320,6 +349,10 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
   };
   const models = {};
   await Promise.all(MODELS.map(async (n) => { const M = models[n] = await loadModel(n, tier === 'low', tex); M.mats = TINTS[n].map((t) => makeMaterial(M, t)); if (n === 'brute') M.boss = makeMaterial(M, [0.5, 0.2, 0.16], true); step(); }));
+  { const M = models.stalker = await loadModel('stalker', tier === 'low', tex, 'suit'); M.maps = models.suit.maps;
+    const a = M.lods[0].attributes, eye = new V3(), mouth = new V3(0, 0, -9); let n = 0; for (let i = 0; i < a.position.count; i++) if (a.mat3v.getZ(i) > 0.5) { eye.x += Math.abs(a.position.getX(i)); eye.y += a.position.getY(i); eye.z = Math.max(eye.z, a.position.getZ(i)); n++; } eye.x /= n; eye.y /= n;
+    mouth.set(0, eye.y - 0.077, eye.z); const lip = (x) => { let z = 0; for (let i = 0; i < a.position.count; i++) if (a.mat3v.getY(i) > 0.5 && Math.abs(a.position.getY(i) - mouth.y) < 0.016 && Math.abs(a.position.getX(i) - x) < 0.009) z = Math.max(z, a.position.getZ(i)); return z; };
+    M.face = { eye, mouth, lip, arch: new THREE.Vector2(lip(0), (lip(0) - lip(0.036)) / 0.036 ** 2) }; const m = makeMaterial(M, [1, 1, 1], false, M.face); M.mats = [m, m, m]; }
   const nav = new Nav(world);
 
   const list = [], pool = [], api = {};
@@ -362,7 +395,8 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       if (boss) { this.scale = 1.62; this.mesh.material = M.boss; this.lean = 0.22; this.limp = 0.12; this.tilt *= 0.3; this.variant = 0; }
       this.on = this.lad = this.ring = null; this.ladHurt = 0; this.fallFrom = -1e9; this.fallBy = null; this.flank = h(18) * 2 - 1; this.diff = 0; this.barred = false; this.phase = 0; this.done = false; this.rush = 0; this.wL = this.pOv = this.pDn = this.pKn = this.pCh = 0; this.said = 0; this.farT = 0;
       this.cdSlam = 1.5; this.cdRush = 5; this.cdThrow = 3; this.cdCall = 9;
-      this.maxHp = this.hp = T.hp; this.human = type === 'deceiver' ? 1 : 0; this.state = type === 'deceiver' ? S_ACT : S_CHASE; this.stateT = 0; this.crawl = 0; this.wCrawl = 0; this.limbHurt = 0;
+      this.grip = null; this.maw = 0; this.watch = 0; this.watched = false; this.scared = false; this.ghost = type === 'stalker'; if (this.ghost) { this.limp = 0; this.lean = 0.1; this.side = 0; this.tilt = (h(8) < 0.5 ? -1 : 1) * 0.42; this.reachL = this.reachR = 0; }
+      this.maxHp = this.hp = T.hp; this.human = type === 'deceiver' ? 1 : 0; this.state = type === 'deceiver' || this.ghost ? S_ACT : S_CHASE; this.stateT = 0; this.crawl = 0; this.wCrawl = 0; this.limbHurt = 0;
       this.ph = h(13); this.reach = 0; this.wWave = 0; this.wCall = 0; this.runW = 0; this.atk = -1; this.atkN = 0; this.atkDur = T.atk; this.hit = false; this.cool = rnd(0.2, 0.6); this.flinchN = 0;
       this.fx = this.fz = this.fy = this.vx = this.vz = this.vy = 0; this.slow = 0; this.jaw = 0; this.growl = 0; this.twitch = 0; this.twT = rnd(1, 3); this.lookY = 0; this.lookP = 0;
       this.groanT = rnd(1, 7); this.helpT = rnd(0.5, 2); this.stepL = 0; this.pace = T.speed[0] + (T.speed[1] - T.speed[0]) * h(14);
@@ -427,7 +461,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       const lw = lerp(0.9, 1, hu), hyaw = this.yaw + this.lookY * lw + 0.12 * (1 - hu) * wob(t * 0.8, 4) + T * 0.6, hp = lerp(-this.lookP, -0.12, cr) + (1 - hu) * (0.1 * (1 - run) + 0.06 * wob(t * 0.9, 5)) - wu * 0.25 + sk * 0.12 - rv * 0.35 + this.fx * 1.3 + mv * 0.03 * Math.cos(2 * TAU * ph);
       euler(hp, hyaw, (this.tilt * (0.75 + 0.35 * wob(t * 0.5, 6))) * (1 - hu * 0.75) + T + this.fz * 1.2 + rv * 0.3 * Math.sin(this.stateT * 60), q3);
       this.fk(NECK); W[NECK].slerpQuaternions(W[CHEST], q3, 0.45); this.fk(HEAD); W[HEAD].copy(q3);
-      this.growl = Math.max(0, this.growl - dt); const talk = this.wCall * Math.max(0, Math.sin(t * 9) * 0.6 + Math.sin(t * 5.3) * 0.4) * 0.2; this.jaw = damp(this.jaw, (1 - hu) * (0.05 + 0.04 * wob(t, 7)) + (this.growl > 0 ? 0.3 : 0) * (1 - hu) + talk + 0.36 * Math.max(sk, wu) + rv * 0.5, 14, dt); this.set(JAW, this.jaw, 0, 0);
+      this.growl = Math.max(0, this.growl - dt); const talk = this.wCall * Math.max(0, Math.sin(t * 9) * 0.6 + Math.sin(t * 5.3) * 0.4) * 0.2; this.jaw = damp(this.jaw, (1 - hu) * (0.05 + 0.04 * wob(t, 7)) + (this.growl > 0 ? 0.3 : 0) * (1 - hu) + talk + 0.36 * Math.max(sk, wu) + rv * 0.5 + (this.ghost ? 0.5 * Math.max(rv, sk, wu) : 0) + this.maw * 0.75, 14, dt); this.set(JAW, this.jaw, 0, 0);
       // ---- arms
       const rch = this.reach = damp(this.reach, this.wantReach || 0, 3, dt), wv = this.wWave = damp(this.wWave, this.state === S_WAVE ? 1 : 0, 5, dt), call = this.wCall = damp(this.wCall, this.state === S_WAVE && this.calling ? 1 : 0, 6, dt);
       for (let s = 0; s < 2; s++) {
@@ -515,8 +549,8 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       }
       this.skeleton.dirty = true; const e = this.mesh.matrix.elements, s = this.scale; e[0] = e[5] = e[10] = s; e[12] = this.pos.x; e[13] = this.pos.y - this.sink; e[14] = this.pos.z; this.mesh.matrixWorldNeedsUpdate = true;
     }
-    footfall() { if (this.type !== 'walker' || (stepOffset++ & 1)) hooks.onSound?.('step', this.pos, this); }
-    say(kind) { this.growl = kind === 'scream' ? 0.9 : kind === 'attack' ? 0.4 : 0.8; hooks.onSound?.(kind, this.head, this); }
+    footfall() { if (this.ghost && this.state === S_ACT) return; if (this.type !== 'walker' || (stepOffset++ & 1)) hooks.onSound?.('step', this.pos, this); }
+    say(kind) { if (this.ghost) { if (kind === 'groan') return; if (kind === 'attack') kind = 'hiss'; else if (kind === 'scream') kind = 'shriek'; } this.growl = kind === 'scream' || kind === 'shriek' ? 0.9 : kind === 'attack' ? 0.4 : 0.8; hooks.onSound?.(kind, this.head, this); }
     flinchBy(dir, part, k) {
       const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), f = dir ? dir.x * sy + dir.z * cy : -1, r = dir ? dir.x * cy - dir.z * sy : 0; k *= this.type === 'boss' ? 0.14 : this.type === 'brute' ? 0.4 : 1;
       this.vx += f * 6.5 * k * (part === 'head' ? 1.3 : 1); this.vz -= r * 6 * k; this.vy += rnd(-6, 6) * k; this.slow = Math.max(this.slow, (this.type === 'boss' ? 0 : this.type === 'brute' ? 0.12 : part === 'limb' ? 0.4 : 0.28) * Math.min(1, k)); this.flinchN = (this.flinchN + 1) & 3;
@@ -543,12 +577,12 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
         this.wAim = clamp(this.wAim + (aim ? 1.9 : -2.4) * dt, 0, 1); // about half a second to lift it
         if (aim && !authority) { let b = null, bd = 0.7; for (const p of players) if (p.alive) { const a = Math.abs(wrap(Math.atan2(p.pos.x - this.pos.x, p.pos.z - this.pos.z) - this.yaw)); if (a < bd) { bd = a; b = p; } } if (b) this.aimP.lerp(b.pos, 1 - Math.exp(-7 * dt)); }
       }
-      this.human = damp(this.human, this.state === S_ACT || this.state === S_WAVE ? 1 : 0, this.state === S_REVEAL ? 9 : 5, dt); if (this.human < 0.01) this.human = 0;
+      this.human = damp(this.human, (this.state === S_ACT || this.state === S_WAVE) && !this.ghost ? 1 : 0, this.state === S_REVEAL ? 9 : 5, dt); if (this.human < 0.01) this.human = 0;
       let near = null, nd = 1e9; if (this.target && this.target.alive) near = this.target; else for (const p of players) if (p.alive) { const d = (p.pos.x - this.pos.x) ** 2 + (p.pos.z - this.pos.z) ** 2; if (d < nd) { nd = d; near = p; } }
       let ly = 0, lp = 0;
       if (near) { const dx = near.pos.x - this.pos.x, dz = near.pos.z - this.pos.z, d = Math.hypot(dx, dz); nd = d; if (d < 30 || this.human) { ly = clamp(wrap(Math.atan2(dx, dz) - this.yaw), -1.1, 1.1); lp = clamp(Math.atan2(near.pos.y - this.head.y, Math.max(0.6, d)), -0.7, 0.6); } } else nd = 99;
-      this.lookY = damp(this.lookY, ly, 5, dt); this.lookP = damp(this.lookP, lp, 5, dt); this.wantReach = this.climbT >= 0 ? 1 : this.state === S_DOOR ? 0.8 : nd < 7 ? 1 : nd < 12 ? 0.55 : 0;
-      if (this.state === S_WAVE || this.state === S_ACT) {
+      this.lookY = damp(this.lookY, ly, 5, dt); this.lookP = damp(this.lookP, lp, 5, dt); this.wantReach = this.ghost && this.state === S_ACT ? 0 : this.climbT >= 0 ? 1 : this.state === S_DOOR ? 0.8 : nd < 7 ? 1 : nd < 12 ? 0.55 : 0;
+      if (this.ghost && this.state === S_ACT) { if (this.speed < 0.1 && Math.random() < dt * 2.2) this.twitch = rnd(0.7, 1.5) * (Math.random() < 0.5 ? -1 : 1); } else if (this.state === S_WAVE || this.state === S_ACT) {
         if ((this.helpT -= dt) < 0) { this.helpT = rnd(3.6, 5.5); this.calling = true; hooks.onSound?.('help', this.head, this); } if (this.helpT < 2.4) this.calling = false;
       } else if ((this.groanT -= dt) < 0 && this.state !== S_AIM && this.state < S_SLAM) { this.groanT = this.type === 'runner' ? rnd(2.5, 6) : rnd(4, 11); this.say(this.type === 'boss' ? 'bossGroan' : 'groan'); }
       const L = lodEye ? Math.hypot(lodEye.x - this.pos.x, lodEye.z - this.pos.z) : 0;
@@ -590,6 +624,15 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
         for (let i = 0; i < 2 && !this.sideOk; i++) { const x = P.x + dz * this.sideD * 1.8 + dx * f * 1.6, z = P.z - dx * this.sideD * 1.8 + dz * f * 1.6; if (nav.clear(P.x, P.z, x, z)) { this.sideOk = true; this.sideX = x; this.sideZ = z; } else this.sideD *= -1; }
       }
       this.hold = true; return this.sideOk && Math.hypot(this.sideX - P.x, this.sideZ - P.z) > 0.25 ? this.pace * 0.75 : 0;
+    }
+    /** The silent one creeps up while nobody looks. Whoever turns round sees it standing there, dead still. */
+    stalk(dt, players, dist) {
+      this.actT += dt; let seen = false;
+      for (const p of players) { if (!p.alive) continue; const dx = this.pos.x - p.pos.x, dz = this.pos.z - p.pos.z, d = Math.hypot(dx, dz); if (d < 75 && Math.abs(wrap(Math.atan2(-dx, -dz) - (p.yaw || 0))) < (this.watched ? 0.95 : 0.8) && eyeLos(p.pos, this.head)) seen = true; }
+      if (seen && !this.watched) this.vel.set(0, 0, 0); this.watched = seen; this.watch = Math.max(0, this.watch + (seen ? dt : -dt * 0.35));
+      if (seen) { this.hold = true; this.speed = 0; if (this.watch > 5.5 || (dist < 6.5 && this.watch > 0.45)) this.reveal(); return 0; }
+      if (dist < this.T.reach + 0.5 && this.los && this.cool <= 0) { this.state = S_CHASE; this.stateT = 0; } else if (this.actT > 50) this.reveal();
+      return dist > 16 ? 6.8 : dist > 5 ? 3.4 : 5.2;
     }
     choose(players) {
       let best = null, bs = 1e9; const k = nav.nodeAt(this.pos.x, this.pos.y, this.pos.z, 6);
@@ -642,11 +685,12 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       if (this.target && !this.target.alive) { this.target = null; this.retarget = 0; }
       const T = this.target; let want = 0, wx = 0, wz = 0, face = null, own = -1; this.cool -= dt; this.detour -= dt; this.hold = false; this.diff = diff; if (this.type === 'boss') { this.shock(players); const r = dt * (this.hp < this.maxHp * 0.33 ? 1.55 : this.hp < this.maxHp * 0.66 ? 1.25 : 1) * (0.9 + 0.2 * diff); this.cdSlam -= r; this.cdRush -= r; this.cdThrow -= r; this.cdCall -= r; }
       if (this.on) { this.rung(dt, T, diff); return; }
+      if (this.grip && now > this.grip.until) this.grip = null; if (this.grip) { this.hold = true; this.rush = 0; if (this.state === S_ACT) this.reveal(); if ((this.grip.jerk -= dt) < 0) { this.grip.jerk = rnd(0.7, 1.6); this.flinchBy(null, 'limb', 0.55); } }
       if (T) {
         const dx = T.pos.x - P.x, dz = T.pos.z - P.z, dist = this.dist = Math.hypot(dx, dz), dy = (T.feet ?? T.pos.y - 1.6) - P.y;
         if ((this.losT -= dt) <= 0) { this.losT = this.dist < 4 ? 0.12 : 0.35; this.los = dist < 50 && eyeLos(v1.copy(P).setY(P.y + (this.crawl ? 0.5 : this.type === 'boss' ? 2.35 : 1.45)), T.pos); }
         if ((this.think -= dt) <= 0) { this.think = rnd(0.1, 0.18); this.steer(); }
-        if (this.state === S_ACT || this.state === S_WAVE) {
+        if (this.ghost && this.state === S_ACT) { want = this.stalk(dt, players, dist); if (!want) face = T.pos; } else if (this.state === S_ACT || this.state === S_WAVE) {
           this.actT += dt; if ((dist < this.revealAt && this.los) || dist < 6 || this.actT > 45) this.reveal();
           else if (this.state === S_WAVE) { face = T.pos; if (this.stateT > this.phase) { this.state = S_ACT; this.stateT = 0; this.phase = rnd(1.8, 3.6); } } else if (this.los && dist < 42 && this.stateT > (this.phase || 0.1)) { this.state = S_WAVE; this.stateT = 0; this.phase = rnd(2.6, 5); this.helpT = Math.min(this.helpT, 0.3); } else want = this.los ? 1.05 * (0.55 + 0.45 * Math.sin(now * 1.9 + this.seed)) : 1.5;
         } else if (this.state === S_REVEAL) { face = T.pos; if (this.stateT > 0.62) { this.state = S_CHASE; this.stateT = 0; } } else if (this.state >= S_SLAM) face = this.act(dt, players, dist, dy); else {
@@ -661,7 +705,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
             if (n < 1.25 && l < 1.05) { want = n > 0.95 ? 0.5 : 0; face = door.pos; if (!busy && this.cool <= 0) { this.startAttack(S_DOOR); this.cool = this.atkDur + rnd(0.05, 0.5); } }
           } else if (dist < reach + 0.15 && this.los && Math.abs(dy) < 1.9) { face = T.pos; if (dist < reach * 0.72) want = 0; if (!busy && this.cool <= 0) { this.startAttack(S_ATTACK); this.cool = this.atkDur + rnd(0.1, 0.45) + (this.type === 'boss' ? 0.5 : 0); } } else if (!busy && this.type === 'runner' && dist < 3 && dist > 2 && this.los && this.cool <= 0) { this.startAttack(S_ATTACK); this.cool = this.atkDur + rnd(0.2, 0.5); }
           if (busy) {
-            if (this.state === S_DOOR) want = 0; else if (this.type !== 'runner' && this.type !== 'deceiver') want *= 0.55;  if (dist < reach * 0.62) want = 0;
+            if (this.state === S_DOOR) want = 0; else if (this.type !== 'runner' && this.type !== 'deceiver' && !this.ghost) want *= 0.55;  if (dist < reach * 0.62) want = 0;
             if (!this.hit && this.atk > 0.4) {
               this.hit = true;
               if (this.state === S_DOOR) { if (door && nav.closed[this.doorIx]) hooks.onDoorHit?.(this, door.id, Math.round(this.T.door * (0.85 + 0.4 * diff))); } else {
@@ -677,7 +721,8 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
         if (this.detour > 0 && this.state === S_CHASE && own < 0) { const s = this.bad ? 0.7 : -0.7, ox = wx; wx = wx + wz * s; wz = wz - ox * s; const l = Math.hypot(wx, wz) || 1; wx /= l; wz /= l; }
       } else { this.dist = 99; this.lower(1); if (this.state >= S_SLAM) { this.state = S_CHASE; this.rush = 0; } }
       if (this.climbT >= 0) { this.climb(dt); return; }
-      if (T && this.state === S_CHASE && this.atk < 0 && this.wCrawl < 0.9 && own < 0) {
+      if (this.grip) want = 0;
+      if (T && !this.grip && this.state === S_CHASE && this.atk < 0 && this.wCrawl < 0.9 && own < 0) {
         const l = Math.hypot(this.way.x - P.x, this.way.z - P.z);
         if (this.lad) { // one at a time on a ladder, the others wait a little further back
           let busy = false; for (const o of list) if (o !== this && o.alive && o.on && o.on.L === this.lad.L) busy = true;
@@ -697,6 +742,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
         const d = Math.sqrt(d2) || 0.01, k = (1 - d / R) * (this.type === 'boss' ? 0.4 : 3.2); mx += (dx / d) * k + (dz / d) * k * 0.3; mz += (dz / d) * k - (dx / d) * k * 0.3;
       }
       for (const p of players) { if (!p.alive) continue; const dx = P.x - p.pos.x, dz = P.z - p.pos.z, d = Math.hypot(dx, dz) || 0.01, R = 0.62 * this.girth; if (d < R && !this.rush && Math.abs(p.pos.y - 1.6 - P.y) < 1.5) { mx += (dx / d) * (R - d) * 9; mz += (dz / d) * (R - d) * 9; } }
+      if (this.grip) { mx = (this.grip.x - P.x) * 9; mz = (this.grip.z - P.z) * 9; }
       const ac = this.type === 'walker' ? 6 : 9; this.vel.x = damp(this.vel.x, mx, ac, dt); this.vel.z = damp(this.vel.z, mz, ac, dt);
       const ox = P.x, oz = P.z, oy = P.y; P.x += this.vel.x * dt; P.z += this.vel.z * dt; const c = world.collide(P, this.type === 'boss' ? 0.42 : 0.33 * (this.width > 1 ? 1.12 : 1), 1.7); let fy = c.floorY; if (!Number.isFinite(fy)) fy = world.heightAt(P.x, P.z); this.floor = fy;
       if (oy - fy > 0.45) { this.fallV += 15 * dt; P.y = Math.max(fy, oy - this.fallV * dt); } else { if (this.fallV > 0 && this.fallFrom - fy > 2.5) { const h = this.fallFrom - fy; this.fallFrom = -1e9; damage(this, (h - 1.5) * 16, { part: 'limb', by: this.fallBy }); if (!this.alive) return; this.slow = 1; } this.fallV = 0; P.y = damp(oy, fy, 14, dt); }
@@ -729,7 +775,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     /** Picks the next move. Every one of them is announced for about a second. */
     decide(dt, dist, dy) {
       const T = this.target;
-      if (this.cool > 0) return false; const go = (st) => { this.enter(st); return true; };
+      if (this.cool > 0) return false; const go = (st) => { this.enter(st); return true; }; if (this.grip) return false;
       if (this.cdCall <= 0 && dist < 45) { this.cdCall = rnd(24, 30); return go(S_CALL); }
       if (this.los && dist < 5.5 && Math.abs(dy) < 1.3 && this.cdSlam <= 0) { this.cdSlam = rnd(4.5, 7); return go(S_SLAM); }
       if (this.cdThrow <= 0 && dist < 42 && dist > (this.barred ? 2.5 : 4) && (dy > 1.5 || dist > 10 || this.barred) && (this.los || (dy > 1.5 && this.sky(T.pos)))) { this.cdThrow = this.barred || dy > 1.5 ? rnd(4, 5.5) : rnd(6, 9); return go(S_THROW); }
@@ -902,6 +948,8 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     }
     z.killer = by; z.killAt = now; kill(z, dir, part); hooks.onKill?.(z, part === 'head', by); return { killed: true };
   }
+  /** A trap shuts round its leg: it stays where the trap is for this long, but can still strike. */
+  function grab(z, x, z2, seconds) { z.grip = { x, z: z2, until: now + seconds, jerk: 0.5 }; z.detour = 0; z.lad = null; z.rise = 0; z.climbT = -1; if (z.type === 'boss' && z.state !== S_STAGGER) z.enter(S_STAGGER); else if (z.state === S_AIM) z.lower(1.5); }
   function kill(z, dir, part) { z.headshot = part === 'head'; z.die(dir, part); let d = 0; for (const o of list) if (!o.alive) { d++; o.life = 9; } if (d > MAXDEAD) { let o = null; for (const q of list) if (!q.alive && !q.sink && (!o || q.deadT > o.deadT)) o = q; if (o) o.life = 0; } }
 
   const shotHit = { point: new V3(), normal: new V3() }, capA = new V3(), capB = new V3(), hitR = { enemy: null, part: '', point: new V3(), distance: 0 };
@@ -946,14 +994,14 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       if (!unpack(s, i)) return; const [id, qx, qz, qy, qs, ty, st, cr, an, fn, dd, qh] = got; let z = find(id); const x = nav.x0 + (qx / 4095) * W, y = nav.z0 + (qz / 4095) * H, yaw = (qy / 128) * TAU, dead = st === S_DEAD || st === S_DEADHEAD, type = TYPE_LIST[ty];
       if (!type || st > S_CALL || (st === S_AIM && type !== 'shooter') || (st >= S_SLAM && type !== 'boss') || (st === S_LADDER && type === 'boss')) { const q = find(id); if (q) q.gone = false; continue; }
       if (z && z.alive && z.type !== type) { z.free(); z = null; } if (z && !z.alive && !dead) { z.id = -1; z = null; } // the id was given to a new one
-      if (!z) { if (dead) continue; z = add(id, type, x, y, yaw); if (!z) continue; z.pos.y += (qh - 8) / 8; z.crawl = cr; z.wCrawl = cr; z.atkN = an; z.flinchN = fn; z.state = st; z.human = st === S_ACT || st === S_WAVE ? 1 : 0; z.speed = qs / 6.8; if (st === S_ATTACK || st === S_DOOR) z.state = S_CHASE; }
+      if (!z) { if (dead) continue; z = add(id, type, x, y, yaw); if (!z) continue; z.pos.y += (qh - 8) / 8; z.crawl = cr; z.wCrawl = cr; z.atkN = an; z.flinchN = fn; z.state = st; z.human = !z.ghost && (st === S_ACT || st === S_WAVE) ? 1 : 0; z.speed = qs / 6.8; if (st === S_ATTACK || st === S_DOOR) z.state = S_CHASE; }
       z.gone = false; if (!z.alive) continue;
       const b = z.snaps[z.ns++ & 3]; b.t = T; b.x = x; b.z = y; b.yaw = yaw; b.sp = qs / 6.8; z.lift = (qh - 8) / 8;
       if (dead) { byDir(dd, dirV); z.fatal = st === S_DEADHEAD ? 'head' : 'body'; z.vel.set(Math.sin(z.yaw) * z.speed, 0, Math.cos(z.yaw) * z.speed); kill(z, dirV, z.fatal); continue; }
       z.crawl = cr;
       if (fn !== z.flinchN) { v4.copy(dirV.set(-Math.sin(z.yaw), 0, -Math.cos(z.yaw))); z.flinchBy(v4, 'body', 0.9); z.flinchN = fn; }
       if (an !== z.atkN) { z.startAttack(st === S_DOOR ? S_DOOR : S_ATTACK); z.atkN = an; }
-      if (st === S_REVEAL && z.state !== S_REVEAL && z.state !== S_CHASE) z.reveal(); else if (st === S_ACT || st === S_WAVE) { if (z.state !== st) { z.state = st; z.stateT = 0; } } else if (st === S_AIM) { if (z.state !== S_AIM) { z.state = S_AIM; z.stateT = 0; z.say('aim'); } } else if (st === S_LADDER) { if (z.state !== st) { z.state = st; z.stateT = 0; z.atk = -1; } } else if (st >= S_SLAM) { if (z.state !== st) z.enter(st); } else if (st === S_CHASE && z.atk < 0) z.state = S_CHASE;
+      if (st === S_REVEAL && z.state !== S_REVEAL && z.state !== S_CHASE) z.reveal(); else if (st === S_ACT || st === S_WAVE) { if (z.state !== st) { z.state = st; z.stateT = 0; } } else if (st === S_AIM) { if (z.state !== S_AIM) { z.state = S_AIM; z.stateT = 0; z.say('aim'); } } else if (st === S_LADDER) { if (z.state !== st) { z.state = st; z.stateT = 0; z.atk = -1; } } else if (st >= S_SLAM) { if (z.state !== st) z.enter(st); } else if (st === S_CHASE && z.atk < 0) z.state = S_CHASE; z.watched = z.ghost && st === S_ACT && qs === 0;
     }
     for (let i = list.length - 1; i >= 0; i--) { const z = list[i]; if (z.gone && z.alive) z.free(); }
   }
@@ -1003,12 +1051,31 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
   function prewarm(on) {
     if (!on) { reset(); for (const z of pool) z.mesh.frustumCulled = true; return; }
     const s = world.playerStart.pos; let i = 0; for (const n of MODELS) { const M = models[n], z = pool[i]; if (!z) break; z.init(1000 + i, 'walker', s.x + (i - 2.5) * 0.8, s.z - 4, 0); z.M = M; z.lod = -1; z.setLod(0); z.mesh.material = M.mats[0]; z.mesh.frustumCulled = false; z.animate(0.016); list.push(z); i++; }
+    { const z = pool[i++]; if (z) { z.init(1000 + i, 'stalker', s.x - 3, s.z - 6, 0); z.mesh.frustumCulled = false; z.animate(0.016); list.push(z); } }
     { const z = pool[i]; if (z) { z.init(1000 + i, 'boss', s.x + 3, s.z - 6, 0); z.mesh.frustumCulled = false; z.state = S_THROW; z.stateT = 0.6; z.animate(0.016); list.push(z); } }
   }
 
     /** Health of a boss as the world state has it: for the bar, and for whoever becomes the host. */
+  /** Puts the picture of this zombie right in front of the camera, face to face, for the player it got hold of. on = false: back to its own place. */
+  const fa = new THREE.Matrix4(), fd = new V3(), fr = new V3(), fq = new Q4(), night = new THREE.Mesh(new THREE.SphereGeometry(1.7, 24, 16), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0.988, fog: false, depthWrite: false }));
+  // needles for teeth, in the resting pose of the head; the lower row moves with the jaw
+  const fangs = (() => { const M = models.stalker, my = M.face.mouth.y, lip = M.face.lip;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xa89a72, roughness: 0.28, metalness: 0, emissive: 0x4a4028, emissiveIntensity: 0.5 });
+    return [1, -1].map((up) => { const L = []; for (let i = -9; i <= 9; i++) { const x = i * 0.0047, z = lip(x) - 0.007 - Math.abs(i) * 0.0008, h = 0.021 + 0.012 * hash(i * 3.1 + up) - Math.abs(i) * 0.0009, g = new THREE.ConeGeometry(0.0027, h, 6).translate(0, h / 2, 0); if (up > 0) g.rotateX(PI); g.rotateZ((hash(i + up * 7) - 0.5) * 0.3).rotateX(-0.12 * up).translate(x, my + (up > 0 ? 0.004 : 0.004) + x * x * 7, z + (up < 0 ? 0.004 : 0)); L.push(g); }
+      const o = new THREE.Mesh(mergeGeometries(L), mat); o.matrixAutoUpdate = false; o.frustumCulled = false; o.visible = false; scene.add(o); return o; }); })();
+  night.visible = false; night.frustumCulled = false; scene.add(night);
+  function face(z, camera, on, dist = 0.5, roll = 0, bright = 0) {
+    z.M.mats[0].userData.face.value = on ? bright : 0; z.maw = on ? 1 : 0; night.visible = fangs[0].visible = fangs[1].visible = on; const m = z.mesh.matrix; if (!on) { m.identity(); if (z.busy) z.flush(); return; }
+    camera.getWorldDirection(fd); fr.setFromMatrixPosition(camera.matrixWorld); night.position.copy(fr); fr.addScaledVector(fd, dist);
+    // turn the whole body so that the head looks straight into the camera, with the eyes a little above the middle
+    bz.copy(fd).negate(); by.set(0, 1, 0).applyAxisAngle(fd, roll); bx.crossVectors(by, bz).normalize(); by.crossVectors(bz, bx); fq.setFromRotationMatrix(m4.makeBasis(bx, by, bz)).multiply(q1.copy(z.wq[HEAD]).invert());
+    v1.set(0, z.M.face.eye.y - 0.028, z.M.face.eye.z).sub(z.M.J[HEAD]).applyQuaternion(z.wq[HEAD]).add(z.wp[HEAD]).negate();
+    m.makeTranslation(fr.x, fr.y, fr.z).multiply(fa.makeRotationFromQuaternion(fq)).multiply(fa.makeScale(z.scale, z.scale, z.scale)).multiply(fa.makeTranslation(v1.x, v1.y, v1.z));
+    for (const k of [0, 1]) { const b = k ? JAW : HEAD, J = z.M.J[b], w = z.wp[b]; fangs[k].matrix.copy(m).multiply(fa.makeRotationFromQuaternion(z.wq[b]).setPosition(w.x, w.y, w.z)).multiply(fa.makeTranslation(-J.x, -J.y, -J.z)); fangs[k].matrixWorldNeedsUpdate = true; }
+    z.setLod(0); z.mesh.visible = true; z.mesh.castShadow = false; z.mesh.matrixWorldNeedsUpdate = true;
+  }
   function setBoss(id, hp, max) { const z = find(id); if (z && z.alive && z.type === 'boss') { z.maxHp = max; z.hp = Math.min(hp, max); z.phase = hp < max * 0.33 ? 2 : hp < max * 0.66 ? 1 : 0; } }
-  Object.assign(api, { throwRock, crush, setBoss, list, cap, types: TYPES, spawn, raycast, damage, find, setAuthority, update, snapshot, applySnapshot, reset, prewarm, nav, models, pool, S_AIM, eye: null, get now() { return now; }, debugAdd: add, tickNow: (dt) => { now += dt; } });
+  Object.assign(api, { grab, face, throwRock, crush, setBoss, list, cap, types: TYPES, spawn, raycast, damage, find, setAuthority, update, snapshot, applySnapshot, reset, prewarm, nav, models, pool, S_AIM, eye: null, get now() { return now; }, debugAdd: add, tickNow: (dt) => { now += dt; } });
   Object.defineProperty(api, 'alive', { get: countAlive });
   onProgress(1);
   return api;

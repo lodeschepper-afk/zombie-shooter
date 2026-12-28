@@ -4,6 +4,7 @@ import { createWorld } from './world.js';
 import { createWeapon } from './weapon.js';
 import { createEffects } from './effects.js';
 import { createRockets } from './rockets.js';
+import { TRAPS, createTraps } from './traps.js';
 import { createZombies, SLAM } from './zombies.js';
 import { createAvatars, rayPlayer } from './avatars.js';
 import { createSafehouses } from './safehouse.js';
@@ -19,9 +20,9 @@ import { createInput } from './input.js';
 import { createPost } from './post.js';
 import { createPlayer } from './player.js';
 
-const DEATHS = { walker: 'Zombie', runner: 'Renner', brute: 'Bruut', deceiver: 'Bedrieger', shooter: 'Schutter', boss: 'Baas verslagen' };
+const DEATHS = { walker: 'Zombie', runner: 'Renner', brute: 'Bruut', deceiver: 'Bedrieger', shooter: 'Schutter', boss: 'Baas verslagen', stalker: 'De Stille' };
 const PART_ID = { body: 0, head: 1, limb: 2 };
-const MAX_MEDKITS = 3, MAX_LIVES = 3, MEDKIT_HEAL = 60, MEDKIT_TIME = 1.2, RESPAWN_AFTER = 4, LOCKER_MAX = 8;
+const MAX_MEDKITS = 3, MAX_LIVES = 3, MAX_TRAPS = 4, FIRST_TRAPS = [2, 1], MEDKIT_HEAL = 60, MEDKIT_TIME = 1.2, RESPAWN_AFTER = 4, LOCKER_MAX = 8;
 const store = {
   get(k, d) { try { return localStorage.getItem('shooter.' + k) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('shooter.' + k, String(v)); } catch { /* private mode */ } },
@@ -112,7 +113,7 @@ async function boot() {
   const avatars = await createAvatars({ scene, world, quality, weaponModel });
   part.avatars = 1;
   const effects = createEffects({ scene, camera, quality });
-  const net = createNet();
+  const net = createNet(), traps = createTraps({ scene, world, effects, audio });
   const airdrop = createAirdrop({
     scene, world, smoke: (x, y, z) => effects.beacon(x, y, z), onPlane: () => { if (state.mode === 'playing') { audio.plane(); hud.banner('Airdrop onderweg', 'Volg de oranje rook: munitie en medkits'); } },
     onLand: p => { if (state.mode !== 'menu') { effects.burst(p, 1.2); audio.thud(p); jolt(p, 0.35); } },
@@ -154,12 +155,12 @@ async function boot() {
     life: 'alive', // alive | down (an extra life brings this player back shortly) | out (watching the others until the wave is over)
     waits: false, // out because this player arrived during a wave
     time: 0, frames: 0, deathTimer: 0, overlay: false, locker: false, wantsIn: false,
-    kills: 0, shots: 0, hits: 0, fired: 0, swings: 0, lives: 1, medkits: 1, healing: -1, opening: -1, ff: store.get('ff', '1') !== '0', best: +store.get('best', 0) || 0,
+    kills: 0, shots: 0, hits: 0, fired: 0, swings: 0, lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, ff: store.get('ff', '1') !== '0', best: +store.get('best', 0) || 0,
   };
-  const local = { g: 0, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false, ff: true, wait: false };
+  const local = { g: 0, look: player, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false, ff: true, wait: false };
   const session = createSession({
     net, zombies, items, safehouses, world, local, weapons: weapon.defs,
-    hooks: { onBite: bitten, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged },
+    hooks: { onBite: (damage, x, z, jump) => { if (!jump || !startScare(jump, damage)) bitten(damage, x, z); }, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged },
   });
   const coop = () => net.status === 'joined';
 
@@ -391,6 +392,41 @@ async function boot() {
     if (died) die();
     return died;
   }
+  // ---- the silent one: whoever it gets hold of looks it in the face ----
+  const SCARE = 1.05; let scare = null, dread = 0, breathIn = 0;
+  function startScare(id, damage) {
+    const z = zombies.find(id); if (scare || !z || !z.alive || state.mode !== 'playing' || !player.alive || state.time < state.shieldUntil || (ridden && ridden.seat === 0)) return false;
+    scare = { z, t: 0, damage, yaw: Math.atan2(-(z.pos.x - player.pos.x), -(z.pos.z - player.pos.z)) }; state.shieldUntil = state.time + SCARE; state.healing = state.opening = -1; hud.healProgress(null); hud.scare(true); audio.scare(); return true;
+  }
+  function endScare() { if (!scare) return; const { z, damage, t } = scare; scare = null; zombies.face(z, camera, false); hud.scare(false); if (weapon.object) weapon.object.visible = player.alive; if (state.mode === 'playing' && t >= SCARE) { state.shieldUntil = 0; bitten(damage, z.pos.x, z.pos.z); state.shieldUntil = state.time + 1; } }
+  /** After everything else moved: its face fills the picture, shaking. */
+  function stepScare(dt) {
+    if (!scare) return; scare.t += dt; const { z, t } = scare; if (t >= SCARE || !player.alive || !z.busy || state.mode !== 'playing') { endScare(); return; }
+    const k = 1 - Math.exp(-22 * dt), j = Math.min(1, t * 5); player.yaw += Math.atan2(Math.sin(scare.yaw - player.yaw), Math.cos(scare.yaw - player.yaw)) * k; player.pitch += (0.02 - player.pitch) * k; if (!ridden) player.applyCamera(0);
+    camera.rotation.z = Math.sin(t * 61) * 0.035 + Math.sin(t * 23) * 0.03; camera.rotation.x += Math.sin(t * 83) * 0.012; camera.updateMatrixWorld(true); if (weapon.object) weapon.object.visible = false;
+    const rush = 1 - (1 - j) ** 3; zombies.face(z, camera, true, 1.15 - 0.80 * rush - 0.09 * Math.max(0, t - 0.35) + Math.sin(t * 97) * 0.008, 0.28 * Math.sin(t * 7) + (Math.sin(t * 47) > 0.55 ? 0.2 : 0), 0.22 + 0.5 * (Math.sin(t * 71) > -0.3 ? 1 : 0));
+  }
+  /** While it creeps up on somebody: the wind drops, a heart, and breath right behind the ear. */
+  function stepDread(dt) {
+    let z = null, d = 26; for (const q of zombies.list) if (q.alive && q.type === 'stalker') { const l = Math.hypot(q.pos.x - player.pos.x, q.pos.z - player.pos.z); if (l < d) { d = l; z = q; } }
+    const want = z && player.alive && !scare ? 1 - d / 26 : 0; dread += (want - dread) * (1 - Math.exp(-2 * dt)); audio.hush(dread); if (!want) return; if (player.health > 35) audio.heartbeat(want * 0.8);
+    if (z.state === 3 && !z.watched && d < 15 && (breathIn -= dt) < 0) { breathIn = 1.5 + Math.random() * 1.6; audio.breath(z.head, 1 - d / 15); }
+  }
+
+  // ---- traps ----
+  const trapAt = new THREE.Vector3();
+  /** Puts a trap down one step ahead. k: 0 bear trap, 1 spikes. */
+  function putTrap(k) {
+    if (!player.alive || ridden || player.ladder || scare) return; if (!state.traps[k]) { hud.feed(`Geen ${TRAPS[k].name.toLowerCase()} meer`, 0); audio.dry(); return; }
+    const p = player.pos; for (const d of [1.35, 1, 0.6]) {
+      trapAt.set(p.x - Math.sin(player.yaw) * d, p.y + 0.3, p.z - Math.cos(player.yaw) * d); const x = trapAt.x, z = trapAt.z, y = world.collide(trapAt, k ? 0.5 : 0.35, 0.6).floorY;
+      if (Math.hypot(trapAt.x - x, trapAt.z - z) > 0.12 || Math.abs(y - p.y) > 0.5 || session.traps.some(t => Math.hypot(t.x - x, t.z - z) < 0.8 && Math.abs(t.y - y) < 1)) continue;
+      if (session.putTrap(k, { x, y, z }, player.yaw)) { state.traps[k]--; hud.setTraps(state.traps); } return;
+    }
+    hud.feed('Hier past geen val', 0);
+  }
+  function moreTraps() { state.traps = state.traps.map(n => Math.min(MAX_TRAPS, n + 1)); hud.feed('Berenval en spike trap erbij', 0); }
+
   /** Another player shot, struck or blew up this one. */
   function shotByPlayer(damage, x, z, id, name) {
     if (!bitten(damage, x, z)) return;
@@ -486,7 +522,7 @@ async function boot() {
   /** The own share of an airdrop. kind: 1 extra life, and the gun as in rarity.js (only into a free slot). */
   function shared(kind) {
     if (state.mode !== 'playing') return;
-    audio.pickup('ammo'); audio.pickup('medkit'); weapon.addAmmo('all'); state.medkits = Math.min(MAX_MEDKITS, state.medkits + 2); hud.feed('Airdrop: munitie en medkits', 0);
+    audio.pickup('ammo'); audio.pickup('medkit'); weapon.addAmmo('all'); state.medkits = Math.min(MAX_MEDKITS, state.medkits + 2); hud.feed('Airdrop: munitie en medkits', 0); moreTraps();
     if (kind & 1 && state.lives < MAX_LIVES) { state.lives++; hud.feed('Extra leven', 0); }
     const id = gunInDrop(kind);
     if (id && !weapon.has(id) && !weapon.slots.includes(null)) hud.feed(`${weapon.defs[id].name}: geen plek, berg eerst iets op`, 0);
@@ -594,10 +630,10 @@ async function boot() {
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame() {
     const late = session.wave > 0, waits = late && session.inWave; // a running wave is not joined: watch until it is over
-    weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
+    endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
-      lives: 1, medkits: 1, healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
+      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
     if (waits) player.alive = false;
@@ -636,7 +672,7 @@ async function boot() {
   }
 
   function toMenu(message) {
-    watching = null; specOn = false;
+    watching = null; specOn = false; endScare();
     state.mode = 'menu'; state.life = 'alive'; state.overlay = false; state.wantsIn = false; local.g = 0;
     closeLocker();
     input.setEnabled(false); input.reset(); input.unlock();
@@ -774,6 +810,8 @@ async function boot() {
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') airdrop.update(dt, t, session.drop, session.hadDrop());
+    if (state.mode !== 'paused') traps.update(dt, session.traps, state.mode === 'menu');
+    if (state.mode === 'playing') { stepScare(dt); stepDread(dt); } else endScare();
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
     world.update(dt, t, camera);
@@ -840,12 +878,12 @@ async function boot() {
 
   function stepPlayer(dt, t) {
     input.update(dt); if (input.consume('friendly')) toggleFriendly(); const q = player.alive ? session.ride : null; if (q && (!ridden || ridden.car !== q.car || ridden.seat !== q.seat)) enterCar(q); else if (!q && ridden) leaveCar();
-    const live = player.alive && !state.overlay && !state.locker;
+    const live = player.alive && !state.overlay && !state.locker && !scare;
     const zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov / 2));
     const look = input.consumeLook();
     if (ridden && ridden.seat === 0) {
       if (input.consume('pause')) { pause(); if (state.mode !== 'playing') return; }
-      const use = input.consume('use'), med = input.consume('medkit'); for (const n of ['reload', 'jump', 'melee', 'heavy', 'next', 'prev', ...SLOTS]) input.consume(n);
+      const use = input.consume('use'), med = input.consume('medkit'); for (const n of ['bear', 'spike', 'reload', 'jump', 'melee', 'heavy', 'next', 'prev', ...SLOTS]) input.consume(n);
       wpn.ads = wpn.sprint = wpn.trigger = false; wpn.speed01 = wpn.lookDX = wpn.lookDY = 0; wpn.time = t; weapon.update(dt, wpn); stepDriver(dt, t, live, look, use, med); return;
     }
     let k = zoom;
@@ -855,7 +893,7 @@ async function boot() {
     player.pitch = THREE.MathUtils.clamp(player.pitch + dPitch, -1.45, 1.45);
 
     if (input.consume('pause')) { pause(); if (state.mode !== 'playing') return; }
-    const use = input.consume('use'), med = input.consume('medkit'), rel = input.consume('reload'), jump = input.consume('jump');
+    const use = input.consume('use'), med = input.consume('medkit'), rel = input.consume('reload'), jump = input.consume('jump'), bear = input.consume('bear'), spike = input.consume('spike');
     const melee = input.consume('melee'), heavy = input.consume('heavy');
     const next = input.consume('next'), prev = input.consume('prev');
     let slot = -1;
@@ -864,7 +902,7 @@ async function boot() {
       if (rel) reloadUntil = t + 1.5; // Asked during a bolt or pump stroke: follows right after it.
       if (t < reloadUntil && startReload()) reloadUntil = 0;
       if (nextRocket && t > nextRocket) { nextRocket = 0; if (weapon.def.blast && !weapon.mag) reloadUntil = t + 0.5; } // the RPG loads itself again
-      if (med) startMedkit();
+      if (med) startMedkit(); if (bear) putTrap(0); if (spike) putTrap(1);
       let swapped = false;
       if (slot >= 0) swapped = weapon.slots[slot] && weapon.slots[slot] !== weapon.current && weapon.select(slot);
       else if (next || prev) swapped = weapon.next(next ? 1 : -1);
@@ -963,9 +1001,10 @@ async function boot() {
     if (newWave) {
       audio.wave();
       if (isBossWave(session.wave)) hud.banner(session.bossQueue + session.bosses.length > 1 ? 'Twee bazen' : 'De baas komt eraan', 'Spring over zijn schokgolf, stap opzij als hij stormt');
-      else hud.banner(`Golf ${session.wave}`, session.wave === 1 ? 'Pas op, er zijn schutters bij' : session.wave === 2 ? 'Vertrouw niemand die om hulp roept' : `${session.total} zombies`);
+      else hud.banner(`Golf ${session.wave}`, session.wave === 1 ? 'Pas op, er zijn schutters bij' : session.wave === 2 ? 'Vertrouw niemand die om hulp roept' : session.wave === 3 ? 'Kijk af en toe achter je' : `${session.total} zombies`);
       state.seenWave = session.wave;
     } else if (over) { if (isBossWave(session.wave)) hud.banner('Baas verslagen', 'Alles aangevuld en een extra leven'); else hud.banner(`Golf ${session.wave} overleefd`, 'Zoek voorraad en sluit de deuren'); }
+    if (over) moreTraps();
     state.seenIn = session.inWave;
     if (state.life !== 'alive') {
       state.deathTimer += dt;
@@ -1064,8 +1103,11 @@ async function boot() {
       swingsSeen.set(m.id, m.swings);
     }
   }
+  /** Guns lying within a short walk, for the dots on the compass: [[angle to the north, colour], ...]. */
+  const loot = [];
+  function nearLoot() { loot.length = 0; if (player.alive) for (const i of items.list) { if (!i.active || i.kind !== 'weapon') continue; const x = i.pos.x - player.pos.x, z = i.pos.z - player.pos.z, d = Math.hypot(x, z); if (d < 48 && !weapon.has(i.weapon)) loot.push([Math.atan2(x, -z), i.tier.color, d]); } return loot; }
   function showStatus() {
-    hud.setMedkits(state.medkits); hud.setLives(state.lives);
+    hud.setMedkits(state.medkits); hud.setTraps(state.traps); hud.setLoot(nearLoot(), player.yaw); hud.setLives(state.lives);
     hud.setSlots(weapon.slots.map(id => id ? { id, name: weapon.defs[id].name, active: id === weapon.current } : { id: null, name: '', active: false }));
     team.length = 0;
     if (coop() && session.mates.some(m => m.playing)) for (const r of session.ranking()) { // everybody here, most points first
@@ -1116,7 +1158,7 @@ async function boot() {
   weapon.reset();
   weapon.update(0.016, wpn);
   world.update(0.016, 0, camera);
-  zombies.prewarm(true); airdrop.prewarm(true, player.pos.x, player.pos.z - 9);
+  zombies.prewarm(true); traps.prewarm(true, player.pos.x, player.pos.z - 4); airdrop.prewarm(true, player.pos.x, player.pos.z - 9);
   const hidden = [];
   scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
   renderer.setRenderTarget(post.target);
@@ -1132,7 +1174,7 @@ async function boot() {
   effects.puff(end); effects.tracer(camera.position, end, false); effects.tracer(camera.position, end, true);
   effects.enemyFlash(end, dir); effects.muzzleSmoke(end, dir); effects.explosion(end); effects.shock(end, 8, 8); effects.burst(end);
   effects.update(0.016);
-  render(); airdrop.prewarm(false); shake = 0;
+  render(); airdrop.prewarm(false); traps.prewarm(false, 0, 0); shake = 0;
   effects.reset();
   zombies.prewarm(false); zombies.reset();
   hud.setLoading(1, 'Klaar');
@@ -1175,7 +1217,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = {
-    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, toggleFriendly, useNearest, airdrop, cars, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

@@ -49,6 +49,8 @@ export function createInput(canvas, { sensitivity = 1 } = {}) {
       case 'KeyC': crouchToggle = !crouchToggle; break;
       case 'KeyQ': adsToggle = !adsToggle; press('heavy'); break;
       case 'KeyV': press('melee'); break;
+      case 'KeyG': press('bear'); break;
+      case 'KeyB': press('spike'); break;
       case 'KeyT': press('friendly'); break;
       case 'Escape': case 'KeyP': press('pause'); break;
       default: return;

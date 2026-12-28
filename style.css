@@ -86,6 +86,11 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #slots span{opacity:.62;white-space:nowrap}#slots span.on{opacity:1;box-shadow:0 2px 0 var(--paper)}#slots i{font-style:normal;margin-right:5px;opacity:.75}
 #ammo em{bottom:calc(100% + 46px)!important}
 
+#dark{inset:0;opacity:0;background:radial-gradient(ellipse 46% 62% at center,#0000 40%,#000000f2 88%)}.scare #dark{opacity:1;animation:dark .11s steps(2) infinite}@keyframes dark{50%{opacity:.82}}
+.scare :is(#cross,#ammo,#slots,#prompt,#carry,#compass,#mark){visibility:hidden}
+#loot i{position:absolute;bottom:0;width:5px;height:5px;margin-left:-2px;border-radius:50%;opacity:.75;box-shadow:0 0 2px #000c}#loot i.near{width:7px;height:7px;margin-left:-3px;opacity:1}
+#carry kbd{margin:0;font-size:13px;padding:0 4px;border-color:currentColor;opacity:.75}
+
 /* ---------- touch ---------- */
 #touch{position:absolute;inset:0;display:none;touch-action:none}
 [data-state=play].touch #touch{display:block}
@@ -101,6 +106,8 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #tFire2{left:calc(24px + var(--l));bottom:calc(172px + var(--b))}
 #tSwap{right:calc(190px + var(--r));bottom:calc(122px + var(--b))}
 #tMed{width:48px;height:48px;left:calc(12px + var(--l));bottom:calc(106px + var(--b))}#tMed b{position:absolute;right:-3px;top:-5px;min-width:20px;height:20px;border-radius:10px;background:var(--paper);color:var(--ink);font:700 15px/20px var(--num)}#tMed.zero{opacity:.45}
+.trap{width:46px;height:46px}.trap b{position:absolute;right:-3px;top:-5px;min-width:19px;height:19px;border-radius:10px;background:var(--paper);color:var(--ink);font:700 14px/19px var(--num)}.trap.zero{opacity:.45}.touch #carry :is(#bearN,#spikeN){display:none}
+#tBear{left:calc(98px + var(--l));bottom:calc(180px + var(--b))}#tSpike{left:calc(154px + var(--l));bottom:calc(180px + var(--b))}
 #tUse{position:absolute;left:50%;bottom:30%;transform:translateX(-50%);min-height:46px;max-width:210px;padding:4px 18px;border:0;border-radius:23px;background:var(--paper);color:var(--ink);font:700 18px/1.1 var(--num);touch-action:none}
 #tUse.on{background:#fff}#tUse i{display:block;font-style:normal;font-size:13px;filter:brightness(.5) saturate(1.5)}#tUse span,#tUse i{pointer-events:none}
 #tPause{width:44px;height:44px;border-color:#0000;right:calc(14px + var(--r));top:calc(10px + var(--t))}
@@ -228,7 +235,7 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 .touch #carry{left:calc(20px + var(--l));bottom:calc(40px + var(--b))}.touch #slots{right:calc(24px + var(--r));bottom:calc(53px + var(--b))}.touch #team{left:calc(16px + var(--l));top:calc(104px + var(--t))}
 #banner{top:25%}#dirs{transform:scale(.8)}
 #wave{left:calc(16px + var(--l))}
-#stick{left:calc(62px + var(--l));bottom:calc(92px + var(--b))}#tFire2{display:none}
+#stick{left:calc(62px + var(--l));bottom:calc(92px + var(--b))}#tFire2{display:none}#tBear{left:calc(14px + var(--l));bottom:calc(266px + var(--b))}#tSpike{left:calc(68px + var(--l));bottom:calc(266px + var(--b))}
 #tFire{right:calc(18px + var(--r))}#tAds{right:calc(112px + var(--r))}#tReload{right:calc(104px + var(--r))}#tCrouch{right:calc(26px + var(--r));bottom:calc(238px + var(--b))}#tMelee{right:calc(172px + var(--r));bottom:calc(150px + var(--b))}#tJump{bottom:calc(172px + var(--b))}}
 @media(max-width:360px){.seg span{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){.pulse{animation:none}*{transition:none!important}}
@@ -239,7 +246,7 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 #car b{font-size:54px;line-height:.8}#car span{font-size:22px;margin-left:8px;opacity:.85}#car .bar{height:6px;margin-top:12px;box-shadow:0 0 3px #0006}#car em{display:block;margin-top:4px;font-style:normal;font-size:16px;font-weight:600;opacity:.85}
 #car.low em{color:#ff7a63}#car.low .bar i{background:var(--red)}
 .ride #car{bottom:calc(120px + var(--b))}.ride #car b{font-size:30px}.ride #car span{font-size:17px}.ride #car .bar{margin-top:6px}
-.drive :is(#cross,#ammo,#slots){display:none}.drive #touch :is(#tFire,#tFire2,#tAds,#tMelee,#tReload,#tSwap,#tCrouch){display:none!important}
+.drive :is(#cross,#ammo,#slots){display:none}.drive #touch :is(#tFire,#tFire2,#tAds,#tMelee,#tReload,#tSwap,#tCrouch){display:none!important}:is(.drive,.ride) #touch .trap{display:none}
 .touch.drive #car{bottom:calc(16px + var(--b))}.touch #car b{font-size:40px}.touch.ride #car{right:auto;left:50%;transform:translateX(-50%);bottom:calc(8px + var(--b));width:120px;text-align:center}.touch.ride #car b{font-size:22px}.touch.ride #car em{display:none}
 .drive.touch #tUse,.ride.touch #tUse{left:auto;right:calc(92px + var(--r));bottom:calc(176px + var(--b));transform:none}.ride.touch #tUse{bottom:calc(242px + var(--b))}
 .drive #tJump{width:82px;height:82px;right:calc(30px + var(--r));bottom:calc(84px + var(--b))}

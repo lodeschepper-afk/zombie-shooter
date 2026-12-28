@@ -288,6 +288,15 @@ export function createHud() {
       $('prompt').classList.toggle('on', !!t); if (t) $('promptT').textContent = $('tUseT').textContent = t; $('tUse').hidden = !t;
     },
     setMedkits(n) { if (!changed('med', n)) return; $('medN').lastChild.textContent = $('tMedN').textContent = n; $('medN').classList.toggle('zero', !n); $('tMed').classList.toggle('zero', !n); },
+    /** How many traps are left: [bear traps, spike traps]. */
+    setTraps(n) { if (!changed('traps', n.join())) return; n.forEach((c, i) => { const s = $(i ? 'spikeN' : 'bearN'), t = $(i ? 'tSpikeN' : 'tBearN'); s.lastChild.textContent = t.textContent = c; s.classList.toggle('zero', !c); t.parentNode.classList.toggle('zero', !c); }); },
+    /** Dots on the compass where guns lie: [angle to the north, colour, metres]. They move along with the strip. */
+    setLoot(list) {
+      const box = $('loot') || (() => { const b = el('div'); b.id = 'loot'; $('strip').append(b); return b; })(); if (!changed('loot', list.map(q => Math.round(q[0] * 57) + q[1] + (q[2] < 20 ? 1 : 0)).join())) return;
+      box.replaceChildren(...list.flatMap(([a, color, d]) => [0, 1, 2].map(k => { const i = el('i'); i.style.left = `${((a * 180 / Math.PI + 360) % 360 + (k - 1) * 360) * PX_PER_DEG}px`; i.style.background = color; if (d < 20) i.className = 'near'; return i; })));
+    },
+    /** The picture goes black round a face. */
+    scare(on) { body.classList.toggle('scare', on); if (!on) $('dark').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' }); },
     setLives(n) { if (!changed('life', n)) return; $('lifeN').lastChild.textContent = n; $('lifeN').classList.toggle('zero', !n); },
     /** Touch buttons that depend on the weapon: the bayonet stab, and what fire and aim do with an axe. */
     setMelee(stab, axe) {

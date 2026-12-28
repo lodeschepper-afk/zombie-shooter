@@ -19,6 +19,7 @@ import { DROP, dropSite } from './airdrop.js';
 import { CARS, KINDS, landed, touches } from './cars.js';
 import { MAX_PLAYERS } from './net.js';
 import { dropGun } from './rarity.js';
+import { TRAPS, packTraps, unpackTraps } from './traps.js';
 
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
@@ -26,6 +27,7 @@ const BOSSES = ['De Sloper', 'De Voorman', 'Betonbeul', 'De Pletter', 'IJzervret
 export const bossName = (wave, i) => BOSSES[(Math.floor(wave / 5) + i) % BOSSES.length];
 /** What it brings to take out another player, and how hard weapons hit players compared with zombies. */
 export const FRAG = 250, PVP = 0.5;
+export const MOST_TRAPS = 24;
 const PARTS = ['body', 'head', 'limb'], REACH = 4.5, BLAST_CAP = 130, SEND_EVERY = 0.07;
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const int = (v, lo, hi, d = lo) => isNum(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d;
@@ -68,14 +70,14 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const doors = safehouses.doors || world.doors || [];
   const s = {
     phase: PHASE.lobby, g: 0, wave: 0, left: 0, total: 0, toSpawn: 0, between: 0, inWave: false, nextSquad: 0, score: 0, tally: new Map(),
-    bosses: [], bossQueue: 0, drop: null, cars: [], ride: null,
-    mates: [], isHost: true, lag: 0, begin, update, hit, toggleDoor, take, stop, teamSize, debugWave, openDrop, callDrop, slain, ranking, hostile, getIn, getOut, crash, callCar,
+    bosses: [], bossQueue: 0, drop: null, cars: [], traps: [], ride: null,
+    mates: [], isHost: true, lag: 0, begin, update, hit, toggleDoor, take, stop, teamSize, debugWave, openDrop, callDrop, slain, ranking, hostile, getIn, getOut, crash, callCar, putTrap,
   };
   const remote = new Map(); // peer id -> validated state
-  const players = [], slots = Array.from({ length: MAX_PLAYERS }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), alive: true, wait: false, safe: false, climb: false, ride: false, remote: false }));
+  const players = [], slots = Array.from({ length: MAX_PLAYERS }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, alive: true, wait: false, safe: false, climb: false, ride: false, remote: false }));
   const zArgs = { players, doors, time: 0 };
   const UP = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), rate = new Map(), pending = new Map(), wounds = new Map(); // victim -> last player who hit them
-  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, carIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
+  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, stalkers = 0, stalkIn = 0, carIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
 
   const online = () => net.status === 'joined';
   const host = () => !online() || net.isHost;
@@ -92,12 +94,12 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       { const t = s.tally.get(p.id); if (t && o.valid) t.name = o.name; } s.mates.push(o);
     }
     players.length = 0;
-    const add = (id, x, y, z, vx, vz, alive, safe, climb, remote, wait) => {
+    const add = (id, yaw, x, y, z, vx, vz, alive, safe, climb, remote, wait) => {
       const q = slots[players.length]; if (!q) return;
-      q.id = id; q.pos.set(x, y, z); q.velocity.set(vx, 0, vz); q.alive = alive; q.safe = safe; q.climb = climb; q.ride = !!seatOf(id); q.remote = remote; q.wait = !!wait; players.push(q);
+      q.id = id; q.yaw = yaw; q.pos.set(x, y, z); q.velocity.set(vx, 0, vz); q.alive = alive; q.safe = safe; q.climb = climb; q.ride = !!seatOf(id); q.remote = remote; q.wait = !!wait; players.push(q);
     };
-    if (local.g && local.g === s.g) add(myId(), local.pos.x, local.pos.y, local.pos.z, local.velocity.x, local.velocity.z, local.alive, local.safe, !!local.climb, false, local.wait);
-    for (const m of s.mates) if (m.playing) add(m.id, m.x, m.y + (m.crouch ? 1.12 : 1.68), m.z, m.vx, m.vz, m.alive, m.safe, !!m.climb, true, m.wait);
+    if (local.g && local.g === s.g) add(myId(), local.look?.yaw || 0, local.pos.x, local.pos.y, local.pos.z, local.velocity.x, local.velocity.z, local.alive, local.safe, !!local.climb, false, local.wait);
+    for (const m of s.mates) if (m.playing) add(m.id, m.yaw, m.x, m.y + (m.crouch ? 1.12 : 1.68), m.z, m.vx, m.vz, m.alive, m.safe, !!m.climb, true, m.wait);
   }
   // ---- points: every player has their own, the score is all of them together ----
   const nameOf = id => (id === myId() ? local.name : remote.get(id)?.name) || s.tally.get(id)?.name || 'Speler';
@@ -132,7 +134,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     remote.clear(); pending.clear(); rate.clear();
     zombies.setAuthority(true); zombies.reset(); repairDoors(); wasHost = true; s.isHost = true; lastWorldAt = clock;
   }
-  function clearExtras() { s.bosses.length = 0; s.bossQueue = 0; endDrop(); for (const c of s.cars) ground(c, false); s.cars.length = 0; s.ride = null; }
+  function clearExtras() { s.bosses.length = 0; s.bossQueue = 0; endDrop(); for (const c of s.cars) ground(c, false); s.cars.length = 0; s.traps.length = 0; s.ride = null; }
   function repairDoors() { for (const d of doors) { d.setHp(d.maxHp); d.setOpen(true); } }
 
   const difficulty = () => difficultyOf(s.wave), crew = () => 1 + (teamSize() - 1) * 0.6;
@@ -141,7 +143,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   function startWave() {
     s.wave = Math.min(99, s.wave + 1); s.inWave = true; s.between = 0; s.nextSquad = 0; deceiverWait = 4 + Math.random() * 10;
     const plan = planOf(s.wave, crew()); zArgs.tough = tough();
-    s.toSpawn = plan.count; brutes = plan.brutes; s.bosses.length = 0; s.bossQueue = plan.bosses; bossIn = 2;
+    s.toSpawn = plan.count; brutes = plan.brutes; s.bosses.length = 0; s.bossQueue = plan.bosses; bossIn = 2; stalkers = s.wave < 3 ? 0 : s.wave < 8 ? 1 : 2; stalkIn = 9 + Math.random() * 16;
     for (const c of s.cars) c.hp = 100; carIn = 3.5; // everything repaired, and maybe a new car on its way
     s.left = s.total = s.toSpawn + s.bossQueue; gunners = Math.max(1, Math.round(s.toSpawn * gunShare()));
   }
@@ -174,8 +176,11 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     const cap = waveCap(), bossOn = s.bosses.length > 0 || s.bossQueue > 0, limit = Math.min(cap, bossOn ? 6 + Math.floor(s.wave / 5) + teamSize() * 2 : 6 + s.wave * 2 + (teamSize() - 1) * 3);
     if (s.bossQueue > 0 && (bossIn -= dt) <= 0) spawnBoss();
     if (s.bosses.length) { const n = s.bosses.length; for (let i = n - 1; i >= 0; i--) { const z = zombies.find(s.bosses[i].id); if (z && z.alive) s.bosses[i].hp = z.hp; else s.bosses.splice(i, 1); } }
-    s.nextSquad -= dt; deceiverWait -= dt;
+    s.nextSquad -= dt; deceiverWait -= dt; stalkIn -= dt;
     const alive = zombies.alive;
+    if (stalkers > 0 && stalkIn <= 0 && s.toSpawn > 0 && alive < cap && !zombies.list.some(z => z.alive && z.type === 'stalker')) { // the silent one always comes alone
+      zArgs.difficulty = difficulty(); if (zombies.spawn('stalker', 1, zArgs)) { s.toSpawn--; stalkers--; stalkIn = 30 + Math.random() * 20; } else stalkIn = 2;
+    }
     if (s.toSpawn > 0 && s.nextSquad <= 0 && alive + SQUAD <= limit) {
       zArgs.difficulty = difficulty();
       let n = 0;
@@ -200,6 +205,29 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     }
   }
   function repairBroken() { for (const d of doors) if (d.hp < d.maxHp) { const broken = d.hp <= 0; d.setHp(d.maxHp); if (broken) d.setOpen(true); } }
+
+  // ---- traps: put down by the players, sprung by the zombies ----
+  /** k: which trap; p: where. The host checks that it is within reach of whoever asks. */
+  function putTrap(k, p, yaw) { if (host()) return addTrap(myId(), k, p.x, p.y, p.z, yaw); net.send('trap', { k, p: [p.x, p.y, p.z].map(v => Math.round(v * 100)), r: Math.round(yaw * 100) }, 'host'); return true; }
+  function addTrap(by, k, x, y, z, yaw) {
+    if (s.phase !== PHASE.play || !TRAPS[k] || s.traps.some(t => Math.hypot(t.x - x, t.z - z) < 0.6 && Math.abs(t.y - y) < 1)) return false;
+    let n = 1 + Math.floor(Math.random() * 4000); while (s.traps.some(t => t.n === n)) n = n % 4000 + 1; if (s.traps.length >= MOST_TRAPS) s.traps.shift();
+    s.traps.push({ n, k, x, y, z, yaw, by, m: 0, age: 0, end: 0, prey: null, struck: new Map() }); return true;
+  }
+  function updateTraps(dt) {
+    if (host()) for (let i = s.traps.length - 1; i >= 0; i--) {
+      const t = s.traps[i], T = TRAPS[t.k]; t.struck ||= new Map(); t.age = (t.age || 0) + dt; if (t.age < 0.5) continue;
+      if (t.k === 0 && t.m) { // shut: until the zombie is dead or free
+        if (!t.end) { t.end = clock + 8; for (const z of zombies.list) if (!t.prey && z.alive && Math.hypot(z.pos.x - t.x, z.pos.z - t.z) < 0.7) { t.prey = z; zombies.grab(z, t.x, t.z, 8); } } // after taking over from another host
+        if (t.prey && !(t.prey.alive && t.prey.grip)) { t.prey = null; t.end = Math.min(t.end, clock + 2.5); } if (clock > t.end) s.traps.splice(i, 1); continue;
+      }
+      for (const z of [...zombies.list]) {
+        if (!z.alive || z.on || z.climbT >= 0 || Math.abs(z.pos.y - t.y) > 0.6 || Math.hypot(z.pos.x - t.x, z.pos.z - t.z) > T.reach + 0.12 * ((z.girth || 1) - 1)) continue;
+        if (t.k === 0) { if (z.grip) continue; const hold = z.type === 'boss' ? 2.5 : z.type === 'brute' ? 9 : T.hold; t.m = 1; t.end = clock + hold; t.prey = z; zombies.grab(z, t.x, t.z, hold); zombies.damage(z, T.damage, { part: 'body', dir: null, by: t.by }); break; }
+        if ((t.struck.get(z.id) || -9) > clock) continue; t.struck.set(z.id, clock + 0.75); t.m++; zombies.damage(z, T.damage, { part: 'body', dir: null, by: t.by }); if (t.m >= T.uses) { s.traps.splice(i, 1); break; }
+      }
+    }
+  }
 
   // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, the gun as in rarity.js), end last wave, had peers } ----
   function callDrop(rich) {
@@ -330,8 +358,9 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   };
   s.attack = (z, playerId, damage) => {
     if (!host()) return; damage = Math.min(60, damage * angerOf(s.wave)); const q = seatOf(playerId); if (q) { if (!CARS[q.car.kind].open) damage *= 0.5; q.car.hp = Math.max(0, q.car.hp - 1.5); }
-    if (playerId === myId()) hooks.onBite(damage, z.pos.x, z.pos.z);
-    else if (online()) net.send('bite', { a: Math.round(damage), x: Math.round(z.pos.x * 10) / 10, z: Math.round(z.pos.z * 10) / 10 }, playerId);
+    const jump = z.type === 'stalker' && !z.scared && !(q && !q.seat) ? z.id : undefined; if (jump) { z.scared = true; z.cool = 2.6; } // it gets hold of somebody once
+    if (playerId === myId()) hooks.onBite(damage, z.pos.x, z.pos.z, jump);
+    else if (online()) net.send('bite', { a: Math.round(damage), x: Math.round(z.pos.x * 10) / 10, z: Math.round(z.pos.z * 10) / 10, j: jump }, playerId);
   };
   /** Called from the zombies' onShot hook, on the host only: everybody sees the shot, one player may feel it. */
   s.shot = (z, end, playerId, damage) => {
@@ -420,6 +449,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       else if (type === 'slain') { if (typeof data.f === 'string') frag(data.f, from); }
       else if (type === 'ride') { if (Number.isInteger(data.n) && allowed(from + 'r', 1, 3)) seat(from, data.n); } else if (type === 'leave') unseat(from);
       else if (type === 'crash') { const q = seatOf(from); if (q && q.seat === 0 && q.car.n === data.n && allowed(from + 'c', 1, 2)) dent(q.car, num(data.k, 0, 40)); }
+      else if (type === 'trap') { if (m.alive && Array.isArray(data.p) && data.p.length === 3 && data.p.every(isNum) && allowed(from + 't', 1, 2) && !seatOf(from)) { const [x, y, z] = data.p.map(v => num(v, -2e4, 2e4) / 100); if (near(from, { x, z }) && Math.abs(y - m.y) < 2) addTrap(from, int(data.k, 0, 1), x, y, z, num(data.r, -700, 700) / 100); } }
       else if (type === 'open') {
         const d = s.drop; if (!d || data.n !== d.n || d.t < DROP.land || d.had.has(from) || d.had.size > 40 || !near(from, d)) return;
         d.had.add(from); net.send('share', { n: d.n }, from);
@@ -431,7 +461,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       return;
     }
     if (from !== hostId()) return;
-    if (type === 'bite') hooks.onBite(num(data.a, 0, 60), num(data.x, -200, 200), num(data.z, -200, 200));
+    if (type === 'bite') hooks.onBite(num(data.a, 0, 60), num(data.x, -200, 200), num(data.z, -200, 200), Number.isInteger(data.j) ? data.j : 0);
     else if (type === 'shot') { if (typeof data.f === 'string' && isNum(data.a)) hooks.onShot(num(data.a, 0, 200), num(data.x, -200, 200), num(data.z, -200, 200), data.f, nameOf(data.f)); }
     else if (type === 'frag') { if (typeof data.a === 'string' && typeof data.b === 'string' && allowed('frag', 1, 6)) hooks.onFrag(data.a === myId(), data.b === myId(), nameOf(data.a), nameOf(data.b), int(data.p, 0, 5000)); }
     else if (type === 'bang') {
@@ -460,7 +490,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     net.setWorld({
       g: s.g, ph: s.phase, w: s.wave, l: s.left, t: s.total, q: s.toSpawn, b: s.inWave ? -1 : Math.max(0, Math.round(s.between * 10)), sc: s.score,
       k: tallied(), d: doors.map(d => [d.open ? 1 : 0, Math.round(d.hp)]), i: items.state(), z: s.phase === PHASE.play ? zombies.snapshot() : [],
-      bo: s.bosses.map(b => [b.id, Math.max(1, Math.round(b.hp)), b.max]), bq: s.bossQueue,
+      bo: s.bosses.map(b => [b.id, Math.max(1, Math.round(b.hp)), b.max]), bq: s.bossQueue, tr: packTraps(s.traps, id => { const i = net.seatIndex(id); return i >= 0 && i < 63 ? i : 63; }),
       ad: s.drop ? [s.drop.n, Math.round(s.drop.x * 10), Math.round(s.drop.z * 10), Math.round(s.drop.t * 10), s.drop.kind, s.drop.end, [...s.drop.had].map(tag).filter(isNum)] : 0,
       ca: s.cars.map(c => [c.n, KINDS.indexOf(c.kind), Math.round(c.sx * 10), Math.round(c.sz * 10), Math.round(c.t * 10), Math.round(c.hp), Math.round(c.x * 100), Math.round(c.z * 100), Math.round(c.yaw * 1000), Math.round(c.v * 10), Math.round(c.steer * 1000), c.used ? 1 : 0, c.seats.map(id => (id ? tag(id) : -1))]),
     });
@@ -485,7 +515,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (Array.isArray(o.z)) { const z = o.z.filter(v => typeof v === 'string' && v.length <= 1024).slice(0, 2); zombies.applySnapshot(z); }
     s.bosses.length = 0; s.bossQueue = int(o.bq, 0, 2);
     if (Array.isArray(o.bo)) for (const b of o.bo.slice(0, 2)) if (Array.isArray(b) && Number.isInteger(b[0]) && isNum(b[1]) && isNum(b[2])) { const max = int(b[2], 100, 1e5), hp = int(b[1], 1, max); s.bosses.push({ id: b[0], hp, max }); zombies.setBoss(b[0], hp, max); }
-    readDrop(o.ad); readCars(o.ca);
+    readDrop(o.ad); readCars(o.ca); s.traps = unpackTraps(o.tr, MOST_TRAPS); for (const t of s.traps) t.by = t.seat < 63 ? net.idAt(t.seat) : null;
   });
   function readCars(a) {
     const seen = new Set();
@@ -525,7 +555,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (s.phase === PHASE.play) {
       if (s.isHost) { updateWaves(dt); checkOver(dt); }
       else if (!s.inWave) s.between = Math.max(0, s.between - dt);
-      updateDrop(dt); updateCars(dt);
+      updateDrop(dt); updateCars(dt); updateTraps(dt);
       zArgs.time = time; zArgs.difficulty = difficulty(); zArgs.aimers = aimers(); zArgs.tough = tough();
       if (s.phase === PHASE.play) zombies.update(dt, zArgs);
     }
