@@ -13,7 +13,7 @@ import { gunInDrop, tierOf } from './rarity.js';
 import { createNet } from './net.js';
 import { PVP, createSession, PHASE, isBossWave, bossName } from './session.js';
 import { createAirdrop, DROP } from './airdrop.js';
-import { CARS, KINDS, createCars, landed, place, touches } from './cars.js';
+import { CARS, KINDS, MOUNTS, createCars, gunnerOf, landed, mountOf, place, sitAt, touches } from './cars.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createInput } from './input.js';
@@ -118,14 +118,20 @@ async function boot() {
     scene, world, smoke: (x, y, z) => effects.beacon(x, y, z), onPlane: () => { if (state.mode === 'playing') { audio.plane(); hud.banner('Airdrop onderweg', 'Volg de oranje rook: munitie en medkits'); } },
     onLand: p => { if (state.mode !== 'menu') { effects.burst(p, 1.2); audio.thud(p); jolt(p, 0.35); } },
   });
+  const packdrop = createAirdrop({ // the crate with parts for a car
+    scene, world, upgrade: true, smoke: (x, y, z) => effects.beacon(x, y, z), onPlane: () => { if (state.mode === 'playing' && session.pack) { audio.plane(); hud.banner('Upgrade onderweg', `${CARS[session.pack.kind].up.title}, volg de oranje rook`); } },
+    onLand: p => { if (state.mode !== 'menu') { effects.burst(p, 1.2); audio.thud(p); jolt(p, 0.35); } },
+  });
+  const mount = { aim: { yaw: 0, pitch: 0 }, heat: 0, hot: false, next: 0 }, boost = { left: 1, on: false }; // the gun on the car this player sits in, and the bottles of the moped
   const cars = createCars({
     scene, world, quality, effects, audio,
+    aimOf(c) { const i = gunnerOf(c); if (i < 0) return null; if (ridden?.car === c && ridden.seat === i) return mount.aim; const m = session.mates.find(q => q.id === c.seats[i]); return m?.valid ? m : null; },
     async compile(o) { // shaders and textures ahead of time, a little per frame, so that nothing stops when the car arrives
       o.traverse(q => { if (q.isMesh) for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (q.material[k]) renderer.initTexture(q.material[k]); });
       const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const done = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(was); await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
     },
     onCrash: (c, k) => { session.crash(c, k); shake = Math.max(shake, Math.min(1, k / 14)); const safe = CARS[c.kind].open ? 8 : 11; if (k > safe) bitten(Math.round((k - safe) * 1.6), c.x - Math.sin(c.yaw) * 5, c.z - Math.cos(c.yaw) * 5); },
-    onPlane: c => { if (state.mode === 'playing') { audio.plane(); hud.banner(`Er komt een ${CARS[c.kind].name} aan`, 'Hij hangt aan de parachute, volg de oranje rook'); } },
+    onPlane: c => { if (state.mode !== 'playing') return; audio.plane(); const K = CARS[c.kind]; if (!K.many) hud.banner(`Er komt een ${K.name} aan`, 'Hij hangt aan de parachute, volg de oranje rook'); else if (session.cars.filter(q => q.kind === c.kind).length === 1) hud.banner(`${K.many} onderweg`, 'Ze hangen aan de parachute, volg de oranje rook'); },
   });
   /** Something heavy shakes the picture, less with distance. */
   let shake = 0; const jolt = (p, k) => { shake = Math.max(shake, k * Math.max(0, 1 - player.eye.distanceTo(p) / 26)); };
@@ -160,7 +166,7 @@ async function boot() {
   const local = { g: 0, look: player, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false, ff: true, wait: false };
   const session = createSession({
     net, zombies, items, safehouses, world, local, weapons: weapon.defs,
-    hooks: { onBite: (damage, x, z, jump) => { if (!jump || !startScare(jump, damage)) bitten(damage, x, z); }, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged },
+    hooks: { onBite: (damage, x, z, jump) => { if (!jump || !startScare(jump, damage)) bitten(damage, x, z); }, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged, onUpgrade: upgraded },
   });
   const coop = () => net.status === 'joined';
 
@@ -192,7 +198,7 @@ async function boot() {
   const hitList = [], victims = []; // zombies and players struck: [id, damage, part]
 
   function shoot() {
-    const def = weapon.def, pellets = def.pellets || 1, range = def.range || RANGE;
+    const def = weapon.def;
     state.shots++; state.fired++;
     origin.setFromMatrixPosition(camera.matrixWorld);
     right.setFromMatrixColumn(camera.matrixWorld, 0);
@@ -202,11 +208,15 @@ async function boot() {
     audio.shot(weapon.current);
     if (def.blast) { fireRocket(def); return; }
     if (def.arc) { shock(def); return; }
-    hitList.length = victims.length = 0;
+    bullets(def, weapon.spread());
+  }
+  /** Bullets from `origin` along `fwd`, drawn from `muzzle`: of the weapon in the hands, or of a gun on a car. */
+  function bullets(def, spread) {
+    const pellets = def.pellets || 1, range = def.range || RANGE; hitList.length = victims.length = 0;
     let anyHead = false, impacts = 0;
     const through = def.penetrate || 0;
     for (let i = 0; i < pellets; i++) {
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * weapon.spread();
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
       dir.copy(fwd).addScaledVector(right, Math.cos(a) * r).addScaledVector(upv, Math.sin(a) * r).normalize();
       const w = world.raycast(origin, dir, range, worldHit);
       const wall = w ? w.distance : range;
@@ -244,7 +254,7 @@ async function boot() {
       state.hits++;
       hud.hitmarker({ head: anyHead, kill: false });
       audio.hit(anyHead);
-      session.hit(hitList, fwd, weapon.current, undefined, undefined, victims);
+      session.hit(hitList, fwd, def.id, undefined, undefined, victims);
     }
   }
 
@@ -305,7 +315,7 @@ async function boot() {
       hitList.push([z.id, z === direct ? Math.max(B.damage, def.damage.body) : B.damage * (1 - 0.8 * d / B.radius), 0]);
     }
     hitList.sort((a, b) => b[1] - a[1]); hitList.length = Math.min(hitList.length, B.targets);
-    if (hitList.length || victims.length) { state.hits++; hud.hitmarker({ head: false, kill: false }); audio.hit(false); session.hit(hitList, dir.set(0, 1, 0), 'rpg', undefined, p, victims); }
+    if (hitList.length || victims.length) { state.hits++; hud.hitmarker({ head: false, kill: false }); audio.hit(false); session.hit(hitList, dir.set(0, 1, 0), def.id, undefined, p, victims); }
     const near = Math.hypot(player.pos.x - p.x, player.pos.y + 1 - p.y, player.pos.z - p.z);
     if (near < 3.6) bitten(Math.round(38 * (1 - near / 3.6)) + 2, p.x, p.z); // standing too close hurts
   }
@@ -550,7 +560,7 @@ async function boot() {
       else if (n.ref.kind === 'life' && state.lives >= MAX_LIVES) hud.feed('Je hebt al 3 extra levens', 0);
       else if (pointless(n.ref)) hud.feed(weapon.defs[n.ref.weapon].ammoless ? 'Die heb je al' : 'Je munitie is al vol', 0);
       else session.take(n.ref);
-    } else if (n.type === 'drop') { if (state.opening < 0) { state.opening = 0; state.healing = -1; } }
+    } else if (n.type === 'drop' || n.type === 'pack') { if (state.opening < 0) { state.opens = n; state.opening = 0; state.healing = -1; } }
     else if (n.type === 'door') session.toggleDoor(n.ref);
     else if (n.type === 'locker') openLocker();
     else if (n.type === 'station') useStation();
@@ -633,7 +643,7 @@ async function boot() {
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
-      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
+      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
     if (waits) player.alive = false;
@@ -806,10 +816,10 @@ async function boot() {
     if (state.mode === 'playing') followSession(dt);
     else if (state.wantsIn && session.phase === PHASE.play) enterGame();
 
-    if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 6 || session.cars.some(c => c.kind !== 'bike') ? 2 : session.wave >= 2 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['bike']); } }
+    if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 6 || session.cars.some(c => c.kind !== 'tomos') ? 2 : session.wave >= 2 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['tomos']); } }
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
-    if (state.mode !== 'paused') airdrop.update(dt, t, session.drop, session.hadDrop());
+    if (state.mode !== 'paused') { airdrop.update(dt, t, session.drop, session.hadDrop()); packdrop.update(dt, t, session.pack, false); mount.heat = Math.max(0, mount.heat - dt * MOUNTS.turret.cool); if (mount.heat < 0.3) mount.hot = false; }
     if (state.mode !== 'paused') traps.update(dt, session.traps, state.mode === 'menu');
     if (state.mode === 'playing') { stepScare(dt); stepDread(dt); } else endScare();
     safehouses.update(dt, camera); items.update(dt, t);
@@ -825,10 +835,10 @@ async function boot() {
   let carsAsked = 0, ridden = null, orbit = 0, orbitT = 0, camYaw = 0, hintT = 0; const at = new THREE.Vector3(), back = new THREE.Vector3(), chase = new THREE.Vector3(), bumped = new Map();
   function enterCar(q) {
     const first = !ridden; ridden = { car: q.car, seat: q.seat }; orbit = 0; camYaw = q.car.yaw; hintT = 5; world.ownCar = cars.local(q.car).mover; state.healing = state.opening = -1; hud.healProgress(null);
-    if (first) player.yaw = q.car.yaw; player.pitch = q.seat ? player.pitch : -0.12; chase.set(0, 0, 0); audio.door('close', player.pos);
+    if (first) player.yaw = q.car.yaw; player.pitch = q.seat ? player.pitch : mountOf(q.car, 0) ? -0.02 : -0.12; chase.set(0, 0, 0); audio.door('close', player.pos);
     const w = CARS[q.car.kind].words; outTarget.label = w ? w[2] : 'Uitstappen'; wheelTarget.label = w ? w[3] : 'Achter het stuur';
     if (!q.seat) hud.banner('', input.isTouch ? 'Duim naar voren is gas, springen is de handrem' : 'WASD: rijden. Spatie: handrem. E: ' + outTarget.label.toLowerCase());
-    else hud.banner('', 'Jij schiet, de bestuurder rijdt');
+    else hud.banner('', mountOf(q.car, q.seat) ? 'Jij bedient de turret' : 'Jij schiet, de bestuurder rijdt');
   }
   function leaveCar() { // also after dying, or when the car is gone
     if (!ridden) return; const c = ridden.car; ridden = null; world.ownCar = null; hud.setCar(null);
@@ -841,19 +851,39 @@ async function boot() {
     return null;
   }
   const carTarget = { type: 'car', ref: null, label: '' }, outTarget = { type: 'out', ref: null, label: 'Uitstappen' }, wheelTarget = { type: 'car', ref: null, label: 'Achter het stuur' };
+  /** The parts from the package are on the car. */
+  function upgraded(c) {
+    if (state.mode !== 'playing') return; const U = CARS[c.kind].up; end.set(c.x, c.y + 0.8, c.z); effects.burst(end, 0.8); audio.crash(end, 0.25); audio.pickup('life');
+    hud.banner(U.title, U.boost ? (input.isTouch ? 'Houd de vlamknop vast voor een boost' : 'Shift of klik: boost') : c.kind === 'pickup' ? 'Wie achterin stapt bedient hem, alleen kan de bestuurder ook schieten' : 'Rijd ze omver en klik om een raket te schieten'); if (ridden?.car === c && ridden.seat === 0 && U.mount) player.pitch = -0.02;
+  }
+  const pivot = new THREE.Vector3(), aimed = new THREE.Vector3();
+  /** The gun on the car: it points at whatever is in the middle of the picture. ahead: how far the own car is in front of the camera. */
+  function stepMount(t, live, c, def, ahead) {
+    camera.getWorldDirection(fwd); origin.copy(camera.position).addScaledVector(fwd, ahead); right.setFromMatrixColumn(camera.matrixWorld, 0); upv.setFromMatrixColumn(camera.matrixWorld, 1);
+    const w = world.raycast(origin, fwd, def.range, worldHit), far = w ? w.distance : def.range, e = rayBody(origin, fwd, far), d = Math.max(4, Math.min(e ? e.distance : far, 120)); aimed.copy(origin).addScaledVector(fwd, d).sub(cars.pivot(c, pivot)).normalize(); if (aimed.dot(fwd) < 0.5) aimed.copy(fwd);
+    mount.aim.yaw = Math.atan2(-aimed.x, -aimed.z); mount.aim.pitch = THREE.MathUtils.clamp(Math.asin(aimed.y), -0.6, 1.2);
+    if (!live || !input.fire || t < mount.next || mount.hot || state.healing >= 0) return; mount.next = t + def.interval; state.shots++; state.fired++; orbitT = 1.6;
+    cars.muzzle(c, aimed, muzzle); audio.shot(def.id); if (!def.blast) effects.enemyFlash(muzzle, aimed);
+    if (def.blast) { dir.copy(aimed); rockets.launch(muzzle, dir, muzzle, def); effects.backblast(muzzle, dir); shake = Math.max(shake, 0.35); }
+    else { mount.heat += def.heat; if (mount.heat >= 1) { mount.hot = true; audio.dry(); } bullets(def, def.spread * (1 + mount.heat)); shake = Math.max(shake, 0.1); }
+    cars.fired(c);
+  }
+  /** What the dashboard says about the gun or the bottles. */
+  const armOf = (def, t) => def ? { gun: true, label: def.blast ? (t < mount.next ? 'Raket laden' : 'Raket klaar') : mount.hot ? 'Oververhit' : 'Turret', level: def.blast ? 1 - Math.max(0, mount.next - t) / def.interval : 1 - Math.min(1, mount.heat), warn: !def.blast && mount.hot } : null;
+
   /** Whoever stands in the way: the host does the damage, the driver feels the blow. */
   function bumpInto(c, t) {
     if (Math.abs(c.v) < 2.5) return;
     for (const z of zombies.list) {
       if (!z.alive || Math.abs(z.pos.y - c.y) > 1.6 || (bumped.get(z.id) || -9) > t || !touches(c, z.pos.x, z.pos.z, 0.35 * (z.girth || 1) + 0.25)) continue;
       bumped.set(z.id, t + 0.5); end.set(z.pos.x, z.pos.y + 1, z.pos.z); effects.puff(end); effects.puff(end); const k = Math.min(1, Math.abs(c.v) / 18); audio.bump(end, k); shake = Math.max(shake, 0.1 + 0.3 * k * (z.type === 'boss' ? 2 : 1));
-      cars.slow(c, (z.type === 'boss' ? 0.15 : z.type === 'brute' ? 0.7 : 0.95) * (CARS[c.kind].two ? 0.9 : 1));
+      cars.slow(c, (c.up && CARS[c.kind].up.nose && c.v > 0 ? (z.type === 'boss' ? 0.5 : 0.985) : z.type === 'boss' ? 0.15 : z.type === 'brute' ? 0.7 : 0.95) * (CARS[c.kind].two ? 0.9 : 1));
     }
     if (bumped.size > 60) bumped.clear();
   }
   function chaseCamera(c, dt) {
-    const K = CARS[c.kind]; if ((orbitT -= dt) <= 0 && Math.abs(c.v) > 2) orbit *= Math.exp(-2.5 * dt); camYaw += Math.atan2(Math.sin(c.yaw - camYaw), Math.cos(c.yaw - camYaw)) * (1 - Math.exp(-7 * dt));
-    const yaw = camYaw + orbit, pitch = Math.min(0.35, player.pitch), cp = Math.cos(pitch); at.set(c.x, c.y + 1.5, c.z); back.set(Math.sin(yaw) * cp, -Math.sin(pitch) + 0.2, Math.cos(yaw) * cp).normalize();
+    const K = CARS[c.kind], armed = mountOf(c, 0); if ((orbitT -= dt) <= 0 && Math.abs(c.v) > 2) orbit *= Math.exp(-2.5 * dt); camYaw += Math.atan2(Math.sin(c.yaw - camYaw), Math.cos(c.yaw - camYaw)) * (1 - Math.exp(-7 * dt));
+    const yaw = camYaw + orbit, pitch = Math.min(0.35, player.pitch), cp = Math.cos(pitch); at.set(c.x, c.y + (armed ? K.up.at[1] + 0.35 : 1.5), c.z); back.set(Math.sin(yaw) * cp, -Math.sin(pitch) + 0.2, Math.cos(yaw) * cp).normalize();
     const far = K.eye[0] + Math.min(1.2, Math.abs(c.v) * 0.045), w = world.raycast(at, back, far + 0.3, worldHit), d = w ? Math.max(1.2, w.distance - 0.3) : far; chase.x = d < chase.x || !chase.x ? d : chase.x + (d - chase.x) * (1 - Math.exp(-5 * dt));
     camera.position.copy(at).addScaledVector(back, chase.x); camera.position.y = Math.max(camera.position.y, world.heightAt(camera.position.x, camera.position.z) + 0.35);
     camera.rotation.set(pitch - 0.1, yaw, -c.steer * Math.min(1, Math.abs(c.v) / 15) * 0.06); const f = baseFov * (1 + 0.16 * Math.min(1, Math.abs(c.v) / 30)); if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); }
@@ -862,17 +892,18 @@ async function boot() {
   /** Behind the wheel: this replaces everything else in stepPlayer. */
   function stepDriver(dt, t, live, look, use, med) {
     const c = ridden.car, K = CARS[c.kind]; orbit = THREE.MathUtils.clamp(orbit + (live ? look.dx : 0), -3.1, 3.1); player.pitch = THREE.MathUtils.clamp(player.pitch + (live ? look.dy : 0), -0.9, 0.3); if (look.dx || look.dy) orbitT = 1.6;
-    cars.drive(c, dt, live ? input.move.y : 0, live ? input.move.x : 0, live && input.hold); bumpInto(c, t);
+    const gun = mountOf(c, 0), jet = c.up && K.up.boost; if (jet) { const want = live && c.hp > 0 && (input.boost || input.fire); boost.on = want && boost.left > (boost.on ? 0 : 0.12); boost.left = Math.max(0, Math.min(1, boost.left + dt * (boost.on ? -1 / 2.8 : 1 / 6))); if (boost.on && t > (boost.heard || 0)) { boost.heard = t + 0.28; audio.jet(); shake = Math.max(shake, 0.12); } } else boost.on = false;
+    cars.drive(c, dt, live ? input.move.y : 0, live ? input.move.x : 0, live && input.hold, boost.on); bumpInto(c, t);
     place(c, K.seats[0], at); player.yaw = c.yaw + orbit; player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at);
     if (live && med) startMedkit(); if (state.healing >= 0) { state.healing += dt; if (state.healing >= MEDKIT_TIME) { state.healing = -1; state.medkits--; player.heal(MEDKIT_HEAL); audio.heal(); hud.healProgress(null); } else hud.healProgress(state.healing / MEDKIT_TIME); }
-    chaseCamera(c, dt); if (weapon.object) weapon.object.visible = false;
+    chaseCamera(c, dt); if (weapon.object) weapon.object.visible = false; if (gun) { stepMount(t, live, c, gun, 0.3); hud.setSpread(6); hud.setAds(0); }
     target = outTarget; hud.setPrompt(input.isTouch || (hintT -= dt) > 0 || Math.abs(c.v) < 2 ? outTarget.label : null); hud.setHealth(Math.ceil(player.health)); hud.setCompass(player.yaw); mark();
-    hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: true, name: K.title }); if (live && use) useNearest(outTarget);
+    hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: true, name: K.title, arm: jet ? { boost: true, label: 'Boost', level: boost.left, warn: boost.left < 0.12 } : armOf(gun, t) }); if (live && use) useNearest(outTarget);
   }
   /** The arrow to the airdrop, or to a car nobody has touched yet. */
   function mark() {
     let q = null, bd = 1e9; const see = (x, z) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; q = { x, z }; } };
-    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (!q) { hud.setMark(null); return; }
+    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if (!q) { hud.setMark(null); return; }
     const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
   }
 
@@ -894,6 +925,7 @@ async function boot() {
 
     if (input.consume('pause')) { pause(); if (state.mode !== 'playing') return; }
     const use = input.consume('use'), med = input.consume('medkit'), rel = input.consume('reload'), jump = input.consume('jump'), bear = input.consume('bear'), spike = input.consume('spike');
+    const gun = ridden ? mountOf(ridden.car, ridden.seat) : null; // standing at the turret
     const melee = input.consume('melee'), heavy = input.consume('heavy');
     const next = input.consume('next'), prev = input.consume('prev');
     let slot = -1;
@@ -904,12 +936,12 @@ async function boot() {
       if (nextRocket && t > nextRocket) { nextRocket = 0; if (weapon.def.blast && !weapon.mag) reloadUntil = t + 0.5; } // the RPG loads itself again
       if (med) startMedkit(); if (bear) putTrap(0); if (spike) putTrap(1);
       let swapped = false;
-      if (slot >= 0) swapped = weapon.slots[slot] && weapon.slots[slot] !== weapon.current && weapon.select(slot);
+      if (gun) { /* both hands on the grips */ } else if (slot >= 0) swapped = weapon.slots[slot] && weapon.slots[slot] !== weapon.current && weapon.select(slot);
       else if (next || prev) swapped = weapon.next(next ? 1 : -1);
       if (swapped) { audio.swap(); trigger = false; reloadUntil = 0; wantMelee = null; }
       const axe = weapon.def.melee;
       if (axe) input.dropAds(); // That button swings; nothing to aim along.
-      if (state.healing < 0) {
+      if (state.healing < 0 && !gun) {
         if (melee) askMelee(axe ? 'light' : 'stab', t);
         if (heavy && axe) askMelee('heavy', t);
         if (axe && input.fire && !wantMelee) askMelee('light', t);
@@ -919,15 +951,15 @@ async function boot() {
     const healing = state.healing >= 0;
     cmd.x = live ? input.move.x : 0; cmd.y = live ? input.move.y : 0;
     cmd.jump = live && jump; cmd.crouch = live && !!input.crouch;
-    cmd.ads = live && !!input.ads && !weapon.def.melee && !weapon.attacking && !weapon.reloading && !weapon.swapping && !healing;
+    cmd.ads = live && !gun && !!input.ads && !weapon.def.melee && !weapon.attacking && !weapon.reloading && !weapon.swapping && !healing;
     cmd.factor = weapon.def.moveFactor || 1;
-    const pull = live && !!input.fire && !weapon.def.melee, firing = pull && !healing && (weapon.def.auto || !trigger);
+    const pull = live && !gun && !!input.fire && !weapon.def.melee, firing = pull && !healing && (weapon.def.auto || !trigger);
     if (!pull) trigger = false;
     sprintBlock = firing || weapon.attacking ? 0.25 : sprintBlock - dt;
     cmd.sprint = live && !!input.sprint && sprintBlock <= 0 && !weapon.reloading && !healing;
     if (ridden) { // standing in the back, or up through the roof: the car carries the player along
       const c = ridden.car, turned = c.yaw - camYaw; camYaw = c.yaw; if (Math.abs(turned) < 1) player.yaw += turned; cmd.sprint = false;
-      place(c, CARS[c.kind].seats[ridden.seat], at); player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at); hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: false, name: CARS[c.kind].title });
+      sitAt(c, ridden.seat, at, player.yaw); player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at); hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: false, name: CARS[c.kind].title, arm: armOf(gun, t) });
     } else { player.update(dt, cmd); makeRoom(dt); }
 
     if (firing && !weapon.swapping && !weapon.attacking) {
@@ -952,19 +984,20 @@ async function boot() {
     setFov(player.alive ? weapon.aim : 0);
     player.applyCamera(0);
     if (shake > 0.002) { shake *= Math.exp(-5 * dt); camera.rotation.z += Math.sin(t * 47) * 0.03 * shake; camera.rotation.x += Math.sin(t * 61) * 0.022 * shake; camera.updateMatrixWorld(true); }
-    if (weapon.object) weapon.object.visible = player.alive;
+    if (weapon.object) weapon.object.visible = player.alive && !gun; if (gun) stepMount(t, live, ridden.car, gun, 0.9);
 
     // What can be used from here; supplies on the ground are picked up by walking over them.
     if (live) {
       camera.getWorldDirection(dir);
       target = items.nearest(player.eye, dir);
       const d = session.drop, off = d && d.t >= DROP.land && !session.hadDrop() ? Math.hypot(d.x - player.pos.x, d.z - player.pos.z) : 99, by = off < 2.6 && Math.abs(player.pos.y + 0.6 - airdrop.pos.y) < 2;
-      if (by && (!target || target.type !== 'item')) target = dropTarget; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
+      const u = session.pack, crate = u && u.t >= DROP.land && Math.hypot(u.x - player.pos.x, u.z - player.pos.z) < 2.6 && Math.abs(player.pos.y + 0.6 - packdrop.pos.y) < 2 ? packTarget : by ? dropTarget : null;
+      if (crate && !ridden && (!target || target.type !== 'item')) target = crate; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
       if (ridden) { target = ridden.car.seats[0] ? outTarget : wheelTarget; wheelTarget.ref = ridden.car; }
       if (state.opening >= 0) {
-        if (!by) { state.opening = -1; hud.healProgress(null); }
-        else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); session.openDrop(); }
-        else hud.healProgress(state.opening, 'Airdrop openen');
+        if (!crate || crate !== state.opens) { state.opening = -1; hud.healProgress(null); }
+        else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); if (crate === packTarget) session.openPack(); else session.openDrop(); }
+        else hud.healProgress(state.opening, crate.label);
       }
       hud.setPrompt(ridden && !input.isTouch && (hintT -= dt) < 0 && Math.abs(ridden.car.v) > 2 ? null : labelOf(target), target?.type === 'item' ? target.ref.tier : null);
       if (use) useNearest(target);
@@ -980,12 +1013,12 @@ async function boot() {
     hud.setAmmo(weapon.mag, weapon.reserve, weapon.reloading, weapon.def.magSize);
     if (input.isTouch) hud.setMelee(!weapon.def.melee && !!weapon.def.attacks?.stab, !!weapon.def.melee);
     hud.setHealth(watching ? watching.health : Math.ceil(player.health));
-    hud.setSpread(weapon.spread() / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * viewH / 2);
-    hud.setAds(player.alive ? weapon.aim : 1);
+    hud.setSpread(gun ? 5 : weapon.spread() / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * viewH / 2);
+    hud.setAds(player.alive ? (gun ? 0 : weapon.aim) : 1);
     hud.setCompass(player.yaw);
     mark();
   }
-  const dropTarget = { type: 'drop', ref: null, label: 'Airdrop openen' }, bars = [];
+  const dropTarget = { type: 'drop', ref: null, label: 'Airdrop openen' }, packTarget = { type: 'pack', ref: null, label: 'Upgrade openen' }, bars = [];
   let reloadUntil = 0;
   const SLOTS = ['slot1', 'slot2', 'slot3'];
   let trigger = false; // Holds back semi-automatic weapons until the button is released.
@@ -1057,6 +1090,7 @@ async function boot() {
     const q = player;
     me.g = local.g; me.p[0] = Math.round(q.pos.x * 100); me.p[1] = Math.round(q.pos.y * 100); me.p[2] = Math.round(q.pos.z * 100);
     me.r[0] = Math.round(Math.atan2(Math.sin(q.yaw), Math.cos(q.yaw)) * 1000); me.r[1] = Math.round(q.pitch * 1000);
+    if (ridden && mountOf(ridden.car, ridden.seat)) { me.r[0] = Math.round(mount.aim.yaw * 1000); me.r[1] = Math.round(mount.aim.pitch * 1000); }
     me.v[0] = Math.round(q.velocity.x * 10); me.v[1] = Math.round(q.velocity.z * 10);
     me.c = q.crouch > 0.5 ? 1 : 0; me.x = weapon.aim > 0.5 ? 1 : 0; me.w = weapon.current; me.f = state.fired; me.k = state.swings * 4 + swinging;
     me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0; me.i = state.ff ? 1 : 0; me.o = local.wait ? 1 : 0;
@@ -1075,14 +1109,17 @@ async function boot() {
       const o = avatarArgs;
       o.name = m.name; o.color = m.color; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
       o.vx = m.vx; o.vz = m.vz; o.weapon = weapon.defs[m.weapon] ? m.weapon : 'rifle'; o.ads = m.ads; o.alive = m.alive; o.down = !m.alive;
-      m.sits = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = place(c, CARS[c.kind].seats[i], m.place ||= new THREE.Vector3()); o.hide = i === 0 && !CARS[c.kind].open; o.mate = ridden?.car === c; o.rider = cars.rider(c, i, m.rider ||= {}); } }
-      o.seat = m.sits; if (!m.sits) { o.hide = o.mate = false; o.rider = null; }
+      m.sits = m.gun = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = sitAt(c, i, m.place ||= new THREE.Vector3(), m.yaw); m.gun = mountOf(c, i); m.car = c; o.hide = i === 0 && !CARS[c.kind].open; o.mate = ridden?.car === c; o.rider = cars.rider(c, i, m.rider ||= {}); } }
+      o.seat = m.sits; o.bare = !!m.gun; if (!m.sits) { o.hide = o.mate = false; o.rider = null; }
       avatars.set(m.id, o);
       const pace = Math.hypot(m.vx, m.vz); if (m.alive && !m.sits && !m.climb && pace > 1 && state.mode !== 'menu') { // the feet of the others
         m.walked = (m.walked || 0) + pace * dt; if (m.walked > (pace > 5.2 ? 2.5 : 1.9)) { m.walked = 0; const s = world.collide(chest.set(m.x, m.y + 0.05, m.z), 0.1, 0.5); if (m.y - s.floorY < 0.3) audio.remoteStep(s.surface || 'dirt', chest, pace > 5.2); }
       }
       const seenShots = shotsSeen.get(m.id);
-      if (seenShots !== undefined && m.shots > seenShots && m.alive && state.mode !== 'menu') {
+      if (seenShots !== undefined && m.shots > seenShots && m.alive && m.gun && state.mode !== 'menu') { // the gun on their car
+        const def = m.gun; dir.set(-Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), -Math.cos(m.yaw) * Math.cos(m.pitch)); cars.muzzle(m.car, dir, muzzle); cars.fired(m.car); audio.remoteShot(def.id, muzzle); effects.enemyFlash(muzzle, dir);
+        if (def.blast) { rockets.launch(muzzle, dir, muzzle, def, m.id); effects.backblast(muzzle, dir); } else { const w = world.raycast(muzzle, dir, 160, worldHit); end.copy(muzzle).addScaledVector(dir, w ? w.distance : 160); effects.tracer(muzzle, end, false); }
+      } else if (seenShots !== undefined && m.shots > seenShots && m.alive && state.mode !== 'menu') {
         avatars.fire(m.id);
         if (!avatars.muzzle(m.id, muzzle)) muzzle.set(m.x, m.y + 1.4, m.z);
         audio.remoteShot(o.weapon, muzzle);
@@ -1217,7 +1254,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = {
-    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

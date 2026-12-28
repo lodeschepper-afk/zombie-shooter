@@ -18,26 +18,26 @@ function carbon(weave) {
   return m;
 }
 
-/** The stickers of the dirt bike: left and right side next to each other in the lower half, the number plate in the upper one. */
-function decal() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const x = c.getContext('2d'), GREEN = '#35b51e', BLACK = '#101112';
-  x.fillStyle = '#eceeed'; x.fillRect(0, 0, 1024, 512);
-  const at = (side, z, y) => { const u = (z + 0.95) / 1.9 * 512; return [side ? 1024 - u : u, 512 - (y - 0.4) / 0.7 * 256]; };
-  const shape = (color, pts) => { for (const s of [0, 1]) { x.fillStyle = color; x.beginPath(); for (const [z, y] of pts) x.lineTo(...at(s, z, y)); x.fill(); } };
-  shape(GREEN, [[-0.45, 1.05], [0.24, 1.05], [0.24, 0.93], [-0.1, 0.78], [-0.45, 0.86]]); shape(BLACK, [[-0.45, 0.86], [-0.1, 0.78], [0.24, 0.93], [0.24, 0.89], [-0.1, 0.745], [-0.45, 0.825]]);
-  shape(BLACK, [[-0.36, 0.95], [-0.05, 0.9], [-0.02, 0.92], [-0.34, 0.975]]); shape(GREEN, [[-0.4, 0.78], [-0.12, 0.7], [-0.1, 0.62], [-0.4, 0.62]]);
-  shape(GREEN, [[0.2, 0.5], [0.36, 0.5], [0.3, 0.95], [0.2, 0.95]]); shape(BLACK, [[0.36, 0.5], [0.385, 0.5], [0.325, 0.95], [0.3, 0.95]]);
-  x.fillStyle = BLACK; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'italic 700 78px "Barlow Condensed", "Arial Narrow", sans-serif'; for (const s of [0, 1]) x.fillText('5', ...at(s, 0.5, 0.765));
-  x.fillStyle = GREEN; x.fillRect(300, 0, 424, 62); x.fillStyle = BLACK; x.fillRect(300, 62, 424, 6); x.font = '700 150px "Barlow Condensed", "Arial Narrow", sans-serif'; x.fillText('5', 512, 128);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+/** The red paint of the moped in another colour, `tint` in linear light. */
+function painted(m, tint) {
+  const t = { value: new THREE.Color(tint) };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uTint = t; s.fragmentShader = 'uniform vec3 uTint;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      float rd = diffuseColor.r; diffuseColor.rgb = mix(diffuseColor.rgb, uTint * (rd * 1.6 + .12), smoothstep(.45, .85, (rd - max(diffuseColor.g, diffuseColor.b)) / max(rd, .02)));`);
+  };
+  m.customProgramCacheKey = () => 'moped'; return m;
+}
+/** Cables between the bars and the frame: the upper end turns along with the fork, the lower end stays. */
+function cables(m, turn) {
+  const more = m.onBeforeCompile; m.onBeforeCompile = (s) => {
+    more(s); s.uniforms.uTurn = turn; s.vertexShader = 'uniform float uTurn;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      { vec3 ax = vec3(${RAKE.toArray().map((v) => v.toFixed(4)).join()}), hp = vec3(${HEAD.toArray().map((v) => v.toFixed(4)).join()}), v = transformed - hp; float an = uTurn * smoothstep(.55, 1.05, transformed.y), c = cos(an); transformed = hp + v * c + cross(ax, v) * sin(an) + ax * dot(ax, v) * (1. - c); }`);
+  };
+  m.customProgramCacheKey = () => 'moped cable'; return m;
 }
 
-function materials(kind, tex) {
-  if (kind === 'bike') return {
-    white: new P({ color: 0xe4e6e5, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.2, side: THREE.DoubleSide }), green: new P({ color: 0x1f9a10, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.2, side: THREE.DoubleSide }),
-    decal: new P({ map: decal(), roughness: 0.36, clearcoat: 0.7, clearcoatRoughness: 0.12, side: THREE.DoubleSide }), metal: new M({ color: 0x85888a, roughness: 0.42, metalness: 0.9 }), rim: new M({ color: 0xb9bcbe, roughness: 0.3, metalness: 0.9 }),
-    dark: new M({ color: 0x141516, roughness: 0.5, metalness: 0.35 }), copper: new M({ color: 0x8a5a2c, roughness: 0.42, metalness: 0.85 }), rubber: new M({ color: 0x15140f, roughness: 0.93 }), seat: new M({ color: 0x121212, roughness: 0.8 }),
-  };
+const PAINTS = [0xb0160c, 0x1c4f8c, 0xc9820e]; // red, blue and orange-yellow, so that three mopeds are told apart
+function materials(kind, tex, slot) {
   if (kind === 'rs6') return {
     paint: new P({ color: 0x3f4447, roughness: 0.42, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.035 }), // solid grey
     carbon: carbon(), gloss: new P({ color: 0x08090a, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 }), black: new M({ color: 0x0f1011, roughness: 0.62 }),
@@ -48,6 +48,7 @@ function materials(kind, tex) {
     red: new M({ color: 0x7a0705, roughness: 0.3, emissive: 0xff1408, emissiveIntensity: 1.1 }), drl: new M({ color: 0xffffff, roughness: 0.3, emissive: 0xe6f1ff, emissiveIntensity: 3.2 }),
   };
   const t = (n, srgb) => tex(n, srgb), full = (n, o) => new M({ map: t(n + '_d', true), roughnessMap: t(n + '_arm'), metalnessMap: t(n + '_arm'), normalMap: t(n + '_n'), roughness: 1, metalness: 1, ...o });
+  if (kind === 'tomos') { const turn = { value: 0 }, paint = PAINTS[slot % PAINTS.length]; return { main: painted(full('tomos_main'), paint), motor: painted(full('tomos_motor'), paint), wheel: full('tomos_wheel'), cable: cables(painted(full('tomos_main'), paint), turn), turn }; }
   return {
     paint: new P({ color: 0x3f1410, roughness: 0.45, metalness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.16 }), // dark red, a little dull from the desert
     parts: full('parts'), wheel: full('wheel'), inside: full('inside'), glass: new P({ color: 0x0a1012, roughness: 0.04, transparent: true, opacity: 0.62, depthWrite: false }),
@@ -69,23 +70,25 @@ function unpack(g, q) {
   g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
 }
 
-const HEAD = new THREE.Vector3(0, 1.13, -0.225), RAKE = new THREE.Vector3(0, Math.cos(0.5), Math.sin(0.5)); // where the fork of the bike turns
-/** The dirt bike: one set of parts, a fork that turns with the wheel in it, and two wheels of different size. */
-function bike(h, group, body, wheels) {
+const HEAD = new THREE.Vector3(0, 0.85, -0.392), RAKE = new THREE.Vector3(0, Math.cos(0.398), Math.sin(0.398)); // where the fork of the moped turns
+/** The moped: a fork that turns with the wheel in it, and two wheels. */
+function moped(h, group, body, wheels, mats) {
   const pivot = new THREE.Group(), fork = new THREE.Group(); pivot.position.copy(HEAD); fork.position.copy(HEAD).negate(); pivot.add(fork); body.add(pivot);
-  const wheel = (to, [z, y], R) => { const spin = new THREE.Group(); spin.position.set(0, y, z); to.add(spin); wheels.push({ spin, x: 1, front: false, k: h.axle.R / R }); return spin; };
-  const to = { body, steer: fork, wf: wheel(fork, h.axle.f, h.axle.R), wr: wheel(body, h.axle.r, h.axle.Rr) };
-  return { to, turn: (a) => pivot.quaternion.setFromAxisAngle(RAKE, -a) };
+  const wheel = (to, [z, y]) => { const spin = new THREE.Group(); spin.position.set(0, y, z); to.add(spin); wheels.push({ spin, x: 1, front: false, k: 1 }); return spin; };
+  const to = { body, cable: body, steer: fork, wf: wheel(fork, h.axle.f), wr: wheel(body, h.axle.r) };
+  return { to, turn: (a) => { pivot.quaternion.setFromAxisAngle(RAKE, -a); mats.turn.value = -a; } };
 }
 
-/** { group, body, wheels: [front left, front right, rear left, rear right] each { turn, spin }, size, axle, red }: `body` is what leans, `red` the material of the brake lights. The bike has two wheels and `turn(angle)` for its fork. */
-export async function loadCar(kind, low, anisotropy = 4) {
-  const loader = new THREE.TextureLoader(), wait = [], tex = (n, srgb) => { let done; wait.push(new Promise((r) => { done = r; })); const t = loader.load(DIR + n + '.webp', done, undefined, done); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy; return t; };
-  const buf = await fetchBinary(`${DIR}${kind}_${low && kind !== 'bike' ? 1 : 0}.json`), L = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, L))), at = 4 + L;
-  const mats = materials(kind, tex), group = new THREE.Group(), body = new THREE.Group(), wheels = []; group.name = kind; group.add(body);
-  const two = kind === 'bike' ? bike(h, group, body, wheels) : null; if (!two) for (const [x, z] of [[-1, 'f'], [1, 'f'], [-1, 'r'], [1, 'r']]) { const turn = new THREE.Group(), side = new THREE.Group(), spin = new THREE.Group(); turn.position.set(x * h.axle.x, h.axle[z][1], h.axle[z][0]); if (x < 0) side.rotation.y = Math.PI; turn.add(side); side.add(spin); group.add(turn); wheels.push({ turn, spin, side, x, front: z === 'f' }); }
+const files = new Map(), pictures = new Map(); // shared by the mopeds
+/** { group, body, wheels: [front left, front right, rear left, rear right] each { turn, spin }, size, axle, red }: `body` is what leans, `red` the material of the brake lights. slot: which of several of the same kind, for its colour. A moped has two wheels and `turn(angle)` for its fork. */
+export async function loadCar(kind, low, anisotropy = 4, slot = 0) {
+  const loader = new THREE.TextureLoader(), wait = [], tex = (n, srgb) => { const has = pictures.get(n); if (has) return has; let done; wait.push(new Promise((r) => { done = r; })); const t = loader.load(DIR + n + '.webp', done, undefined, done); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy; pictures.set(n, t); return t; };
+  const file = `${DIR}${kind}_${low ? 1 : 0}.json`; if (!files.has(file)) files.set(file, fetchBinary(file).then((buf) => ({ buf, geo: new Map() })).catch((e) => { files.delete(file); throw e; }));
+  const { buf, geo } = await files.get(file), L = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, L))), at = 4 + L;
+  const mats = materials(kind, tex, slot), group = new THREE.Group(), body = new THREE.Group(), wheels = []; group.name = kind; group.add(body);
+  const two = kind === 'tomos' ? moped(h, group, body, wheels, mats) : null; if (!two) for (const [x, z] of [[-1, 'f'], [1, 'f'], [-1, 'r'], [1, 'r']]) { const turn = new THREE.Group(), side = new THREE.Group(), spin = new THREE.Group(); turn.position.set(x * h.axle.x, h.axle[z][1], h.axle[z][0]); if (x < 0) side.rotation.y = Math.PI; turn.add(side); side.add(spin); group.add(turn); wheels.push({ turn, spin, side, x, front: z === 'f' }); }
   for (const q of h.lods.flat()) {
-    const g = unpack(geometry(buf, at, q), q), m = mats[q.mat], add = (to) => { const o = new THREE.Mesh(g, m); o.castShadow = !m.transparent; o.receiveShadow = true; if (m.transparent) o.renderOrder = 2; to.add(o); };
+    const g = geo.get(q.group + q.mat) || unpack(geometry(buf, at, q), q), m = q.group === 'cable' ? mats.cable : mats[q.mat], add = (to) => { const o = new THREE.Mesh(g, m); o.castShadow = !m.transparent; o.receiveShadow = true; if (m.transparent) o.renderOrder = 2; to.add(o); }; geo.set(q.group + q.mat, g);
     if (two) add(two.to[q.group]); else if (q.group === 'body') add(body); else for (const w of wheels) add(q.group === 'hub' ? w.side : w.spin);
   }
   await Promise.all(wait);

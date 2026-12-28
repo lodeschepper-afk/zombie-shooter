@@ -130,7 +130,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       drawTag(a, String(st.name || 'Speler').slice(0, 14), a.tint);
       arm(a, typeof st.weapon === 'string' ? st.weapon : 'rifle');
       const p = a.raw || (a.raw = {}), x = num(st.x, -500, 500, p.x || 0), y = num(st.y, -50, 100, p.y ?? world.heightAt(x, 0)), z = num(st.z, -500, 500, p.z || 0), yaw = num(st.yaw, -1e4, 1e4), pitch = num(st.pitch, -1.5, 1.5);
-      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb; a.seat = st.seat || null; a.rider = st.rider || null; a.self = !!st.self; a.hide = !!st.hide; a.mate = !!st.mate;
+      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb; a.seat = st.seat || null; a.rider = st.rider || null; a.self = !!st.self; a.hide = !!st.hide; a.mate = !!st.mate; a.bare = !!st.bare;
       const vx = num(st.vx, -12, 12), vz = num(st.vz, -12, 12);
       if (p.x === x && p.y === y && p.z === z && p.yaw === yaw && p.pitch === pitch && a.buf.length) return;
       const jump = !a.fresh && Math.hypot(x - p.x, z - p.z) > 5; p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.pitch = pitch;
@@ -170,7 +170,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         if (n && t >= s.t) { const k = clamp((t - s.t) / Math.max(n.t - s.t, 1e-3), 0, 1); at.set(s.x + (n.x - s.x) * k, s.y + (n.y - s.y) * k, s.z + (n.z - s.z) * k); yaw = s.yaw + wrap(n.yaw - s.yaw) * k; pitch = s.pitch + (n.pitch - s.pitch) * k; }
         else { const k = clamp(t - s.t, 0, 0.2); at.set(s.x + s.vx * k, s.y, s.z + s.vz * k); yaw = s.yaw; pitch = s.pitch; }
 
-        e.root.visible = e.gun.visible = !a.hide || a.down;
+        e.root.visible = !a.hide || a.down; e.gun.visible = e.root.visible && !a.bare;
         if (a.wantDown && !a.down) { a.down = true; e.die(null, 'body'); }
         else if (!a.wantDown && a.down) { start(a, a.raw); }
         if (a.down) {

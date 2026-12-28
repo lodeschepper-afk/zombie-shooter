@@ -210,6 +210,8 @@ export function createInput(canvas, { sensitivity = 1 } = {}) {
     get fire() { return fireDown || latch > 0; },
     get ads() { return adsMouse || adsToggle; },
     get sprint() { return (held.has('run') && move.y > 0) || touchRun; },
+    /** The bottles of the moped: Shift, or the button with the flame. */
+    get boost() { return held.has('run') || [...touches.values()].some(t => t.act === 'boost'); },
     /** The jump button is being held: the handbrake of a car. */
     get hold() { return held.has('space') || [...touches.values()].some(t => t.act === 'jump'); },
     get crouch() { return crouchToggle || held.has('duck'); },

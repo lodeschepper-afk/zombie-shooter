@@ -270,7 +270,7 @@ const RECIPES = {
     metal(a, sr, 0, 310 + rnd() * 30, 0.4, 0.05); tone(a, sr, { amp: 0.8, f0: 130, f1: 80, decay: 0.05 }); noise(a, sr, { amp: 0.7, decay: 0.01, lp0: 4000 });
   }), sr)],
   // engines: loops of whole cycles, one low and calm, one under load; the play speed follows the revs
-  single: [1, sr => engine(sr, 40, 1, [1], 0.05, 125, 1.7, 0.3)], singleLoad: [1, sr => engine(sr, 40, 1, [1], 0.05, 185, 3, 0.65)], // the dirt bike
+  single: [1, sr => engine(sr, 40, 1, [1], 0.05, 125, 1.7, 0.3)], singleLoad: [1, sr => engine(sr, 40, 1, [1], 0.05, 185, 3, 0.65)], // the moped
   v8: [1, sr => engine(sr, 20, 8, [1, 0.72, 0.95, 0.6, 1.06, 0.8, 0.88, 0.66], 0.05, 82, 0.9)], v8Load: [1, sr => engine(sr, 20, 8, [1, 0.75, 1, 0.68, 1.05, 0.85, 0.94, 0.7], 0.05, 130, 3.2, 0.5)],
   four: [1, sr => engine(sr, 20, 4, [1, 0.8, 0.94, 0.86], 0.09, 105, 1.1, 0.22)], fourLoad: [1, sr => engine(sr, 20, 4, [1, 0.84, 0.97, 0.88], 0.08, 160, 2.6, 0.6)],
   hit: [2, sr => finish(make(sr, 0.12, a => { tone(a, sr, { amp: 1, f0: 900, f1: 520, sweep: 0.01, decay: 0.016 }); noise(a, sr, { amp: 1.2, decay: 0.006, lp0: 6000, hp: 800 }); }), sr)],
@@ -316,7 +316,7 @@ const RECIPES = {
 };
 
 const HALF = new Set(['shriek', 'hiss', 'breath', 'groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'plane', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
-const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg', shotgun: 'shotShotgun', lightning: 'shotLightning' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95, shotgun: 0.95, lightning: 0.8 };
+const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg', shotgun: 'shotShotgun', lightning: 'shotLightning', turret: 'shotHeavy', launcher: 'shotRpg' }, SHOT_GAIN = { turret: 0.62, launcher: 0.9, rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95, shotgun: 0.95, lightning: 0.8 };
 const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
 const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
 const PICKUP = { medkit: 'heal', life: 'life', ammo: 'ammo', weapon: 'gunUp' };
@@ -489,16 +489,18 @@ export function createAudio({ context } = {}) {
       if (!v) {
         const out = ctx.createGain(), f = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null, w = ctx.createGain(); f.type = 'lowpass'; w.gain.value = 0.12; out.connect(f); let last = f; if (pan) { f.connect(pan); last = pan; } last.connect(dry); last.connect(w); w.connect(wet);
         const loop = name => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffers[name][0]; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(out); s.start(t + 0.35); return { s, g }; };
-        const n = e.kind === 'rs6' ? 'v8' : e.kind === 'bike' ? 'single' : 'four'; v = { a: loop(n), b: loop(n + 'Load'), out, f, pan, gear: 0, rev: 0.25, load: 0, age: 0 }; engines.set(id, v); v.a.s.onended = () => { out.disconnect(); last.disconnect(); w.disconnect(); };
-        if (real) play('r_start', { gain: 0.6, pos: e.inside ? null : e, ref: 8, rate: e.kind === 'rs6' ? 0.92 : e.kind === 'bike' ? 1.35 : 1.08, pri: 2 });
+        const n = e.kind === 'rs6' ? 'v8' : e.kind === 'tomos' ? 'single' : 'four'; v = { a: loop(n), b: loop(n + 'Load'), out, f, pan, gear: 0, rev: 0.25, load: 0, age: 0 }; engines.set(id, v); v.a.s.onended = () => { out.disconnect(); last.disconnect(); w.disconnect(); };
+        if (real) play('r_start', { gain: 0.6, pos: e.inside ? null : e, ref: 8, rate: e.kind === 'rs6' ? 0.92 : e.kind === 'tomos' ? 1.35 : 1.08, pri: 2 });
       }
-      v.age += dt; const gears = e.kind === 'rs6' ? 7 : e.kind === 'bike' ? 5 : 4, top = i => ((i + 1) / gears) ** 1.25; if (e.speed > top(v.gear) && v.gear < gears - 1) v.gear++; else if (v.gear > 0 && e.speed < top(v.gear - 1) * 0.8) v.gear--;
+      v.age += dt; const gears = e.kind === 'rs6' ? 7 : e.kind === 'tomos' ? 2 : 4, top = i => ((i + 1) / gears) ** 1.25; if (e.speed > top(v.gear) && v.gear < gears - 1) v.gear++; else if (v.gear > 0 && e.speed < top(v.gear - 1) * 0.8) v.gear--;
       const want = Math.max(0.24, Math.min(1.08, e.speed / top(v.gear) * 0.95)) + e.load * 0.06 + (v.age < 0.9 ? 0.25 * Math.sin(Math.min(1, v.age / 0.9) * 3.14) : 0); v.rev += (want - v.rev) * (1 - Math.exp(-(want > v.rev ? 7 : 11) * dt)); v.load += (Math.min(1, e.load * 1.3) - v.load) * (1 - Math.exp(-6 * dt));
       let vol = e.inside ? 0.5 : 0.8, pan = 0, cut = e.inside ? 5200 : 9000;
       if (!e.inside && camera) { const m = camera.matrixWorld.elements, x = e.x - m[12], y = e.y - m[13], z = e.z - m[14], d = Math.hypot(x, y, z); vol *= 12 / (12 + d); cut = Math.max(500, 9000 * Math.exp(-d / 50)); pan = d > 1 ? (x * m[0] + y * m[1] + z * m[2]) / d * 0.8 : 0; }
-      const rate = (e.kind === 'rs6' ? 2.35 : 2.2) * v.rev; for (const q of [v.a, v.b]) q.s.playbackRate.setTargetAtTime(rate, t, 0.03);
+      const rate = (e.kind === 'rs6' ? 2.35 : e.kind === 'tomos' ? 3.1 : 2.2) * v.rev; for (const q of [v.a, v.b]) q.s.playbackRate.setTargetAtTime(rate, t, 0.03);
       v.a.g.gain.setTargetAtTime((0.55 + 0.25 * v.rev) * (1 - 0.6 * v.load), t, 0.05); v.b.g.gain.setTargetAtTime(0.75 * v.load * (0.5 + 0.5 * v.rev), t, 0.05); v.out.gain.setTargetAtTime(muted ? 0 : vol, t, 0.05); v.f.frequency.setTargetAtTime(cut, t, 0.08); v.pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
     },
+    /** The rocket bottles of the moped. */
+    jet() { play('shotRpg', { gain: 0.3, rate: 1.5 + Math.random() * 0.2, pri: 1, send: 0.1 }); },
     skid(pos) { if (real && every('skid', 0.55)) play('r_skid', { gain: 0.42, pos, ref: 9, pri: 1, rate: 0.92 + Math.random() * 0.16 }); },
     crash(pos, k) { if (every('crash', 0.2)) play(real ? 'r_crash' : 'metal', { gain: 0.5 + 0.6 * Math.min(1, k), pos, ref: 12, pri: 2, send: 0.25 }); },
     /** A body against the front of a car. */

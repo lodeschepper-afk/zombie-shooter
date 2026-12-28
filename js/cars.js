@@ -1,31 +1,48 @@
 // The cars: how they drive, collide, look and sound. Who sits where, the condition of a car and when one is dropped live in
-// session.js. The record of a car: { n number, kind, x, y, z, yaw, v speed, steer, t seconds since the call, hp, seats [ids], used }.
+// session.js. The record of a car: { n number, kind, x, y, z, yaw, v speed, steer, t seconds since the call, hp, seats [ids], used, up upgraded }.
 // Whoever sits behind the wheel simulates the car; the others follow what that player reports.
 import * as THREE from 'three';
 import { DROP, createAirdrop } from './airdrop.js';
 import { loadCar } from './car-models.js';
+import { MOUNTS, buildUpgrade } from './car-up.js';
 
-export const KINDS = ['bike', 'pickup', 'rs6'];
+export { MOUNTS };
+
+export const KINDS = ['tomos', 'pickup', 'rs6'];
 /** seats: driver first, the others stand (in the bed, or through the open roof) and can shoot. Local: x to the right, z backwards.
- *  open: nothing around the riders, so they are seen and hit; two: a bike, which leans; mass: how hard it hits, compared with a car. */
+ *  open: nothing around the riders, so they are seen and hit; two: a bike, which leans; mass: how hard it hits, compared with a car; count: how many are dropped.
+ *  up: what the upgrade package brings, two waves later. boost: top speed with the rocket bottles; mount: the gun, turning round `at`, its muzzle `reach` metres away; nose: how far the ram sticks out. */
 export const CARS = {
-  bike: { name: 'dirtbike', title: 'Dirtbike', wave: 5, top: 23, reverse: 2.5, power: 11.5, brake: 17, grip: 7.5, lateral: 11, base: 1.38, half: [0.36, 1.0], ride: 0, seats: [[0, -0.08, 0.2], [0, 0.2, 0.62]], open: true, two: true, mass: 0.55,
-    boxes: [{ x: 0, z: 0, hx: 0.2, hz: 0.95, y0: 0.1, y1: 0.95 }], eye: [4.5, 1.9], sound: 'bike', words: ['Opstappen: Dirtbike', 'Achterop de dirtbike', 'Afstappen', 'Naar voren schuiven'] },
+  tomos: { name: 'Tomos', title: 'Tomos', many: 'Drie Tomossen', wave: 5, count: 3, top: 15, reverse: 2.5, power: 8, brake: 14, grip: 7, lateral: 10, base: 1.24, half: [0.36, 0.95], ride: 0, seats: [[0, 0.02, 0.24], [0, 0.0, 0.66]], open: true, two: true, mass: 0.75,
+    boxes: [{ x: 0, z: 0, hx: 0.2, hz: 0.88, y0: 0.1, y1: 0.95 }], eye: [4.4, 1.9], sound: 'tomos', words: ['Opstappen: Tomos', 'Achterop de Tomos', 'Afstappen', 'Naar voren schuiven'],
+    up: { wave: 7, title: 'Raketflessen voor de Tomos', boost: 27 } },
   pickup: { name: 'pick-up', title: 'Pick-up', wave: 10, top: 17, reverse: 7, power: 6.5, brake: 15, grip: 6, lateral: 9, base: 2.88, half: [0.9, 2.42], ride: 0.034, seats: [[-0.38, -0.4, -0.35], [-0.38, 0.66, 0.95], [0.38, 0.66, 0.95], [0, 0.66, 1.75]],
-    boxes: [{ x: 0, z: 0, hx: 0.88, hz: 2.4, y0: 0.35, y1: 1.12 }, { x: 0, z: -0.25, hx: 0.74, hz: 0.85, y0: 1, y1: 1.72 }], eye: [6.6, 2.5], sound: 'pickup' },
+    boxes: [{ x: 0, z: 0, hx: 0.88, hz: 2.4, y0: 0.35, y1: 1.12 }, { x: 0, z: -0.25, hx: 0.74, hz: 0.85, y0: 1, y1: 1.72 }], eye: [6.6, 2.5], sound: 'pickup',
+    up: { wave: 12, title: 'Turret op de pick-up', mount: 'turret', at: [0, 2.09, 1.45], reach: 1.15, back: 0.82, seats: { 2: [-0.58, 0.66, 0.95], 3: [0.58, 0.66, 0.95] } } },
   rs6: { name: 'Audi RS6', title: 'Audi RS6', wave: 15, top: 29, reverse: 9, power: 12.5, brake: 24, grip: 8, lateral: 15, base: 2.93, half: [0.98, 2.5], ride: 0.02, seats: [[-0.38, -0.55, -0.1], [0.34, 0.36, 0.02], [-0.34, 0.36, 0.62], [0.34, 0.36, 0.72]],
-    boxes: [{ x: 0, z: 0, hx: 0.95, hz: 2.45, y0: 0.2, y1: 1.0 }, { x: 0, z: 0.45, hx: 0.68, hz: 1.35, y0: 0.9, y1: 1.44 }], eye: [6.4, 2.05], sound: 'rs6' },
+    boxes: [{ x: 0, z: 0, hx: 0.95, hz: 2.45, y0: 0.2, y1: 1.0 }, { x: 0, z: 0.45, hx: 0.68, hz: 1.35, y0: 0.9, y1: 1.44 }], eye: [6.4, 2.05], sound: 'rs6',
+    up: { wave: 17, title: 'Spikebumper en raketwerper op de RS6', mount: 'launcher', at: [0, 1.8, 1.28], reach: 0.75, nose: 0.68 } },
 };
 export const landed = (c) => c.t >= DROP.land;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), ease = (k, dt) => 1 - Math.exp(-k * dt);
 /** Point in the frame of a car to the world. */
 export const place = (c, l, out) => { const k = Math.cos(c.yaw), s = Math.sin(c.yaw); return out.set(c.x + l[0] * k + l[2] * s, c.y + l[1], c.z - l[0] * s + l[2] * k); };
+/** Where somebody in this seat stands or sits. The gunner walks round the turret; yaw: where they look. */
+export function sitAt(c, i, out, yaw) {
+  const K = CARS[c.kind], U = c.up && K.up; if (!U || !U.back) return place(c, K.seats[i], out); if (i !== 1) return place(c, U.seats[i] || K.seats[i], out);
+  place(c, [U.at[0], 0.72, U.at[2]], out); out.x += Math.sin(yaw) * U.back; out.z += Math.cos(yaw) * U.back; return out;
+}
+/** The gun that whoever sits in this seat controls, or null: the turret belongs to the first one in the back, or to the driver while nobody stands there. */
+export function mountOf(c, seat) { const U = c?.up && CARS[c.kind].up; if (!U?.mount) return null; return (U.back ? seat === 1 || (seat === 0 && !c.seats[1]) : seat === 0) ? MOUNTS[U.mount] : null; }
+/** Who aims it now: a seat number, or -1. */
+export const gunnerOf = (c) => { const U = c.up && CARS[c.kind].up; if (!U?.mount) return -1; return U.back && c.seats[1] ? 1 : c.seats[0] ? 0 : -1; };
 /** Is this point within `more` metres of the bodywork? */
-export function touches(c, x, z, more) { const h = CARS[c.kind].half, k = Math.cos(c.yaw), s = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z; return Math.abs(dx * k - dz * s) < h[0] + more && Math.abs(dx * s + dz * k) < h[1] + more; }
+export function touches(c, x, z, more) { const h = CARS[c.kind].half, k = Math.cos(c.yaw), s = Math.sin(c.yaw), dx = x - c.x, dz = z - c.z, l = dx * s + dz * k; return Math.abs(dx * k - dz * s) < h[0] + more && l < h[1] + more && l > -h[1] - more - (c.up && CARS[c.kind].up.nose || 0); }
 
-export function createCars({ scene, world, quality, effects, audio, compile, onCrash, onPlane }) {
+export function createCars({ scene, world, quality, effects, audio, compile, onCrash, onPlane, aimOf = () => null }) {
   const list = new Map(), p = new THREE.Vector3(), q = new THREE.Vector3(), models = {}, low = quality.tier === 'low' || quality.isTouch;
-  const model = (kind) => (models[kind] ||= loadCar(kind, low, quality.anisotropy).then(async (m) => { m.group.visible = false; scene.add(m.group); if (kind === 'rs6') m.body.add(sunroof()); await compile(m.group); return m; }).catch((e) => { console.warn('car', e); delete models[kind]; return null; }));
+  const slotOf = (c) => c.n % (CARS[c.kind].count || 1); // one model for every car that can be there
+  const model = (kind, slot = 0) => (models[kind + slot] ||= loadCar(kind, low, quality.anisotropy, slot).then(async (m) => { m.group.visible = false; scene.add(m.group); if (kind === 'rs6') m.body.add(sunroof()); m.up = buildUpgrade(kind); m.body.add(m.up.group); await compile(m.group); m.up.group.visible = false; return m; }).catch((e) => { console.warn('car', e); delete models[kind + slot]; return null; }));
 
   function sunroof() { // the hole the passengers stand in
     const g = new THREE.Group(), hole = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.012, 1.15), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 })), frame = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.35 });
@@ -38,7 +55,7 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
     let o = list.get(c.n); if (o) return o; const K = CARS[c.kind];
     o = { c, K, m: null, mover: { on: false, x: c.x, y: 0, z: c.z, yaw: c.yaw, boxes: K.boxes }, vx: 0, vz: 0, spin: 0, turn: 0, pitch: 0, roll: 0, px: 0, pz: 0, py: 0, lean: 0, dive: 0, was: 0, dust: 0, fume: 0, skid: 0, hit: 0, still: 0, down: false,
       drop: createAirdrop({ scene, world, cargo: true, smoke: (x, y, z) => effects.beacon(x, y, z), onPlane: () => onPlane?.(c), onLand: (at) => { effects.burst(at, 2); audio.thud(at); audio.crash(at, 0.2); } }) };
-    world.movers.push(o.mover); list.set(c.n, o); model(c.kind).then((m) => { o.m = m; }); return o;
+    world.movers.push(o.mover); list.set(c.n, o); o.kick = 0; o.shots = 0; o.boost = 0; o.aim = { yaw: 0, pitch: 0 }; model(c.kind, slotOf(c)).then((m) => { o.m = m; }); return o;
   }
   function forget(n) { const o = list.get(n); if (!o) return; list.delete(n); o.drop.reset(); o.drop.dispose(); const i = world.movers.indexOf(o.mover); if (i >= 0) world.movers.splice(i, 1); if (o.m) o.m.group.visible = false; audio.engine(n, null); }
 
@@ -49,11 +66,11 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
     c.y += (y - c.y) * a; o.pitch += (Math.atan2((h[0] + h[1] - h[2] - h[3]) / 2, K.base) - o.pitch) * a; o.roll += (Math.atan2((h[1] + h[3] - h[0] - h[2]) / 2, 1.5) - o.roll) * a;
   }
   /** One step behind the wheel. gas and wheel: -1..1, wheel to the right is positive. */
-  function drive(c, dt, gas, wheel, hand) {
-    const o = local(c), K = o.K; if (!landed(c)) return; const dead = c.hp <= 0;
+  function drive(c, dt, gas, wheel, hand, boost = false) {
+    const o = local(c), K = o.K; o.boost = boost ? 0.12 : 0; if (boost) gas = 1; const top = boost ? K.up.boost : K.top, power = K.power * (boost ? 2.4 : 1); if (!landed(c)) return; const dead = c.hp <= 0;
     // speed along and across the car
     let fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), f = o.vx * fx + o.vz * fz, r = o.vx * -fz + o.vz * fx;
-    const want = dead ? 0 : gas; if (want > 0.05) f += (f < -0.3 ? K.brake : K.power * Math.max(0, 1 - (f / K.top) ** 2) * (f < 4 ? 1.2 : 1)) * want * dt; else if (want < -0.05) f += (f > 0.3 ? -K.brake : f > -K.reverse ? -K.power * 0.8 : 0) * -want * dt; else f -= Math.sign(f) * Math.min(Math.abs(f), (dead ? 5 : 2.2) * dt);
+    const want = dead ? 0 : gas; if (want > 0.05) f += (f < -0.3 ? K.brake : power * Math.max(-1, 1 - (f / top) ** 2) * (f < 4 ? 1.2 : 1)) * want * dt; else if (want < -0.05) f += (f > 0.3 ? -K.brake : f > -K.reverse ? -K.power * 0.8 : 0) * -want * dt; else f -= Math.sign(f) * Math.min(Math.abs(f), (dead ? 5 : 2.2) * dt);
     if (hand) f -= Math.sign(f) * Math.min(Math.abs(f), 9 * dt); f -= f * Math.abs(f) * 0.0035 * dt;
     // steering: less lock at speed, as much as the tyres can take
     const max = Math.min(0.62, Math.atan(K.lateral * K.base / Math.max(1, f * f))) * (hand ? 1.35 : 1); c.steer += (clamp(wheel, -1, 1) * max - c.steer) * ease(Math.abs(wheel) > 0.05 ? 7 : 10, dt);
@@ -65,8 +82,8 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
   }
   /** Keeps the car out of walls: three circles along its length. */
   function bump(o, c) {
-    const R = o.K.half[0], L = o.K.half[1] - R; let worst = 0;
-    for (let it = 0; it < 2; it++) for (const l of [-L, 0, L]) {
+    const R = o.K.half[0], L = o.K.half[1] - R, nose = c.up && o.K.up.nose || 0; let worst = 0;
+    for (let it = 0; it < 2; it++) for (const l of [-L - nose, 0, L]) {
       const sx = l * Math.sin(c.yaw), sz = l * Math.cos(c.yaw); q.set(c.x + sx, c.y + 0.12, c.z + sz); world.collide(q, R, 1.35, o.mover);
       const dx = q.x - c.x - sx, dz = q.z - c.z - sz, d = Math.hypot(dx, dz); if (d < 1e-4) continue; const nx = dx / d, nz = dz / d, into = -(o.vx * nx + o.vz * nz);
       c.x += dx * (l ? 0.75 : 1); c.z += dz * (l ? 0.75 : 1); if (l) c.yaw = wrap(c.yaw + clamp((sz * dx - sx * dz) / (l * l) * 0.5, -0.05, 0.05));
@@ -110,6 +127,14 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
           const lat = c.v * c.v / K.base * Math.tan(c.steer); o.lean += (clamp(lat * K.ride * 0.16, -0.07, 0.07) - o.lean) * ease(6, dt); o.dive += (clamp(acc * K.ride * 0.09, -0.05, 0.04) - o.dive) * ease(5, dt);
         m.body.rotation.set(o.dive, 0, o.lean); m.body.position.y = -Math.abs(o.dive) * 0.15 + (c.v && c.hp > 0 ? Math.sin(time * 31) * 0.0012 : 0); }
         o.spin = (o.spin - c.v * dt / m.axle.R) % (Math.PI * 20000); if (m.turn) m.turn(c.steer * 0.9); for (const w of m.wheels) { w.spin.rotation.x = w.x < 0 ? -o.spin : o.spin * (w.k || 1); if (w.front) w.turn.rotation.y = -c.steer; }
+        const up = m.up; if (up) {
+          up.group.visible = !!c.up; o.kick *= Math.exp(-14 * dt);
+          if (c.up && up.head) {
+            const a = aimOf(c), w = mine === c.n ? 1 : ease(16, dt); if (a) { o.aim.yaw = wrap(o.aim.yaw + wrap(a.yaw - c.yaw - o.aim.yaw) * w); o.aim.pitch += (a.pitch - o.aim.pitch) * w; } else { o.aim.yaw *= 1 - ease(2, dt); o.aim.pitch *= 1 - ease(2, dt); }
+            up.head.rotation.y = o.aim.yaw; up.gun.rotation.x = o.aim.pitch; up.gun.position.z = o.kick * (up.tips ? 0.05 : 0.035); if (up.tips) { o.tube = Math.min(1, (o.tube ?? 1) + dt / 2); up.tips.forEach((t, i) => { t.visible = i !== (o.shots + 3) % 4 || o.tube >= 1; }); }
+          }
+          if (up.flames) { o.boost -= dt; const on = c.up && down && (o.boost > 0 || c.v > K.top + 1.5); for (const f of up.flames) { f.visible = on; if (on) f.scale.set(1, 1, 0.7 + Math.random() * 0.6); } if (on && (o.jet = (o.jet || 0) - dt) < 0) { o.jet = 0.05; place(c, [Math.random() < 0.5 ? -0.19 : 0.19, 0.6, 1.7], p); effects.trail(p, q.set(-Math.sin(c.yaw) * -2, 0, -Math.cos(c.yaw) * -2)); } }
+        }
         if (m.red) m.red.emissiveIntensity = acc < -4 || (c.seats[0] && Math.abs(c.v) < 0.3) ? 5 : 1.1; const roof = m.body.getObjectByName('sunroof'); if (roof) roof.visible = !!(c.seats[1] || c.seats[2] || c.seats[3]);
       }
       if (quiet || !down) { audio.engine(c.n, null); continue; }
@@ -117,23 +142,32 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
       const sp = Math.abs(c.v); if (sp > 3 && (o.dust -= dt * sp) < 0) { o.dust = low ? 2.4 : 1.2; for (const x of K.two ? [0] : [-0.78, 0.78]) { place(c, [x, 0.12, K.base / 2 + 0.2], p); effects.dust(p, -Math.sin(c.yaw) * c.v, -Math.cos(c.yaw) * c.v, Math.min(1, sp / 16) * (1 + Math.min(1, o.skid * 0.3))); } }
       if (c.hp < 35 && (o.fume -= dt) < 0) { o.fume = c.hp <= 0 ? 0.09 : 0.22; place(c, [0, 1.0, -K.half[1] + 0.7], p); effects.fume(p, c.hp <= 0); }
       if (o.skid > 2.4 && sp > 5) audio.skid(p.set(c.x, c.y, c.z)); if (o.skid) o.skid *= Math.exp(-4 * dt);
-      audio.engine(c.n, c.seats[0] && c.hp > 0 ? { kind: K.sound, speed: sp / K.top, load: clamp((acc(o, c, dt)) / K.power, 0, 1), x: c.x, y: c.y + 0.5, z: c.z, inside: mine === c.n } : null, dt);
+      audio.engine(c.n, c.seats[0] && c.hp > 0 ? { kind: K.sound, speed: Math.min(1.25, sp / K.top), load: clamp((acc(o, c, dt)) / K.power, 0, 1), x: c.x, y: c.y + 0.5, z: c.z, inside: mine === c.n } : null, dt);
     }
   }
   const acc = (o, c, dt) => { const a = (Math.abs(c.v) - (o.sp || 0)) / Math.max(dt, 1e-3); o.sp = Math.abs(c.v); return o.pull = (o.pull || 0) + (a - (o.pull || 0)) * 0.12; };
 
   return {
     list, drive, slow, follow, update, local,
+    /** Pivot of the gun of an upgraded car, in the world. */
+    pivot(c, out) { return place(c, CARS[c.kind].up.at, out); },
+    /** The muzzle when it points along dir; for the launcher the tube whose turn it is. */
+    muzzle(c, dir, out) {
+      const U = CARS[c.kind].up, o = local(c); place(c, U.at, out).addScaledVector(dir, U.reach); if (U.mount !== 'launcher') return out;
+      const i = o.shots % 4, s = (i & 1 ? 0.1 : -0.1), l = Math.hypot(dir.x, dir.z) || 1; out.x += -dir.z / l * s; out.z += dir.x / l * s; out.y += i < 2 ? 0.1 : -0.1; return out;
+    },
+    /** It fired: recoil, and an empty tube. */
+    fired(c) { const o = local(c); o.kick = 1; o.shots++; o.tube = 0; },
     /** Where the body of a rider goes: { q turn of the bike, hips, hands [left, right], feet [left, right], driver }, in the world. null without a picture or on something else than a bike. */
     rider(c, i, out) {
       const o = list.get(c.n), m = o?.m; if (!m || !o.K.two || !landed(c)) return null; const g = m.group; g.updateMatrixWorld(true);
       out.q ||= new THREE.Quaternion(); out.hips ||= new THREE.Vector3(); out.hands ||= [new THREE.Vector3(), new THREE.Vector3()]; out.feet ||= [new THREE.Vector3(), new THREE.Vector3()]; out.driver = i === 0; out.yaw = c.yaw; out.q.copy(g.quaternion);
-      out.hips.set(0, i ? 1.02 : 0.985, i ? 0.6 : 0.2).applyMatrix4(g.matrixWorld); const fork = m.fork.matrixWorld;
-      for (const k of [0, 1]) { const s = k ? 1 : -1; out.hands[k].set(s * 0.33, 1.175, -0.135).applyMatrix4(fork); out.feet[k].set(s * (i ? 0.17 : 0.17), i ? 0.5 : 0.49, i ? 0.42 : 0.22).applyMatrix4(g.matrixWorld); }
+      out.hips.set(0, i ? 0.965 : 1.085, i ? 0.66 : 0.24).applyMatrix4(g.matrixWorld); const fork = m.fork.matrixWorld;
+      for (const k of [0, 1]) { const s = k ? 1 : -1; out.hands[k].set(s * 0.43, 1.215, -0.1).applyMatrix4(fork); out.feet[k].set(s * (i ? 0.2 : 0.1), i ? 0.36 : 0.56, i ? 0.5 : -0.1).applyMatrix4(g.matrixWorld); }
       return out;
     },
     /** Fetches the models in the background, so that they are ready long before they are dropped. */
-    preload(kinds = KINDS) { for (const k of kinds) model(k); }, ready: () => Promise.all(KINDS.map(model)),
+    preload(kinds = KINDS) { for (const k of kinds) for (let i = 0; i < (CARS[k].count || 1); i++) model(k, i); }, ready: () => Promise.all(KINDS.flatMap((k) => Array.from({ length: CARS[k].count || 1 }, (_, i) => model(k, i)))),
     /** A free place to stand next to the car. */
     exit(c, out) {
       const o = local(c), h = o.K.half; let best = null, bd = 1e9;

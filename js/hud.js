@@ -266,8 +266,10 @@ export function createHud() {
       if (changed('bossN', list.length ? list.map(b => b.name).join('|') : '')) { $('boss').innerHTML = list.map(() => '<div><b></b><div class="bar"><u></u><i></i></div></div>').join(''); list.forEach((b, i) => { $('boss').children[i].firstChild.textContent = b.name; }); }
       list.forEach((b, i) => { const k = Math.round(Math.max(0, b.hp / b.max) * 400) / 400; if (changed('boss' + i, k)) for (const e of $('boss').children[i].lastChild.children) e.style.transform = `scaleX(${k})`; });
     },
-    /** The dashboard: { kmh, hp, driver } while in a car, null outside. */
+    /** The dashboard: { kmh, hp, driver, arm: the gun or bottles { gun, label, level 0..1, warn } } while in a car, null outside. */
     setCar(c) {
+      const arm = c?.arm, kind = arm ? (arm.gun ? 'gun' : 'jet') : ''; if (changed('armOn', kind)) { body.classList.toggle('gun', kind === 'gun'); body.classList.toggle('jet', kind === 'jet'); }
+      if (arm) { const l = Math.round(arm.level * 100); if (changed('armL', l)) $('armBar').style.transform = `scaleX(${l / 100})`; text('armT', $('armT'), arm.label); if (changed('armW', !!arm.warn)) $('arm').classList.toggle('warn', !!arm.warn); }
       const on = c ? (c.driver ? 'drive' : 'ride') : ''; if (changed('carOn', on)) { body.classList.toggle('drive', on === 'drive'); body.classList.toggle('ride', on === 'ride'); } if (!c) return;
       text('kmh', $('kmhN'), String(Math.round(c.kmh))); const h = Math.round(c.hp); if (changed('carHp', c.name + h)) { $('carBar').style.transform = `scaleX(${h / 100})`; $('car').classList.toggle('low', h <= 30); text('carT', $('carT'), h > 0 ? c.name : 'Motor kapot tot de volgende golf'); }
     },

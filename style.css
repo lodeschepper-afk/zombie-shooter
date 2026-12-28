@@ -246,7 +246,7 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 #car b{font-size:54px;line-height:.8}#car span{font-size:22px;margin-left:8px;opacity:.85}#car .bar{height:6px;margin-top:12px;box-shadow:0 0 3px #0006}#car em{display:block;margin-top:4px;font-style:normal;font-size:16px;font-weight:600;opacity:.85}
 #car.low em{color:#ff7a63}#car.low .bar i{background:var(--red)}
 .ride #car{bottom:calc(120px + var(--b))}.ride #car b{font-size:30px}.ride #car span{font-size:17px}.ride #car .bar{margin-top:6px}
-.drive :is(#cross,#ammo,#slots){display:none}.drive #touch :is(#tFire,#tFire2,#tAds,#tMelee,#tReload,#tSwap,#tCrouch){display:none!important}:is(.drive,.ride) #touch .trap{display:none}
+.drive:not(.gun) #cross,:is(.drive,.gun) :is(#ammo,#slots){display:none}.drive:not(.gun) #touch #tFire,:is(.drive,.gun) #touch :is(#tFire2,#tAds,#tMelee,#tReload,#tSwap,#tCrouch){display:none!important}:is(.drive,.ride) #touch .trap{display:none}
 .touch.drive #car{bottom:calc(16px + var(--b))}.touch #car b{font-size:40px}.touch.ride #car{right:auto;left:50%;transform:translateX(-50%);bottom:calc(8px + var(--b));width:120px;text-align:center}.touch.ride #car b{font-size:22px}.touch.ride #car em{display:none}
 .drive.touch #tUse,.ride.touch #tUse{left:auto;right:calc(92px + var(--r));bottom:calc(176px + var(--b));transform:none}.ride.touch #tUse{bottom:calc(242px + var(--b))}
 .drive #tJump{width:82px;height:82px;right:calc(30px + var(--r));bottom:calc(84px + var(--b))}
@@ -267,3 +267,9 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 #team .ff>span::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--red);box-shadow:0 0 0 1px #17130f}
 #team.many{gap:4px}#team.many div{font-size:15px}.touch #team.many{gap:2px}.touch #team.many div{font-size:13px;line-height:1}.touch #team.many .bar{height:2px;margin-top:0}@media(orientation:landscape){.touch #team.many{left:calc(132px + var(--l))}}
 @media(max-height:500px){body:not(.touch) #team.many{gap:3px 14px;width:236px;grid-template-columns:1fr 1fr;top:calc(72px + var(--t))}body:not(.touch) #team.many div{font-size:13px}body:not(.touch) #team.many .bar{height:2px;margin-top:1px}}
+
+/* the gun on a car, and the bottles of the moped */
+#arm,#tBoost{display:none}:is(.gun,.jet) #arm{display:block;margin-top:9px}#car #arm span{display:block;margin:0 0 5px;font-size:19px;font-weight:600;opacity:1}#car #arm .bar{margin:0;height:6px}#arm.warn span{color:#ff7a63}#arm.warn .bar i{background:var(--red)}
+.gun.ride #car{bottom:calc(20px + var(--b))}.touch.gun.ride #car{bottom:calc(8px + var(--b))}.touch #car #arm span{font-size:15px;margin-bottom:3px}
+.drive.jet.touch #tBoost{display:grid;width:82px;height:82px;right:calc(24px + var(--r));bottom:calc(92px + var(--b));border-width:2px;border-color:#ff8a4c}#tBoost svg{width:36px;height:36px}.gun .tb:has(.ax) svg:not(.ax){display:block!important}.gun #touch .tb .ax{display:none!important}
+.drive.gun #tFire{right:calc(24px + var(--r));bottom:calc(92px + var(--b))}.drive:is(.gun,.jet) #tJump{width:62px;height:62px;right:calc(120px + var(--r));bottom:calc(84px + var(--b))}

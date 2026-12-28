@@ -26,22 +26,22 @@ export function dropSite(world, nav, players, room = 2) {
   return best;
 }
 
-function crateTexture() {
+function crateTexture(up) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#5a5e3a'; g.fillRect(0, 0, 256, 128);
+  g.fillStyle = up ? '#33383c' : '#5a5e3a'; g.fillRect(0, 0, 256, 128);
   for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,20,10' : '190,185,140'},${Math.random() * 0.09})`; g.fillRect(Math.random() * 256, Math.random() * 128, 1 + Math.random() * 26, 1 + Math.random() * 2); }
-  g.strokeStyle = '#2e301e'; g.lineWidth = 9; g.strokeRect(4, 4, 248, 120); g.lineWidth = 5; g.beginPath(); g.moveTo(66, 0); g.lineTo(66, 128); g.moveTo(190, 0); g.lineTo(190, 128); g.stroke();
-  g.fillStyle = '#efe6cf'; g.fillRect(116, 24, 24, 60); g.fillRect(98, 42, 60, 24);
-  g.font = '700 20px "Barlow Condensed","Arial Narrow",sans-serif'; g.textAlign = 'center'; g.fillText('VOORRAAD', 128, 110);
+  g.strokeStyle = up ? '#d9602a' : '#2e301e'; g.lineWidth = 9; g.strokeRect(4, 4, 248, 120); g.lineWidth = 5; g.beginPath(); g.moveTo(66, 0); g.lineTo(66, 128); g.moveTo(190, 0); g.lineTo(190, 128); g.stroke();
+  g.fillStyle = '#efe6cf'; if (up) { g.beginPath(); for (const [x, y] of [[128, 14], [164, 52], [142, 52], [142, 86], [114, 86], [114, 52], [92, 52]]) g.lineTo(x, y); g.fill(); } else { g.fillRect(116, 24, 24, 60); g.fillRect(98, 42, 60, 24); }
+  g.font = '700 20px "Barlow Condensed","Arial Narrow",sans-serif'; g.textAlign = 'center'; g.fillText(up ? 'UPGRADE' : 'VOORRAAD', 128, 110);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-/** cargo: something else hangs under the parachute (a car), which follows `fall` by itself. */
-export function createAirdrop({ scene, world, cargo = false, onPlane = () => {}, onLand = () => {}, smoke = () => {} }) {
+/** upgrade: the crate with parts for a vehicle. cargo: something else hangs under the parachute (a car), which follows `fall` by itself. */
+export function createAirdrop({ scene, world, cargo = false, upgrade = false, onPlane = () => {}, onLand = () => {}, smoke = () => {} }) {
   const group = new THREE.Group(); group.name = 'airdrop'; group.visible = false; scene.add(group);
   // ---- crate
-  const crate = new THREE.Group(), side = new THREE.MeshStandardMaterial({ map: crateTexture(), roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0 }); side.emissiveMap = side.map;
-  const lidMat = new THREE.MeshStandardMaterial({ color: 0x484b30, roughness: 0.75 }), box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 1.1), side); box.position.y = 0.56;
+  const crate = new THREE.Group(), side = new THREE.MeshStandardMaterial({ map: crateTexture(upgrade), roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0 }); side.emissiveMap = side.map;
+  const lidMat = new THREE.MeshStandardMaterial({ color: upgrade ? 0xb04a1c : 0x484b30, roughness: 0.75 }), box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 1.1), side); box.position.y = 0.56;
   const lid = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.1, 1.18), lidMat); lid.position.y = 1.06;
   crate.add(box, lid); for (const x of [-0.5, 0.5]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 1.16), lidMat); s.position.set(x, 0.05, 0); crate.add(s); }
   // ---- parachute: gores in two colours, shaded from both sides
