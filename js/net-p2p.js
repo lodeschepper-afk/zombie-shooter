@@ -6,7 +6,7 @@ export const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.c
 export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 
 const APP = 'schets-shooter-1';
-const MAX_PEERS = 8, STATE_MAX = 4096, WIRE_MAX = 24000, SDP_MAX = 12000, CAND_MAX = 40;
+const MAX_PEERS = 13, STATE_MAX = 9000, WIRE_MAX = 24000, SDP_MAX = 12000, CAND_MAX = 40;
 const SEND_MS = 33, IDLE_MS = 250, SLOW_MS = 330, RELAY_MS = 170; // direct: when changed, when unchanged; relayed: while still connecting, and for good
 const RTC_STALE_MS = 1800, GONE_MS = 5000, DIAL_MS = 9000, RETRY_MS = [1000, 6000, 20000, 60000];
 const ID = /^[a-z0-9]{20}$/;
@@ -94,7 +94,7 @@ export function p2pTransport({ brokers = BROKERS, iceServers = ICE_SERVERS } = {
     async join(name) {
       const { key, topic } = await secrets(name), me = randomId();
       const peers = new Map(), byes = new Set(), subs = new Set(), stats = { direct: 0, relayed: 0, dropped: 0 };
-      let mine = {}, text = '{}', open = true, seq = 0, snapshot = [], stale = false, tickAt = now(), hiAt = 0, budget = 400, budgetAt = now();
+      let mine = {}, full = mine, lastWorld = null, text = '{}', open = true, seq = 0, snapshot = [], stale = false, tickAt = now(), hiAt = 0, budget = 800, budgetAt = now();
       const born = now();
 
       // ---- outgoing over the brokers
@@ -126,7 +126,7 @@ export function p2pTransport({ brokers = BROKERS, iceServers = ICE_SERVERS } = {
       }
       const allow = (p) => { const t = now(); p.tokens = Math.min(120, p.tokens + (t - p.tokAt) * 0.09); p.tokAt = t; if (p.tokens < 1) { stats.dropped++; return false; } p.tokens--; return true; };
       async function onWire(link, t, body) {
-        const tm = now(); budget = Math.min(400, budget + (tm - budgetAt) * 0.2); budgetAt = tm; // decrypting costs time: at most 200 messages a second
+        const tm = now(); budget = Math.min(800, budget + (tm - budgetAt) * 0.35); budgetAt = tm; // decrypting costs time: at most 350 messages a second
         if (!open || body.length < 30 || body.length > WIRE_MAX || budget < 1 || (t !== topic + '/all' && t !== topic + '/' + me)) { stats.dropped++; return; }
         budget--; let o;
         try { o = parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: body.subarray(0, 12) }, key, body.subarray(12)))); } catch { stats.dropped++; return; }
@@ -139,7 +139,7 @@ export function p2pTransport({ brokers = BROKERS, iceServers = ICE_SERVERS } = {
         if (!allow(p)) return;
         p.at = now(); if (isNew) p.nextDial = p.at;
         if (o.k === 'hi') { p.relayAt = 0; tick(); } // answer at once with our state
-        else if (o.k === 'st') { if (body.length < STATE_MAX + 400) state(p, o); if (isNew) tick(); }
+        else if (o.k === 'st') { if (body.length < STATE_MAX + 800) state(p, o); if (isNew) tick(); }
         else if (o.k === 'sd') signal(p, o);
         else if (o.k === 'ic') { if (isInt(o.n) && Array.isArray(o.c)) for (const c of o.c.slice(0, CAND_MAX)) candidate(p, o.n, c); }
         else if (o.k === 'rq' && me < p.id && (!p.pc || now() - p.dialAt > 4000)) { p.nextDial = 0; p.fails = Math.min(p.fails, 1); dial(p); }
@@ -221,7 +221,7 @@ export function p2pTransport({ brokers = BROKERS, iceServers = ICE_SERVERS } = {
             if (t - p.relayAt >= wait) {
               p.relayAt = t; stats.relayed++;
               const good = [...p.heard].filter(([l, at]) => l.up && t - at < 4000).sort((a, b) => b[1] - a[1]).slice(0, 2).map((e) => e[0]);
-              post(p.id, { k: 'st', o: one, p: mine }, good.length > 1 ? good : null);
+              post(p.id, { k: 'st', o: one, p: full }, good.length > 1 ? good : null);
             }
           }
           if (typeof RTCPeerConnection !== 'function') continue;
@@ -250,14 +250,17 @@ export function p2pTransport({ brokers = BROKERS, iceServers = ICE_SERVERS } = {
       try { await first; } catch (e) { shut(); throw e; } finally { clearTimeout(patience); }
 
       return {
-        name, stats, peers: () => snapshot, connected: () => open && (links.some((l) => l.up) || [...peers.values()].some(alive)), gone: (id) => byes.has(id),
+        name, stats, limit: STATE_MAX - 400, sparse: true, // sparse: a state may leave parts out, nobody misses the one before
+        peers: () => snapshot, connected: () => open && (links.some((l) => l.up) || [...peers.values()].some(alive)), gone: (id) => byes.has(id),
         /** How each other player is reached, for tests and for whoever looks into a slow connection. */
         paths: () => [...peers.values()].map((p) => ({ id: p.id, direct: !!(alive(p) && p.rtcAt), theirs: p.theirs, brokers: [...p.heard].filter(([l, at]) => l.up && now() - at < 9000).length })),
         async presence(patch) {
           if (!open) throw err('invalid_argument', 'left');
           const n = { ...mine }; for (const k in patch) if (patch[k] === null) delete n[k]; else n[k] = patch[k];
-          const s = JSON.stringify(n); if (enc.encode(s).length > STATE_MAX) throw err('invalid_argument', 'presence over 4 KiB');
-          mine = JSON.parse(s); text = s; rebuild();
+          const s = JSON.stringify(n); if (enc.encode(s).length > STATE_MAX) throw err('invalid_argument', 'presence too large');
+          mine = JSON.parse(s); text = s; if (mine.w) lastWorld = mine.w;
+          full = mine; if (mine.u && lastWorld && s.length + JSON.stringify(lastWorld).length < STATE_MAX) full = { ...mine, w: lastWorld }; // over the brokers only few updates go out, so those carry everything
+          rebuild();
         },
         onPeers(cb, onError) { const s = { cb, onError }; subs.add(s); changed(); return () => subs.delete(s); },
         async leave() { if (!open) return; sayBye(); shut(); },

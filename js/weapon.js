@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { fetchBinary } from './bin.js';
 import { WEAPONS_A } from './weapon-a.js';
 import { WEAPONS_B } from './weapon-b.js';
+import { WEAPONS_D } from './weapon-d.js';
 import { WEAPONS_C } from './weapon-c.js';
 
 const DIR = './assets/weapon/';
@@ -138,10 +139,10 @@ const RIFLE = {
     v.mag.position.set(mx, my, mz); v.mag.rotation.x = mr;
   },
 };
-const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B, ...WEAPONS_C };
+const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B, ...WEAPONS_C, ...WEAPONS_D };
 export const DEFS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => [id, s.def]));
 const NONE = { id: null, name: 'Geen wapen', damage: { body: 0, head: 0, limb: 0 }, pellets: 0, interval: 1, auto: false, magSize: 0, reserveMax: 0, reserveStart: 0, range: 0, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 0.8, melee: false, ammoless: true, penetrate: 0, moveFactor: 1, spread: [0.02, 0, 0.02, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 1 };
-const START = ['rifle', 'axe', null];
+const START = ['knife', null, null];
 const SWAP_OUT = 0.2, SWAP_IN = 0.3;
 
 const texCache = new Map();
@@ -198,7 +199,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     const b = bins[id], spec = SPECS[id], root = new THREE.Group(); root.name = id; root.visible = false; gun.add(root);
     const v = views[id] = { id, root, spec, head: b.head, muzzle: b.head.muzzle || { y: 0, a: 0.5 }, eject: b.head.eject, cfg: spec.view, sight: b.head.sight || b.head.scope || { y: 0, a: GRIP_A } };
     v.body = part(root, b, 'body', false); for (const p of spec.parts) v[p] = part(root, b, p, p.startsWith('arm')); // arm*: loose sleeve
-    v.handR = part(root, b.geo.handR ? b : bRifle, 'handR', true); v.handL = part(root, b, spec.handL, true);
+    v.handR = part(root, b.geo.handR ? b : bRifle, 'handR', true); v.handL = spec.handL ? part(root, b, spec.handL, true) : new THREE.Group();
     const lens = (r, a, y, flip, x = 0) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 40), lensMat); m.position.set(x, y, -a); if (flip) m.rotation.y = Math.PI; root.add(m); return m; };
     if (spec.setup) spec.setup(v, { THREE, lens });
   }
@@ -282,6 +283,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
   let lastShot = -10, sinceShot = 10, heatV = 0, bloom = 0, flashT = 0, burst = 0, camP = 0, camY = 0, boltT = 1, triggerK = 0, time = 0;
   let spinK = 0;                                                                   // 0..1, how fast the barrels of the minigun turn
   let reloadT = -1, swapped = false, emptyReload = false, lastTry = -10;
+  const shell = { phase: 0, t: 0, pump: false, racked: false }; let stopShells = false, pumped = 9; // one by one: 1 reaching, 2 a shell, 3 back; pumped counts the sounds of the stroke after a shot
   let hit = null, meleeT = 0, meleeSide = 1, meleeDone = false;                       // running melee attack
   let swapT = -1, shown = null;                                                    // weapon change: `shown` is the model on screen
 
@@ -298,14 +300,14 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     flash.visible = false; flashT = 0; light.intensity = 0;
     if (shown) { flash.position.set(0, shown.muzzle.y, -shown.muzzle.a); light.position.set(0, shown.muzzle.y + 0.054, -shown.muzzle.a - 0.12); }
   }
-  function cancel() { api.reloading = false; reloadT = -1; hit = null; }
+  function cancel() { api.reloading = false; reloadT = -1; hit = null; shell.phase = 0; stopShells = false; }
   const swapScale = () => (shown ? shown.cfg.swap || 1 : 1);
-  function beginSwap(fast) { cancel(); bloom = 0; boltT = 1; if (fast) { swapT = -1; show(curId()); return; } swapT = swapT >= 0 && swapT < SWAP_OUT ? swapT : 0; act('swap'); }
+  function beginSwap(fast) { cancel(); bloom = 0; boltT = 1; pumped = 9; if (fast) { swapT = -1; show(curId()); return; } swapT = swapT >= 0 && swapT < SWAP_OUT ? swapT : 0; act('swap'); }
   function fill(id, mag, reserve) { const d = DEFS[id], a = ammo[id]; if (d.ammoless) { a.mag = a.reserve = null; return; } a.mag = int(mag, d.magSize, d.magSize); a.reserve = int(reserve, d.reserveStart, d.reserveMax); }
 
   const api = {
     defs: DEFS, slots, reloading: false, aim: 0, recoil: { pitch: 0, yaw: 0 }, object: rig, lastReplaced: null,
-    /** Optional callback(kind, weaponId) for sounds: 'reload' | 'swap' | 'swing' | 'heavy' | 'stab'. */
+    /** Optional callback(kind, weaponId) for sounds: 'reload' | 'swap' | 'swing' | 'heavy' | 'stab' | 'shell' | 'pump'. */
     onAction: null,
     /** Optional callback(attack, weaponId), fired at the contact moment of a melee attack; attack is what tryMelee returned. */
     onMeleeHit: null,
@@ -328,7 +330,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     tryFire(now) {
       const d = api.def, st = state(), held = now - lastTry < 0.06; lastTry = now;
       if (d.melee || !(st.mag > 0) || swapT >= 0 || hit || sprintK > 0.55) return false;
-      if (api.reloading) return false;
+      if (api.reloading) { if (d.shells) stopShells = true; return false; } // a shell more or less: the shot comes first
       if (d.spinUp && spinK < 0.97) return false;
       if (now - lastShot < d.interval * (held && !d.auto ? d.holdRate || 1 : 1)) return false;
       lastShot = d.spinUp && now - lastShot < 2 * d.interval ? lastShot + d.interval : now; st.mag--; // keeps the pace of the minigun at any frame rate
@@ -342,12 +344,12 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
       flashMat.uniforms.cell.value.set((Math.random() * 4) | 0, 0); starMat.uniforms.cell.value.set((Math.random() * 4) | 0, 1);
       const ro = Math.random() * 6.28; for (let i = 0; i < 3; i++) { plumes[i].rotation.z = ro + i * Math.PI / 3; plumes[i].scale.set(1, 0.30 * sz * ad, 0.36 * sz); }
       star.rotation.z = Math.random() * 6.28; star.scale.setScalar(0.30 * sz * ad);
-      ejectCase();
+      if (d.pump) pumped = 0; else ejectCase();
       return true;
     },
     reload() {
       const d = api.def, st = state(); if (d.ammoless || api.reloading || swapT >= 0 || hit || st.mag >= d.magSize || st.reserve <= 0) return false;
-      api.reloading = true; reloadT = 0; emptyReload = st.mag === 0; swapped = false; act('reload'); return true;
+      api.reloading = true; reloadT = 0; emptyReload = st.mag === 0; swapped = false; stopShells = false; shell.phase = d.shells ? 1 : 0; shell.t = 0; shell.pump = shell.racked = false; act('reload'); return true;
     },
     /** Number: rounds for the current weapon. 'all': two magazines for every carried weapon. */
     addAmmo(n) {
@@ -402,9 +404,22 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
 
   // pose accumulators, written by the per-weapon animations
   const P = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }, L = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }, H = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
-  const C = { t: 0, busy: false, empty: false, emptyReload: false, cyc: 0, aim: 0, time: 0, dt: 0, spin: 0, sinceShot: 10, burst: 0, melee: null, mt: 0, side: 1, sprint: 0, P, L, H, ease, pulse, lerp, clamp };
+  const C = { t: 0, busy: false, empty: false, emptyReload: false, cyc: 0, aim: 0, time: 0, dt: 0, spin: 0, sinceShot: 10, burst: 0, melee: null, mt: 0, side: 1, sprint: 0, P, L, H, ease, pulse, lerp, clamp, shell };
 
+  /** Shells go in one at a time until the gun is full, the pockets are empty or the player wants to shoot. */
+  function feed(dt) {
+    const d = api.def, st = state(), [reach, each, home, homePump] = d.shells;
+    shell.t += dt / (shell.phase === 1 ? reach : shell.phase === 2 ? each : shell.pump ? homePump : home); reloadT = 0.5;
+    if (shell.phase === 2 && !swapped && shell.t > 0.72) { swapped = true; if (st.reserve > 0 && st.mag < d.magSize) { st.mag++; st.reserve--; act('shell'); } }
+    if (shell.phase === 3 && shell.pump && !shell.racked && shell.t > 0.5) { shell.racked = true; act('pump'); }
+    if (shell.t < 1) return;
+    shell.t = 0; swapped = false;
+    if (shell.phase === 3) { api.reloading = false; reloadT = -1; shell.phase = 0; stopShells = false; }
+    else if (shell.phase === 1 || !(stopShells || st.mag >= d.magSize || st.reserve <= 0)) shell.phase = 2;
+    else { shell.phase = 3; shell.pump = emptyReload; }
+  }
   function updateReload(dt) {
+    if (shell.phase) { feed(dt); return; }
     reloadT += dt / api.def.reloadTime;
     if (!swapped && reloadT > shown.spec.magAt) { swapped = true; takeMag(); }
     if (reloadT >= 1) { api.reloading = false; reloadT = -1; }
@@ -419,6 +434,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
       if (swapT >= SWAP_OUT + SWAP_IN) swapT = -1;
     }
     if (api.reloading) updateReload(dt);
+    if (d.pump && pumped < 2) { if (!pumped && sinceShot > d.pump[0]) { pumped = 1; act('pump'); } if (pumped === 1 && sinceShot > (d.pump[0] + d.pump[1]) / 2 - 0.03) { pumped = 2; ejectCase(); } }
     if (hit) {
       meleeT += dt;
       if (!meleeDone && meleeT >= hit.hitDelay) { meleeDone = true; if (hit.shake) { camP += hit.shake; kp.v += 2; } if (api.onMeleeHit) api.onMeleeHit(hit, curId()); }

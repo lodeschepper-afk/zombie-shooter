@@ -5,9 +5,12 @@ import * as THREE from 'three';
 import { DROP, createAirdrop } from './airdrop.js';
 import { loadCar } from './car-models.js';
 
-export const KINDS = ['pickup', 'rs6'];
-/** seats: driver first, the others stand (in the bed, or through the open roof) and can shoot. Local: x to the right, z backwards. */
+export const KINDS = ['bike', 'pickup', 'rs6'];
+/** seats: driver first, the others stand (in the bed, or through the open roof) and can shoot. Local: x to the right, z backwards.
+ *  open: nothing around the riders, so they are seen and hit; two: a bike, which leans; mass: how hard it hits, compared with a car. */
 export const CARS = {
+  bike: { name: 'dirtbike', title: 'Dirtbike', wave: 5, top: 23, reverse: 2.5, power: 11.5, brake: 17, grip: 7.5, lateral: 11, base: 1.38, half: [0.36, 1.0], ride: 0, seats: [[0, -0.08, 0.2], [0, 0.2, 0.62]], open: true, two: true, mass: 0.55,
+    boxes: [{ x: 0, z: 0, hx: 0.2, hz: 0.95, y0: 0.1, y1: 0.95 }], eye: [4.5, 1.9], sound: 'bike', words: ['Opstappen: Dirtbike', 'Achterop de dirtbike', 'Afstappen', 'Naar voren schuiven'] },
   pickup: { name: 'pick-up', title: 'Pick-up', wave: 10, top: 17, reverse: 7, power: 6.5, brake: 15, grip: 6, lateral: 9, base: 2.88, half: [0.9, 2.42], ride: 0.034, seats: [[-0.38, -0.4, -0.35], [-0.38, 0.66, 0.95], [0.38, 0.66, 0.95], [0, 0.66, 1.75]],
     boxes: [{ x: 0, z: 0, hx: 0.88, hz: 2.4, y0: 0.35, y1: 1.12 }, { x: 0, z: -0.25, hx: 0.74, hz: 0.85, y0: 1, y1: 1.72 }], eye: [6.6, 2.5], sound: 'pickup' },
   rs6: { name: 'Audi RS6', title: 'Audi RS6', wave: 15, top: 29, reverse: 9, power: 12.5, brake: 24, grip: 8, lateral: 15, base: 2.93, half: [0.98, 2.5], ride: 0.02, seats: [[-0.38, -0.55, -0.1], [0.34, 0.36, 0.02], [-0.34, 0.36, 0.62], [0.34, 0.36, 0.72]],
@@ -41,7 +44,7 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
 
   const floor = (o, x, z, y) => { p.set(x, y + 0.12, z); const f = world.collide(p, 0.12, 0.4, o.mover).floorY; return f; };
   function settle(o, dt) { // height and slope from the ground below the four wheels
-    const c = o.c, K = o.K, k = Math.cos(c.yaw), s = Math.sin(c.yaw), h = []; for (const [lx, lz] of [[-0.75, -K.base / 2], [0.75, -K.base / 2], [-0.75, K.base / 2], [0.75, K.base / 2]]) h.push(floor(o, c.x + lx * k + lz * s, c.z - lx * s + lz * k, c.y));
+    const c = o.c, K = o.K, k = Math.cos(c.yaw), s = Math.sin(c.yaw), h = [], w = K.two ? 0 : 0.75; for (const [lx, lz] of [[-w, -K.base / 2], [w, -K.base / 2], [-w, K.base / 2], [w, K.base / 2]]) h.push(floor(o, c.x + lx * k + lz * s, c.z - lx * s + lz * k, c.y));
     const y = (h[0] + h[1] + h[2] + h[3]) / 4, a = ease(14, dt); if (!Number.isFinite(y)) return;
     c.y += (y - c.y) * a; o.pitch += (Math.atan2((h[0] + h[1] - h[2] - h[3]) / 2, K.base) - o.pitch) * a; o.roll += (Math.atan2((h[1] + h[3] - h[0] - h[2]) / 2, 1.5) - o.roll) * a;
   }
@@ -71,6 +74,11 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
     }
     if (worst > 3.5 && o.hit <= 0) { o.hit = 0.45; audio.crash(p.set(c.x, c.y + 0.6, c.z), worst / 14); effects.burst(q.set(c.x - Math.sin(c.yaw) * Math.sign(c.v || 1) * o.K.half[1], c.y + 0.4, c.z - Math.cos(c.yaw) * Math.sign(c.v || 1) * o.K.half[1]), 0.5); onCrash?.(c, worst); }
   }
+  /** A bike balances by itself: it leans into the corner, lifts its nose under power and rests on its stand when nobody is on it. */
+  function balance(o, c, acc, dt) {
+    const K = o.K, side = Math.atan(c.v * c.v / K.base * Math.tan(c.steer) / 9.8), lean = c.seats[0] ? clamp(-side, -0.72, 0.72) : Math.abs(c.v) < 0.4 ? 0.16 : 0;
+    o.lean += (lean - o.lean) * ease(7, dt); o.dive += (clamp(acc > 0 ? (acc - 5) * 0.03 : (acc + 9) * 0.006, -0.05, 0.2) - o.dive) * ease(acc > 0 ? 4 : 7, dt);
+  }
   /** Something soft or heavy was hit: the car loses this part of its speed. */
   function slow(c, k) { const o = local(c); o.vx *= k; o.vz *= k; c.v *= k; }
   /** Follows the reports of the driver, or rolls to a stop. to: { x, z, yaw, v, steer } or null. */
@@ -94,16 +102,19 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
       const v = o.mover; v.on = down; v.x = c.x; v.y = c.y; v.z = c.z; v.yaw = c.yaw;
       if (m) {
         const g = m.group; g.visible = down || c.t >= DROP.release; const fall = o.drop.fall;
-        if (down) { g.position.set(c.x, c.y, c.z); g.rotation.set(o.pitch, c.yaw, o.roll, 'YXZ'); } else { g.position.copy(fall.position); g.rotation.set(fall.rotation.x, c.yaw, fall.rotation.z, 'YXZ'); }
+        const acc = dt > 0 ? clamp((c.v - o.was) / dt, -25, 15) : 0; o.was = c.v; if (K.two) balance(o, c, acc, dt);
+        if (down && K.two) { g.position.set(c.x, c.y + (o.dive > 0 ? Math.sin(o.dive) * K.base / 2 : 0), c.z); g.rotation.set(o.pitch + o.dive, c.yaw, o.lean, 'YXZ'); }
+        else if (down) { g.position.set(c.x, c.y, c.z); g.rotation.set(o.pitch, c.yaw, o.roll, 'YXZ'); } else { g.position.copy(fall.position); g.rotation.set(fall.rotation.x, c.yaw, fall.rotation.z, 'YXZ'); }
         // weight shift: squat, dive and lean on the springs
-        const acc = dt > 0 ? clamp((c.v - o.was) / dt, -25, 15) : 0; o.was = c.v; const lat = c.v * c.v / K.base * Math.tan(c.steer); o.lean += (clamp(lat * K.ride * 0.16, -0.07, 0.07) - o.lean) * ease(6, dt); o.dive += (clamp(acc * K.ride * 0.09, -0.05, 0.04) - o.dive) * ease(5, dt);
-        m.body.rotation.set(o.dive, 0, o.lean); m.body.position.y = -Math.abs(o.dive) * 0.15 + (c.v && c.hp > 0 ? Math.sin(time * 31) * 0.0012 : 0);
-        o.spin = (o.spin - c.v * dt / m.axle.R) % (Math.PI * 2); for (const w of m.wheels) { w.spin.rotation.x = w.x < 0 ? -o.spin : o.spin; if (w.front) w.turn.rotation.y = -c.steer; }
+        if (!K.two) {
+          const lat = c.v * c.v / K.base * Math.tan(c.steer); o.lean += (clamp(lat * K.ride * 0.16, -0.07, 0.07) - o.lean) * ease(6, dt); o.dive += (clamp(acc * K.ride * 0.09, -0.05, 0.04) - o.dive) * ease(5, dt);
+        m.body.rotation.set(o.dive, 0, o.lean); m.body.position.y = -Math.abs(o.dive) * 0.15 + (c.v && c.hp > 0 ? Math.sin(time * 31) * 0.0012 : 0); }
+        o.spin = (o.spin - c.v * dt / m.axle.R) % (Math.PI * 20000); if (m.turn) m.turn(c.steer * 0.9); for (const w of m.wheels) { w.spin.rotation.x = w.x < 0 ? -o.spin : o.spin * (w.k || 1); if (w.front) w.turn.rotation.y = -c.steer; }
         if (m.red) m.red.emissiveIntensity = acc < -4 || (c.seats[0] && Math.abs(c.v) < 0.3) ? 5 : 1.1; const roof = m.body.getObjectByName('sunroof'); if (roof) roof.visible = !!(c.seats[1] || c.seats[2] || c.seats[3]);
       }
       if (quiet || !down) { audio.engine(c.n, null); continue; }
       // dust, smoke, tyres
-      const sp = Math.abs(c.v); if (sp > 3 && (o.dust -= dt * sp) < 0) { o.dust = low ? 2.4 : 1.2; for (const x of [-0.78, 0.78]) { place(c, [x, 0.12, K.base / 2 + 0.2], p); effects.dust(p, -Math.sin(c.yaw) * c.v, -Math.cos(c.yaw) * c.v, Math.min(1, sp / 16) * (1 + Math.min(1, o.skid * 0.3))); } }
+      const sp = Math.abs(c.v); if (sp > 3 && (o.dust -= dt * sp) < 0) { o.dust = low ? 2.4 : 1.2; for (const x of K.two ? [0] : [-0.78, 0.78]) { place(c, [x, 0.12, K.base / 2 + 0.2], p); effects.dust(p, -Math.sin(c.yaw) * c.v, -Math.cos(c.yaw) * c.v, Math.min(1, sp / 16) * (1 + Math.min(1, o.skid * 0.3))); } }
       if (c.hp < 35 && (o.fume -= dt) < 0) { o.fume = c.hp <= 0 ? 0.09 : 0.22; place(c, [0, 1.0, -K.half[1] + 0.7], p); effects.fume(p, c.hp <= 0); }
       if (o.skid > 2.4 && sp > 5) audio.skid(p.set(c.x, c.y, c.z)); if (o.skid) o.skid *= Math.exp(-4 * dt);
       audio.engine(c.n, c.seats[0] && c.hp > 0 ? { kind: K.sound, speed: sp / K.top, load: clamp((acc(o, c, dt)) / K.power, 0, 1), x: c.x, y: c.y + 0.5, z: c.z, inside: mine === c.n } : null, dt);
@@ -113,8 +124,16 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
 
   return {
     list, drive, slow, follow, update, local,
+    /** Where the body of a rider goes: { q turn of the bike, hips, hands [left, right], feet [left, right], driver }, in the world. null without a picture or on something else than a bike. */
+    rider(c, i, out) {
+      const o = list.get(c.n), m = o?.m; if (!m || !o.K.two || !landed(c)) return null; const g = m.group; g.updateMatrixWorld(true);
+      out.q ||= new THREE.Quaternion(); out.hips ||= new THREE.Vector3(); out.hands ||= [new THREE.Vector3(), new THREE.Vector3()]; out.feet ||= [new THREE.Vector3(), new THREE.Vector3()]; out.driver = i === 0; out.yaw = c.yaw; out.q.copy(g.quaternion);
+      out.hips.set(0, i ? 1.02 : 0.985, i ? 0.6 : 0.2).applyMatrix4(g.matrixWorld); const fork = m.fork.matrixWorld;
+      for (const k of [0, 1]) { const s = k ? 1 : -1; out.hands[k].set(s * 0.33, 1.175, -0.135).applyMatrix4(fork); out.feet[k].set(s * (i ? 0.17 : 0.17), i ? 0.5 : 0.49, i ? 0.42 : 0.22).applyMatrix4(g.matrixWorld); }
+      return out;
+    },
     /** Fetches the models in the background, so that they are ready long before they are dropped. */
-    preload() { for (const k of KINDS) model(k); }, ready: () => Promise.all(KINDS.map(model)),
+    preload(kinds = KINDS) { for (const k of kinds) model(k); }, ready: () => Promise.all(KINDS.map(model)),
     /** A free place to stand next to the car. */
     exit(c, out) {
       const o = local(c), h = o.K.half; let best = null, bd = 1e9;

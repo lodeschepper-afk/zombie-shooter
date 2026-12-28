@@ -2,10 +2,11 @@
 // their own body. Solo play runs through the same code with no network attached.
 //
 // Player state (net.setMe), absolute: { g game, p [x,y,z cm], r [yaw,pitch mrad], v [vx,vz dm/s], c crouch, x ads, w weapon,
-//   f shot counter, k melee counter * 4 + kind, t on a ladder, h health, a alive, l lives, s safe, n name,
+//   i friendly fire on, o waiting for the next break (never took part in this wave), f shot counter, k melee counter * 4 + kind, t on a ladder, h health, a alive, l lives, s safe, n name,
 //   q while driving: [number of the car, x cm, z cm, yaw mrad, v dm/s, steer mrad] }
 // World state (net.setWorld), absolute: { g, ph 0|1|2, w wave, l left, t total, q still to spawn, b tenths of a second to the
 //   next wave (-1 while fighting), sc score of all together, k [[peer,kills,points,players killed,name]], d [[open,hp]], i items, z [zombie snapshots],
+//   (a player is written as the number of their seat, or as their id when they are no longer here)
 //   bo [[zombie,hp,max]] living bosses, bq bosses still to come, ad 0 or [number, x dm, z dm, age ds, contents, last wave, [peers that had their share]],
 //   ca cars [[number, kind, landing x dm, z dm, age ds, condition, x cm, z cm, yaw mrad, v dm/s, steer mrad, used, [who sits in each seat]]] }
 // Events: client -> host: hit {h:[[zombie, damage, part 0|1|2]], d:[x,y,z], w weapon, m melee kind, b [x,y,z] centre of a blast in cm}, door {i,o}, take {i}, open {n},
@@ -16,6 +17,7 @@
 import * as THREE from 'three';
 import { DROP, dropSite } from './airdrop.js';
 import { CARS, KINDS, landed, touches } from './cars.js';
+import { MAX_PLAYERS } from './net.js';
 
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
@@ -54,7 +56,7 @@ export function readPlayer(s, o) {
   o.vx = num(s.v?.[0], -120, 120) / 10; o.vz = num(s.v?.[1], -120, 120) / 10;
   o.crouch = s.c ? 1 : 0; o.climb = s.t ? 1 : 0; o.ads = s.x ? 1 : 0; o.weapon = typeof s.w === 'string' ? s.w.slice(0, 12) : 'rifle';
   o.shots = int(s.f, 0, 1e9); o.health = int(s.h, 0, 100); o.alive = !!s.a; o.lives = int(s.l, 0, 3); o.safe = !!s.s;
-  o.swings = int(s.k, 0, 2e9);
+  o.swings = int(s.k, 0, 2e9); o.ff = !!s.i; o.wait = !!s.o;
   const q = s.q; o.drive = null; if (Array.isArray(q) && q.length === 6 && q.every(isNum)) { const d = o.report ||= {}; d.n = int(q[0], 1, 1e5); d.x = num(q[1], -2e4, 2e4) / 100; d.z = num(q[2], -2e4, 2e4) / 100; d.yaw = num(q[3], -7000, 7000) / 1000; d.v = num(q[4], -400, 400) / 10; d.steer = num(q[5], -900, 900) / 1000; o.drive = d; }
   o.nick = typeof s.n === 'string' ? s.n.slice(0, 14) : '';
   return true;
@@ -66,13 +68,13 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const s = {
     phase: PHASE.lobby, g: 0, wave: 0, left: 0, total: 0, toSpawn: 0, between: 0, inWave: false, nextSquad: 0, score: 0, tally: new Map(),
     bosses: [], bossQueue: 0, drop: null, cars: [], ride: null,
-    mates: [], isHost: true, lag: 0, begin, update, hit, toggleDoor, take, stop, teamSize, debugWave, openDrop, callDrop, slain, ranking, getIn, getOut, crash, callCar,
+    mates: [], isHost: true, lag: 0, begin, update, hit, toggleDoor, take, stop, teamSize, debugWave, openDrop, callDrop, slain, ranking, hostile, getIn, getOut, crash, callCar,
   };
   const remote = new Map(); // peer id -> validated state
-  const players = [], slots = Array.from({ length: 4 }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), alive: true, safe: false, climb: false, ride: false, remote: false }));
+  const players = [], slots = Array.from({ length: MAX_PLAYERS }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), alive: true, wait: false, safe: false, climb: false, ride: false, remote: false }));
   const zArgs = { players, doors, time: 0 };
   const UP = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), rate = new Map(), pending = new Map(), wounds = new Map(); // victim -> last player who hit them
-  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, carIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
+  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, fallen = 0, carIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
 
   const online = () => net.status === 'joined';
   const host = () => !online() || net.isHost;
@@ -86,15 +88,15 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       if (!o) remote.set(p.id, o = { id: p.id, valid: false });
       const held = o.weapon; o.valid = readPlayer(p.state, o); if (held !== o.weapon) o.before = held; o.name = (p.name !== 'Speler' && p.name) || o.nick || 'Speler'; o.color = p.color; o.age = p.age || 0;
       o.playing = o.valid && s.g > 0 && o.g === s.g;
-      s.mates.push(o);
+      { const t = s.tally.get(p.id); if (t && o.valid) t.name = o.name; } s.mates.push(o);
     }
     players.length = 0;
-    const add = (id, x, y, z, vx, vz, alive, safe, climb, remote) => {
+    const add = (id, x, y, z, vx, vz, alive, safe, climb, remote, wait) => {
       const q = slots[players.length]; if (!q) return;
-      q.id = id; q.pos.set(x, y, z); q.velocity.set(vx, 0, vz); q.alive = alive; q.safe = safe; q.climb = climb; q.ride = !!seatOf(id); q.remote = remote; players.push(q);
+      q.id = id; q.pos.set(x, y, z); q.velocity.set(vx, 0, vz); q.alive = alive; q.safe = safe; q.climb = climb; q.ride = !!seatOf(id); q.remote = remote; q.wait = !!wait; players.push(q);
     };
-    if (local.g && local.g === s.g) add(myId(), local.pos.x, local.pos.y, local.pos.z, local.velocity.x, local.velocity.z, local.alive, local.safe, !!local.climb, false);
-    for (const m of s.mates) if (m.playing) add(m.id, m.x, m.y + (m.crouch ? 1.12 : 1.68), m.z, m.vx, m.vz, m.alive, m.safe, !!m.climb, true);
+    if (local.g && local.g === s.g) add(myId(), local.pos.x, local.pos.y, local.pos.z, local.velocity.x, local.velocity.z, local.alive, local.safe, !!local.climb, false, local.wait);
+    for (const m of s.mates) if (m.playing) add(m.id, m.x, m.y + (m.crouch ? 1.12 : 1.68), m.z, m.vx, m.vz, m.alive, m.safe, !!m.climb, true, m.wait);
   }
   // ---- points: every player has their own, the score is all of them together ----
   const nameOf = id => (id === myId() ? local.name : remote.get(id)?.name) || s.tally.get(id)?.name || 'Speler';
@@ -105,14 +107,18 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     const ids = new Set(s.tally.keys()); if (s.g && local.g === s.g) ids.add(myId()); for (const m of s.mates) if (m.playing) ids.add(m.id);
     return [...ids].map(id => { const t = s.tally.get(id); return { id, name: nameOf(id), me: id === myId(), kills: t?.kills || 0, points: t?.points || 0, frags: t?.frags || 0 }; }).sort((a, b) => b.points - a.points || (a.id < b.id ? -1 : 1));
   }
-  function teamSize() { return Math.max(1, players.length); }
+  /** How many take part; whoever waits for the next break does not count. */
+  function teamSize() { let n = 0; for (const p of players) if (!p.wait) n++; return Math.max(1, n); }
+  /** Friendly fire is up to each player: two players can only hurt each other when both have it on. */
+  const bold = id => (id === myId() ? !!local.ff : !!remote.get(id)?.ff);
+  function hostile(a, b) { return a !== b && bold(a) && bold(b); }
 
   // ---- host: game and waves ----
   function begin() {
     if (!host()) return false;
     s.g = 1 + Math.floor(Math.random() * 9e6);
-    s.phase = PHASE.play; s.wave = 0; s.left = s.total = s.toSpawn = 0; s.inWave = false; s.between = 5; s.score = 0; s.tally.clear(); wounds.clear();
-    emptyFor = 0; deceiverWait = gunners = brutes = 0; clearExtras();
+    s.phase = PHASE.play; s.wave = 0; s.left = s.total = s.toSpawn = 0; s.inWave = false; s.between = 10; s.score = 0; s.tally.clear(); wounds.clear();
+    emptyFor = fallen = 0; deceiverWait = gunners = brutes = 0; clearExtras();
     zombies.setAuthority(true); zombies.reset();
     repairDoors();
     items.hostRefill(1);
@@ -128,17 +134,18 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   function clearExtras() { s.bosses.length = 0; s.bossQueue = 0; endDrop(); for (const c of s.cars) ground(c, false); s.cars.length = 0; s.ride = null; }
   function repairDoors() { for (const d of doors) { d.setHp(d.maxHp); d.setOpen(true); } }
 
-  const difficulty = () => difficultyOf(s.wave);
+  const difficulty = () => difficultyOf(s.wave), crew = () => 1 + (teamSize() - 1) * 0.6;
+  /** Only so many zombies fit in a wave: what a big team misses in numbers, each one gets as health. */
+  const tough = () => { const p = planOf(Math.max(1, s.wave)); return toughOf(s.wave) * Math.max(1, p.count * crew() / most) ** 0.7; };
   function startWave() {
     s.wave = Math.min(99, s.wave + 1); s.inWave = true; s.between = 0; s.nextSquad = 0; deceiverWait = 4 + Math.random() * 10;
-    const team = 1 + (teamSize() - 1) * 0.6;
-    const plan = planOf(s.wave, team); zArgs.tough = toughOf(s.wave);
+    const plan = planOf(s.wave, crew()); zArgs.tough = tough();
     s.toSpawn = plan.count; brutes = plan.brutes; s.bosses.length = 0; s.bossQueue = plan.bosses; bossIn = 2;
     for (const c of s.cars) c.hp = 100; carIn = 3.5; // everything repaired, and maybe a new car on its way
     s.left = s.total = s.toSpawn + s.bossQueue; gunners = Math.max(1, Math.round(s.toSpawn * gunShare()));
   }
   function spawnBoss() {
-    const hp = Math.min(1e5, Math.round(planOf(s.wave, 1 + 0.6 * (teamSize() - 1)).hp / 10) * 10);
+    const hp = Math.min(1e5, Math.round(planOf(s.wave, crew()).hp / 10) * 10);
     zArgs.difficulty = difficulty(); if (!zombies.spawn('boss', 1, zArgs, hp)) { bossIn = 1; return; }
     const z = zombies.list[zombies.list.length - 1]; s.bosses.push({ id: z.id, hp, max: hp }); s.bossQueue--; bossIn = 14;
   }
@@ -178,12 +185,12 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
         if (t === 'brute' && size > 1) n += squad('walker', size - 1);
       }
       s.toSpawn = Math.max(0, s.toSpawn - n);
-      s.nextSquad = bossOn ? Math.max(3.5, 7.5 - s.wave * 0.15) : 0.5 + 4.6 * Math.exp(-s.wave * 0.17);
+      s.nextSquad = (bossOn ? Math.max(3.5, 7.5 - s.wave * 0.15) : 0.5 + 4.6 * Math.exp(-s.wave * 0.17)) / (1 + 0.12 * (teamSize() - 1));
     }
     s.left = s.toSpawn + s.bossQueue + zombies.alive;
     if (s.left === 0) {
       const boss = isBossWave(s.wave), air = boss || (s.wave >= 2 && s.wave % 2 === 0);
-      s.inWave = false; s.between = air ? 22 : 14; for (const p of players) earn(p.id, 250 * s.wave * (boss ? 3 : 1)); // for everyone who took part
+      s.inWave = false; s.between = air ? 45 : 30; for (const p of players) if (!p.wait) earn(p.id, 250 * s.wave * (boss ? 3 : 1)); // for everyone who took part
       if (s.drop && s.wave >= s.drop.end) endDrop();
       if (air) callDrop(boss);
       if (boss) { hooks.onReward(s.wave); if (online()) net.send('reward', { w: s.wave }); }
@@ -191,12 +198,19 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       items.hostRefill(s.wave + 1);
     }
   }
+  /** Everybody is down, but somebody still has an extra life: the wave is lost and starts again after a break. */
+  function loseWave() {
+    for (const z of [...zombies.list]) if (z.alive) z.free();
+    s.wave = Math.max(0, s.wave - 1); s.inWave = false; s.between = 25; s.left = s.total = s.toSpawn = 0; s.bosses.length = 0; s.bossQueue = 0; fallen = 0; repairBroken(); items.hostRefill(s.wave + 1);
+  }
   function repairBroken() { for (const d of doors) if (d.hp < d.maxHp) { const broken = d.hp <= 0; d.setHp(d.maxHp); if (broken) d.setOpen(true); } }
 
-  // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG), end last wave, had peers } ----
+  // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG, 32 pump shotgun), end last wave, had peers } ----
+  /** What gun is in the crate. The minigun and the RPG are rare: 1 in 10 after a boss (each), 1 in 50 otherwise. */
+  const bigGun = (r, rich) => rich ? (r < 0.1 ? 16 : r < 0.2 ? 8 : r < 0.6 ? 4 : 32) : r < 0.02 ? 16 : r < 0.04 ? 8 : r < 0.22 ? 4 : r < 0.50 ? 32 : r < 0.72 ? 2 : 0;
   function callDrop(rich) {
     if (!host()) return false; const at = dropSite(world, zombies.nav, players); if (!at) return false;
-    endDrop(); const r = Math.random(); s.drop = { n: 1 + Math.floor(Math.random() * 9e4), x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, t: 0, kind: (rich || Math.random() < 0.35 ? 1 : 0) | (rich ? (r > 0.5 ? 16 : 8) : r > 0.87 ? 16 : r > 0.74 ? 8 : r > 0.58 ? 4 : r > 0.32 ? 2 : 0), end: s.wave + 1, had: new Set() };
+    endDrop(); const r = Math.random(); s.drop = { n: 1 + Math.floor(Math.random() * 9e4), x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, t: 0, kind: (rich || Math.random() < 0.35 ? 1 : 0) | bigGun(r, rich), end: s.wave + 1, had: new Set() };
     return true;
   }
   function endDrop() { if (s.drop?.solid) zombies.nav.block(s.drop.x, s.drop.z, 1.1, false); s.drop = null; }
@@ -213,7 +227,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   }
   s.hadDrop = () => !!s.drop && s.drop.had.has(myId());
 
-  // ---- cars: the pick-up from wave 10 on, the Audi from wave 15 on; they stay until the end of the game ----
+  // ---- cars: the dirt bike from wave 5 on, the pick-up from wave 10 on, the Audi from wave 15 on; they stay until the end of the game ----
   function callCar(kind) {
     if (!host() || s.cars.some(c => c.kind === kind)) return false; const at = dropSite(world, zombies.nav, players, 3); if (!at) return false;
     const x = Math.round(at.x * 10) / 10, z = Math.round(at.z * 10) / 10; let n = 1 + Math.floor(Math.random() * 9e4); while (s.cars.some(c => c.n === n)) n++;
@@ -222,7 +236,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const newCar = (n, kind, x, z, yaw, t) => ({ n, kind, sx: x, sz: z, x, y: world.heightAt(x, z), z, yaw, v: 0, steer: 0, t, hp: 100, seats: CARS[kind].seats.map(() => ''), used: false, to: null, struck: new Map(), held: null, still: 0 });
   /** Takes the place of a parked car out of the paths of the zombies, or gives it back. */
   function ground(c, on) {
-    if (on === !!c.held) return; const B = zombies.nav, l = CARS[c.kind].half[1] - 0.8, r = 1.05;
+    if (on === !!c.held) return; const B = zombies.nav, l = CARS[c.kind].half[1] - 0.8, r = CARS[c.kind].two ? 0.6 : 1.05;
     if (on) c.held = [-l, 0, l].map(d => [c.x + Math.sin(c.yaw) * d, c.z + Math.cos(c.yaw) * d]); for (const [x, z] of c.held) B.block(x, z, r, on); if (!on) c.held = null;
   }
   /** Where somebody sits: { car, seat } or null. */
@@ -254,7 +268,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     const by = c.seats[0] || null, sp = Math.abs(c.v), way = Math.sign(c.v); dir.set(-Math.sin(c.yaw) * way, 0.25, -Math.cos(c.yaw) * way).normalize();
     for (const z of [...zombies.list]) {
       if (!z.alive || Math.abs(z.pos.y - c.y) > 1.6 || (c.struck.get(z.id) || -9) > clock || !touches(c, z.pos.x, z.pos.z, 0.35 * (z.girth || 1) + 0.2)) continue; c.struck.set(z.id, clock + 0.5);
-      const big = z.type === 'boss'; c.hp = Math.max(0, c.hp - (big ? 9 : z.type === 'brute' ? 4 : 0.8)); zombies.damage(z, big ? Math.min(350, sp * 20) : sp * sp * 3.2 + 30, { part: 'body', dir, by });
+      const big = z.type === 'boss', mass = CARS[c.kind].mass || 1; c.hp = Math.max(0, c.hp - (big ? 9 : z.type === 'brute' ? 4 : 0.8)); zombies.damage(z, mass * (big ? Math.min(350, sp * 20) : sp * sp * 3.2 + 30), { part: 'body', dir, by });
     }
     if (by) for (const p of players) if (p.alive && !p.ride && sp > 4 && (c.struck.get(p.id) || -9) < clock && Math.abs(p.pos.y - 1.6 - c.y) < 1.2 && touches(c, p.pos.x, p.pos.z, 0.5)) { c.struck.set(p.id, clock + 1); shootPlayer(by, p.id, Math.min(95, sp * 6), c); }
   }
@@ -265,21 +279,22 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       return;
     }
     emptyFor = 0;
-    let out = !(local.g === s.g && (local.alive || local.lives > 0));
-    for (const m of s.mates) if (m.playing && (m.alive || m.lives > 0)) out = false;
-    if (out) s.phase = PHASE.over;
+    // Nobody comes back during a wave, so once everybody is down it is over, or lost when there is an extra life left. Whoever waits does not count.
+    if (players.some(p => p.alive)) { fallen = 0; return; }
+    fallen += dt; let life = local.g === s.g && !local.wait && local.lives > 0; for (const m of s.mates) if (m.playing && !m.wait && m.lives > 0) life = true;
+    if (!life) { if (s.inWave || fallen > 3) s.phase = PHASE.over; } else if (s.inWave && fallen > 2.5) loseWave();
   }
 
   // ---- damage and credit ----
   /** hits: [[zombieId, damage, part]], and victims: the same with player ids, from the local player's shot, or from a swing of the given kind. */
   function hit(hits, d, weapon, melee, blast, victims = []) {
     if (host()) { for (const v of victims) shootPlayer(myId(), v[0], v[1], local.pos); for (const h of hits) applyHit(myId(), h[0], h[1], h[2], blast ? awayFrom(blast, h[0], d) : d); return; }
-    net.send('hit', { b: blast ? [blast.x, blast.y, blast.z].map(v => Math.round(v * 100)) : undefined, h: hits.slice(0, blast ? weapons[weapon].blast.targets : 8).map(h => [h[0], Math.round(h[1]), h[2]]), d: [d.x, d.y, d.z].map(v => Math.round(v * 100) / 100), w: weapon, m: melee, v: victims.length ? victims.slice(0, 3).map(v => [v[0], Math.round(v[1]), v[2]]) : undefined }, 'host');
+    net.send('hit', { b: blast ? [blast.x, blast.y, blast.z].map(v => Math.round(v * 100)) : undefined, h: hits.slice(0, blast ? weapons[weapon].blast.targets : 8).map(h => [h[0], Math.round(h[1]), h[2]]), d: [d.x, d.y, d.z].map(v => Math.round(v * 100) / 100), w: weapon, m: melee, v: victims.length ? victims.slice(0, 8).map(v => [v[0], Math.round(v[1]), v[2]]) : undefined }, 'host');
   }
   /** On the host: one player hits another. Whoever is hit keeps their own health and reports it when this was the last blow. */
   function shootPlayer(by, id, amount, from) {
-    if (by === id || !(amount > 0) || s.phase !== PHASE.play) return;
-    const p = players.find(q => q.id === id); if (!p || !p.alive) return; if (p.ride) amount *= 0.6; // the bodywork takes part of it
+    if (!hostile(by, id) || !(amount > 0) || s.phase !== PHASE.play) return;
+    const p = players.find(q => q.id === id); if (!p || !p.alive) return; const q = seatOf(id); if (q && !CARS[q.car.kind].open) amount *= 0.6; // the bodywork takes part of it
     wounds.set(id, { by, t: clock });
     if (id === myId()) hooks.onShot(Math.round(amount), from.x, from.z, by, nameOf(by));
     else net.send('shot', { a: Math.round(amount), x: Math.round(from.x * 10) / 10, z: Math.round(from.z * 10) / 10, f: by }, id);
@@ -295,7 +310,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   /** On the host: the players a client says to have struck, checked against distance and weapon. at = centre of a blast. */
   function remoteVictims(from, m, list, reach, cap, most, at) {
     if (!Array.isArray(list)) return; const done = new Set();
-    for (const v of list.slice(0, 3)) {
+    for (const v of list.slice(0, 8)) {
       if (!Array.isArray(v) || typeof v[0] !== 'string' || done.has(v[0]) || done.size >= most) continue; done.add(v[0]);
       const p = players.find(q => q.id === v[0]); if (!p || Math.hypot(p.pos.x - at.x, p.pos.z - at.z) > reach) continue;
       shootPlayer(from, v[0], num(v[1], 0, cap(int(v[2], 0, 2))), at);
@@ -320,7 +335,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     else net.send('credit', { p: points, h: headshot ? 1 : 0, k: z.type }, by);
   };
   s.attack = (z, playerId, damage) => {
-    if (!host()) return; damage = Math.min(60, damage * angerOf(s.wave)); const q = seatOf(playerId); if (q) { damage *= 0.5; q.car.hp = Math.max(0, q.car.hp - 1.5); }
+    if (!host()) return; damage = Math.min(60, damage * angerOf(s.wave)); const q = seatOf(playerId); if (q) { if (!CARS[q.car.kind].open) damage *= 0.5; q.car.hp = Math.max(0, q.car.hp - 1.5); }
     if (playerId === myId()) hooks.onBite(damage, z.pos.x, z.pos.z);
     else if (online()) net.send('bite', { a: Math.round(damage), x: Math.round(z.pos.x * 10) / 10, z: Math.round(z.pos.z * 10) / 10 }, playerId);
   };
@@ -372,7 +387,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   function remoteBlast(from, m, w, data) {
     const B = w.blast; if (!Array.isArray(data.b) || data.b.length !== 3 || !data.b.every(isNum) || !allowed(from + '*', 0.9, 1)) return;
     const [x, y, z] = data.b.map(v => num(v, -2e4, 2e4) / 100); if (Math.hypot(x - m.x, y - m.y, z - m.z) > w.range + 20) return;
-    const p = new THREE.Vector3(x, y, z); remoteVictims(from, m, data.v, B.radius + 3, () => BLAST_CAP, 3, p); const done = new Set();
+    const p = new THREE.Vector3(x, y, z); remoteVictims(from, m, data.v, B.radius + 3, () => BLAST_CAP, 8, p); const done = new Set();
     for (const h of data.h.slice(0, B.targets)) {
       if (!Array.isArray(h) || !Number.isInteger(h[0]) || done.has(h[0])) continue; done.add(h[0]);
       const q = zombies.find(h[0]); if (!q || !q.alive || Math.hypot(q.pos.x - x, q.pos.y + 1 - y, q.pos.z - z) > B.radius + 3) continue;
@@ -412,7 +427,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       else if (type === 'ride') { if (Number.isInteger(data.n) && allowed(from + 'r', 1, 3)) seat(from, data.n); } else if (type === 'leave') unseat(from);
       else if (type === 'crash') { const q = seatOf(from); if (q && q.seat === 0 && q.car.n === data.n && allowed(from + 'c', 1, 2)) dent(q.car, num(data.k, 0, 40)); }
       else if (type === 'open') {
-        const d = s.drop; if (!d || data.n !== d.n || d.t < DROP.land || d.had.has(from) || d.had.size > 7 || !near(from, d)) return;
+        const d = s.drop; if (!d || data.n !== d.n || d.t < DROP.land || d.had.has(from) || d.had.size > 40 || !near(from, d)) return;
         d.had.add(from); net.send('share', { n: d.n }, from);
       } else if (type === 'take') {
         const it = items.list.find(q => q.id === data.i);
@@ -441,13 +456,19 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const hostId = () => net.hostId ?? net.peers().find(p => p.isHost)?.id;
 
   // ---- world state ----
+  const tag = id => { const i = net.seatIndex(id); return i < 0 ? id : i; }, untag = v => (typeof v === 'string' ? v.slice(0, 64) : Number.isInteger(v) && v >= 0 ? net.idAt(v) : '');
+  /** The points of everybody here, then of those who left, as far as there is room. */
+  function tallied() {
+    const here = [], left = []; for (const [id, t] of s.tally) { const q = tag(id); if (isNum(q)) here.push([q, t.kills, t.points, t.frags]); else if (t.points > 0) left.push([q, t.kills, t.points, t.frags, t.name]); }
+    return [...here, ...left.sort((a, b) => b[2] - a[2]).slice(0, MAX_PLAYERS + 3 - here.length)];
+  }
   function publish() {
     net.setWorld({
       g: s.g, ph: s.phase, w: s.wave, l: s.left, t: s.total, q: s.toSpawn, b: s.inWave ? -1 : Math.max(0, Math.round(s.between * 10)), sc: s.score,
-      k: [...s.tally].slice(0, 8).map(([id, t]) => [id, t.kills, t.points, t.frags, t.name]), d: doors.map(d => [d.open ? 1 : 0, Math.round(d.hp)]), i: items.state(), z: s.phase === PHASE.play ? zombies.snapshot() : [],
+      k: tallied(), d: doors.map(d => [d.open ? 1 : 0, Math.round(d.hp)]), i: items.state(), z: s.phase === PHASE.play ? zombies.snapshot() : [],
       bo: s.bosses.map(b => [b.id, Math.max(1, Math.round(b.hp)), b.max]), bq: s.bossQueue,
-      ad: s.drop ? [s.drop.n, Math.round(s.drop.x * 10), Math.round(s.drop.z * 10), Math.round(s.drop.t * 10), s.drop.kind, s.drop.end, [...s.drop.had].slice(0, 8)] : 0,
-      ca: s.cars.map(c => [c.n, KINDS.indexOf(c.kind), Math.round(c.sx * 10), Math.round(c.sz * 10), Math.round(c.t * 10), Math.round(c.hp), Math.round(c.x * 100), Math.round(c.z * 100), Math.round(c.yaw * 1000), Math.round(c.v * 10), Math.round(c.steer * 1000), c.used ? 1 : 0, c.seats]),
+      ad: s.drop ? [s.drop.n, Math.round(s.drop.x * 10), Math.round(s.drop.z * 10), Math.round(s.drop.t * 10), s.drop.kind, s.drop.end, [...s.drop.had].map(tag).filter(isNum)] : 0,
+      ca: s.cars.map(c => [c.n, KINDS.indexOf(c.kind), Math.round(c.sx * 10), Math.round(c.sz * 10), Math.round(c.t * 10), Math.round(c.hp), Math.round(c.x * 100), Math.round(c.z * 100), Math.round(c.yaw * 1000), Math.round(c.v * 10), Math.round(c.steer * 1000), c.used ? 1 : 0, c.seats.map(id => (id ? tag(id) : -1))]),
     });
   }
   net.onWorld(o => {
@@ -458,7 +479,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     s.g = g; s.phase = int(o.ph, 0, 2); s.wave = int(o.w, 0, 99); s.left = int(o.l, 0, 99); s.total = int(o.t, 0, 99); s.toSpawn = int(o.q, 0, 99);
     s.inWave = o.b === -1; s.between = s.inWave ? 0 : num(o.b, 0, 600) / 10; s.score = int(o.sc, 0, 1e8);
     s.tally.clear();
-    if (Array.isArray(o.k)) for (const k of o.k.slice(0, 8)) if (Array.isArray(k) && typeof k[0] === 'string') s.tally.set(k[0], { kills: int(k[1], 0, 1e5), points: int(k[2], 0, 1e8), frags: int(k[3], 0, 1e5), name: typeof k[4] === 'string' ? k[4].slice(0, 14) : '' });
+    if (Array.isArray(o.k)) for (const k of o.k.slice(0, 16)) if (Array.isArray(k) && untag(k[0])) s.tally.set(untag(k[0]), { kills: int(k[1], 0, 1e5), points: int(k[2], 0, 1e8), frags: int(k[3], 0, 1e5), name: typeof k[4] === 'string' ? k[4].slice(0, 14) : '' });
     if (Array.isArray(o.d)) doors.forEach((d, i) => {
       const q = o.d[i]; if (!Array.isArray(q)) return;
       const open = !!q[0], hp = int(q[1], 0, d.maxHp);
@@ -479,7 +500,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       const n = int(q[0], 1, 1e5), kind = KINDS[int(q[1], 0, KINDS.length - 1)], x = num(q[6], -9000, 9000) / 100, z = num(q[7], -9000, 9000) / 100, yaw = num(q[8], -7000, 7000) / 1000, t = num(q[4], 0, 1e6) / 10; if (seen.has(n)) continue; seen.add(n);
       let c = s.cars.find(p => p.n === n && p.kind === kind); if (!c) { c = newCar(n, kind, num(q[2], -900, 900) / 10, num(q[3], -900, 900) / 10, yaw, t); s.cars.push(c); if (landed(c)) { c.x = x; c.z = z; } }
       if (Math.abs(t - c.t) > 0.4) c.t = t; c.hp = int(q[5], 0, 100); c.used = !!q[11]; c.to = Object.assign(c.to || {}, { x, z, yaw, v: num(q[9], -400, 400) / 10, steer: num(q[10], -900, 900) / 1000, age: 0 });
-      const mine = c.seats.indexOf(myId()); c.seats = c.seats.map((_, i) => (typeof q[12][i] === 'string' ? q[12][i].slice(0, 64) : '')); if (mine < 0 && c.seats.includes(myId())) pending.delete('ride');
+      const mine = c.seats.indexOf(myId()); c.seats = c.seats.map((_, i) => untag(q[12][i])); if (mine < 0 && c.seats.includes(myId())) pending.delete('ride');
     }
     for (let i = s.cars.length - 1; i >= 0; i--) if (!seen.has(s.cars[i].n)) { ground(s.cars[i], false); s.cars.splice(i, 1); }
   }
@@ -492,8 +513,8 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (!Array.isArray(a) || !a.slice(0, 6).every(isNum) || a.length < 7 || !Array.isArray(a[6])) { if (s.drop) endDrop(); return; }
     const n = int(a[0], 1, 1e5), t = num(a[3], 0, 1e5) / 10; let d = s.drop;
     if (!d || d.n !== n) { endDrop(); pending.delete('drop'); d = s.drop = { n, x: num(a[1], -800, 800) / 10, z: num(a[2], -900, 900) / 10, t, had: new Set() }; }
-    if (Math.abs(t - d.t) > 0.4) d.t = t; d.kind = int(a[4], 0, 31); d.end = int(a[5], 0, 100); const me = d.had.has(myId()); d.had.clear(); if (me) d.had.add(myId());
-    for (const id of a[6].slice(0, 8)) if (typeof id === 'string' && id.length < 64) d.had.add(id);
+    if (Math.abs(t - d.t) > 0.4) d.t = t; d.kind = int(a[4], 0, 63); d.end = int(a[5], 0, 100); const me = d.had.has(myId()); d.had.clear(); if (me) d.had.add(myId());
+    for (const v of a[6].slice(0, 16)) { const id = untag(v); if (id) d.had.add(id); }
   }
 
   // ---- each step ----
@@ -502,7 +523,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     s.isHost = host();
     if (s.isHost !== wasHost) { // Taking over: the last snapshot becomes the simulation.
       wasHost = s.isHost; pending.clear(); sendIn = 0; lastWorldAt = clock;
-      zombies.setAuthority(s.isHost); for (const b of s.bosses) zombies.setBoss(b.id, b.hp, b.max); bossIn = 3; gunners = Math.round(s.toSpawn * gunShare()); { const p = planOf(Math.max(1, s.wave)); brutes = Math.round(p.brutes * s.toSpawn / p.count); } for (const c of s.cars) c.struck.clear();
+      zombies.setAuthority(s.isHost); for (const b of s.bosses) zombies.setBoss(b.id, b.hp, b.max); bossIn = 3; gunners = Math.round(s.toSpawn * gunShare()); fallen = 0; { const p = planOf(Math.max(1, s.wave)); brutes = Math.round(p.brutes * s.toSpawn / p.count); } for (const c of s.cars) c.struck.clear();
       hooks.onHost(s.isHost);
     }
     readPlayers();
@@ -511,7 +532,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       if (s.isHost) { updateWaves(dt); checkOver(dt); }
       else if (!s.inWave) s.between = Math.max(0, s.between - dt);
       updateDrop(dt); updateCars(dt);
-      zArgs.time = time; zArgs.difficulty = difficulty(); zArgs.aimers = aimers(); zArgs.tough = toughOf(s.wave);
+      zArgs.time = time; zArgs.difficulty = difficulty(); zArgs.aimers = aimers(); zArgs.tough = tough();
       if (s.phase === PHASE.play) zombies.update(dt, zArgs);
     }
     if (online() && s.isHost && (sendIn -= dt) <= 0) { sendIn = SEND_EVERY; publish(); }

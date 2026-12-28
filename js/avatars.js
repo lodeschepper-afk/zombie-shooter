@@ -1,22 +1,25 @@
 // Remote team mates: the soldier rig from enemies.js as a puppet, driven by interpolated network states.
 import * as THREE from 'three';
 import { createEnemies } from './enemies.js';
+import { MAX_PLAYERS } from './net.js';
 
 const V3 = THREE.Vector3, PI = Math.PI;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v, a, b, d = 0) => (Number.isFinite(v) ? clamp(v, a, b) : d);
 const wrap = (a) => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
-const MAX = 3, DELAY = 0.1; // seconds behind the newest state, so there is nearly always a next state to move towards
+const MAX = MAX_PLAYERS, DELAY = 0.1; // seconds behind the newest state, so there is nearly always a next state to move towards
 
 // How each weapon is held, relative to its grip: shoulder point and support hand.
 const HOLD = {
   rifle: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.04, -0.33) },
   bayonet: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.035, -0.32) },
   heavy: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.03, -0.36) },
+  shotgun: { butt: new V3(0, 0.05, 0.3), gripL: new V3(0, 0.035, -0.325) },
   drum: { butt: new V3(0.035, 0.03, 0.5), gripL: new V3(-0.028, -0.05, 0.0) },
   minigun: { butt: new V3(0.02, 0.44, 0.2), gripL: new V3(0, 0.215, -0.14) }, // low at the hip, the other hand on the carrying handle
   rpg: { butt: new V3(0.02, 0.085, 0.14), gripL: new V3(0, 0.08, -0.175) }, // the tube rests on the shoulder
   axe: { butt: new V3(), gripL: new V3(0, 0, 0.2), axe: true },
+  knife: { butt: new V3(), gripL: new V3(-0.24, -0.05, 0.02), axe: true }, // the other hand stays free
 };
 // The axe in both hands and the bayonet lunge: [time, yaw, pitch, roll of the shaft, right, up, forward, turn of the body].
 const REST = [0, 0.75, 0.95, 0.3, 0.0, -0.3, 0.3, 0], MOVES = {
@@ -81,7 +84,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
     if (m === undefined) {
       m = null; try { m = weaponModel?.(id) || null; } catch { /* unknown weapon: keep the standard rifle */ }
       if (m) {
-        m.position.set(0, 0, 0); m.rotation.set(id === 'axe' ? -PI / 2 : 0, 0, 0); // the axe stands upright, its shaft goes where a barrel points
+        m.position.set(0, 0, 0); m.rotation.set(id === 'axe' || id === 'knife' ? -PI / 2 : 0, 0, 0); // the axe stands upright, its shaft goes where a barrel points
         m.updateMatrixWorld(true);
         const b = new THREE.Box3().setFromObject(m), u = m.userData.muzzle;
         m.userData.tip = u && u.isVector3 ? u.clone() : new V3((b.min.x + b.max.x) / 2, Math.min(b.max.y, 0.08), b.min.z);
@@ -107,7 +110,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
   }
   function start(a, s) {
     const e = a.body; e.start(s.x, s.z, s.yaw, 0, 0, 0);
-    e.pos.set(s.x, s.y, s.z); e.vel.set(0, 0, 0); e.legYaw = e.aimYaw = s.yaw; e.aimPitch = s.pitch; e.gun.scale.setScalar(1); e.climb = null; if (a.hang) a.hang.w = 0;
+    e.pos.set(s.x, s.y, s.z); e.vel.set(0, 0, 0); e.legYaw = e.aimYaw = s.yaw; e.aimPitch = s.pitch; e.gun.scale.setScalar(1); e.climb = e.rider = null; if (a.hang) a.hang.w = 0;
     a.color = null; tint(a, a.tint); a.down = false; e.pose(0);
   }
 
@@ -126,7 +129,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       drawTag(a, String(st.name || 'Speler').slice(0, 14), a.tint);
       arm(a, typeof st.weapon === 'string' ? st.weapon : 'rifle');
       const p = a.raw || (a.raw = {}), x = num(st.x, -500, 500, p.x || 0), y = num(st.y, -50, 100, p.y ?? world.heightAt(x, 0)), z = num(st.z, -500, 500, p.z || 0), yaw = num(st.yaw, -1e4, 1e4), pitch = num(st.pitch, -1.5, 1.5);
-      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb; a.seat = st.seat || null; a.hide = !!st.hide; a.mate = !!st.mate;
+      const gone = !!st.down || st.alive === false; a.crouch = st.crouch === true ? 1 : num(+st.crouch, 0, 1); a.ads = !!st.ads; a.wantDown = gone; a.climb = !!st.climb; a.seat = st.seat || null; a.rider = st.rider || null; a.self = !!st.self; a.hide = !!st.hide; a.mate = !!st.mate;
       const vx = num(st.vx, -12, 12), vz = num(st.vz, -12, 12);
       if (p.x === x && p.y === y && p.z === z && p.yaw === yaw && p.pitch === pitch && a.buf.length) return;
       const jump = !a.fresh && Math.hypot(x - p.x, z - p.z) > 5; p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.pitch = pitch;
@@ -142,10 +145,10 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       if (a.model) out.copy(a.model.userData.tip).applyQuaternion(a.body.gunQ).add(a.body.gunP); else a.body.muzzle(out);
       return true;
     },
-    /** The nearest player this ray hits: { player id, part, distance, point } or null. `skip` is left out, such as whoever fired. */
-    raycast(o, d, max, skip = null) { // hide: behind the wheel, out of reach; mate: in the same car as the local player
+    /** The nearest player this ray hits: { player id, part, distance, point } or null. `skip` is left out, such as whoever fired; `ok(id)` says who can be hit at all. */
+    raycast(o, d, max, skip = null, ok = null) { // hide: behind the wheel, out of reach; mate: in the same car as the local player
       let best = null;
-      for (const [id, a] of list) if (!a.down && !a.hide && !(a.mate && skip === null) && id !== skip && a.buf.length && rayPlayer(o, d, a.body.pos, a.crouch > 0.5, best ? best.distance : max, struck)) { best = struck; struck.player = id; }
+      for (const [id, a] of list) if (!a.down && !a.hide && !a.self && !(a.mate && skip === null) && id !== skip && a.buf.length && (!ok || ok(id)) && rayPlayer(o, d, a.body.pos, a.crouch > 0.5, best ? best.distance : max, struck)) { best = struck; struck.player = id; }
       return best;
     },
     has(id) { return list.has(id); },
@@ -192,10 +195,11 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
           ly = e.aimYaw + clamp(wrap(ly - e.aimYaw), -1.25, 1.25);
         } else if (Math.abs(wrap(e.aimYaw - 0.3 - e.legYaw)) > 0.55 || e.turning) { ly = e.aimYaw - 0.3; e.turning = Math.abs(wrap(ly - e.legYaw)) > 0.08; }
         e.legYaw = wrap(e.legYaw + wrap(ly - e.legYaw) * (1 - Math.exp(-(lad ? 16 : 9) * dt)));
+        e.rider = a.seat ? a.rider : null; if (e.rider) { e.legYaw = a.rider.yaw; if (a.rider.driver) { e.aimYaw = a.rider.yaw; e.aimPitch = 0.1; } }
         let twist = 0;
         if ((a.axe || a.move) && !lad) twist = swingPose(a, dt); else e.turn = e.shift = null;
         e.aimYaw += twist; e.pose(dt); e.aimYaw -= twist;
-        tagAt(a, e.wp[5].x, a.hide ? e.pos.y + 2.35 : e.wp[5].y + 0.34, e.wp[5].z, camera); if (a.hide && a.mate) a.tag.s.visible = false;
+        tagAt(a, e.wp[5].x, a.hide ? e.pos.y + 2.35 : e.wp[5].y + 0.34, e.wp[5].z, camera); if (a.self || (a.mate && (a.hide || a.rider?.driver))) a.tag.s.visible = false;
       }
     },
     reset() { for (const id of [...list.keys()]) api.remove(id); },

@@ -1,3 +1,5 @@
+import { MAX_PLAYERS } from './net.js';
+
 // DOM HUD and menus. Every setter is cheap to call each frame: it only touches the DOM on change.
 const $ = id => document.getElementById(id);
 const store = {
@@ -10,7 +12,7 @@ const PX_PER_DEG = 2.6;
 
 export function createHud() {
   const body = document.body, hud = $('hud');
-  const cbs = { start: [], resume: [], restart: [], mute: [], quality: [], sens: [], create: [], join: [], leave: [], name: [], store: [], take: [], close: [] };
+  const cbs = { start: [], resume: [], restart: [], mute: [], quality: [], sens: [], create: [], join: [], leave: [], name: [], store: [], take: [], close: [], friendly: [] };
   const emit = (k, ...v) => cbs[k].forEach(f => f(...v));
   const last = {};
   const changed = (k, v) => last[k] !== v && ((last[k] = v), true);
@@ -71,11 +73,11 @@ export function createHud() {
     $('netMsg').textContent = net.message || (v === 'join' ? (off ? 'Samen spelen kan hier niet.' : con ? 'Verbinden…' : '') : '');
     $('codeO').textContent = net.code || '';
     const list = $('roster'); list.replaceChildren();
-    const ps = (net.peers || []).slice(0, 4);
-    for (let i = 0; i < 4; i++) {
+    const ps = (net.peers || []).slice(0, MAX_PLAYERS), room = Math.min(MAX_PLAYERS, ps.length + 1);
+    for (let i = 0; i < room; i++) {
       const li = el('li', ps[i] ? '' : 'free'); li.innerHTML = FIGURE;
       if (ps[i] && COLOR.test(ps[i].color)) li.firstChild.style.color = ps[i].color;
-      li.append(ps[i] ? String(ps[i].name || 'Speler').slice(0, 14) : 'Vrije plek'); list.append(li);
+      li.append(ps[i] ? String(ps[i].name || 'Speler').slice(0, 14) : `Nog ${MAX_PLAYERS - ps.length} ${MAX_PLAYERS - ps.length === 1 ? 'plek' : 'plekken'} vrij`); list.append(li);
     }
     if (was !== v && s === 'menu') { $('panel').scrollTop = 0; if (was && !body.classList.contains('touch')) (v === 'join' ? $('mk') : v === 'invited' ? $('invGo') : go).focus({ preventScroll: true }); }
   }
@@ -85,8 +87,8 @@ export function createHud() {
     const mode = net.mode || 'none', site = /^https:\/\//.test(window.PUBLIC_URL || '') ? window.PUBLIC_URL : '';
     if (inviteFor === mode) return; inviteFor = mode;
     const p = $('invite');
-    if (links()) p.textContent = 'Tot vier spelers. Stuur je vrienden de link, meer hebben ze niet nodig. Jullie computers maken direct verbinding en kunnen daarbij elkaars IP-adres zien.';
-    else if (mode === 'claude') p.textContent = site ? 'Zonder Claude-account samen spelen kan op de openbare website: ' : 'Tot vier spelers. Vrienden hebben een Claude-account nodig en een uitnodiging van de eigenaar van deze pagina, via Delen.';
+    if (links()) p.textContent = 'Tot negen spelers. Stuur je vrienden de link, meer hebben ze niet nodig. Jullie computers maken direct verbinding en kunnen daarbij elkaars IP-adres zien.';
+    else if (mode === 'claude') p.textContent = site ? 'Zonder Claude-account samen spelen kan op de openbare website: ' : 'Tot negen spelers. Vrienden hebben een Claude-account nodig en een uitnodiging van de eigenaar van deze pagina, via Delen.';
     else p.textContent = '';
     if (mode === 'claude' && site) { const a = el('a', '', site.replace(/^https:\/\/|\/$/g, '')); a.href = site; a.target = '_blank'; a.rel = 'noopener'; p.append(a); }
   }
@@ -138,6 +140,8 @@ export function createHud() {
     }) : [(() => { const li = el('li'); li.append(el('p', '', none)); return li; })()]));
   }
 
+  // pointerdown and not click: a phone gives no click while another finger is steering
+  $('friendly').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); emit('friendly'); });
   $('go').addEventListener('click', () => {
     const s = body.dataset.state;
     if (s === 'menu') emit('start', net.status === 'joined' ? 'coop' : 'solo'); else if (s === 'pause') emit('resume'); else if (s === 'over') emit('restart');
@@ -188,6 +192,9 @@ export function createHud() {
       state('over');
     },
     hideOverlays() { state('play'); },
+    onFriendly(cb) { cbs.friendly.push(cb); },
+    /** The switch for friendly fire: on, off, or null when playing alone. */
+    setFriendly(on) { if (!changed('ff', on)) return; const b = $('friendly'); b.hidden = on === null; b.classList.toggle('off', on === false); b.setAttribute('aria-pressed', String(!!on)); $('friendlyT').textContent = on ? 'aan' : 'uit'; },
     onStart(cb) { cbs.start.push(cb); }, onResume(cb) { cbs.resume.push(cb); }, onRestart(cb) { cbs.restart.push(cb); },
     // these two call back at once with the remembered setting
     onMute(cb) { cbs.mute.push(cb); cb(!snd.checked); },
@@ -216,8 +223,10 @@ export function createHud() {
     /** total: the points of all players together, left out when playing alone. */
     setScore(n, total) { if (changed('score', n)) $('scoreN').textContent = nl(n); if (changed('total', total)) $('scoreT').textContent = total === undefined ? '' : `Samen ${nl(total)}`; },
     // figures stand for the zombies of this wave, in threes as in the drawing; big waves show a number
-    setWave(n, left) {
-      if (!changed('wave', n + '/' + left)) return;
+    // next: seconds until the next wave, only during a break
+    setWave(n, left, next = 0) {
+      if (!changed('wave', n + '/' + left + '/' + next)) return;
+      if (next > 0) { $('waveN').textContent = n > 0 ? `Golf ${n} klaar` : ''; const q = $('squad'); q.classList.add('n'); q.textContent = `Volgende golf over ${next} s`; waveNo = -1; waveSize = 0; return; }
       $('waveN').textContent = n > 0 ? `Golf ${n}` : '';
       const total = n !== waveNo ? left : Math.max(waveSize, left);
       const sq = $('squad');
@@ -260,7 +269,7 @@ export function createHud() {
     /** The dashboard: { kmh, hp, driver } while in a car, null outside. */
     setCar(c) {
       const on = c ? (c.driver ? 'drive' : 'ride') : ''; if (changed('carOn', on)) { body.classList.toggle('drive', on === 'drive'); body.classList.toggle('ride', on === 'ride'); } if (!c) return;
-      text('kmh', $('kmhN'), String(Math.round(c.kmh))); const h = Math.round(c.hp); if (changed('carHp', h)) { $('carBar').style.transform = `scaleX(${h / 100})`; $('car').classList.toggle('low', h <= 30); text('carT', $('carT'), h > 0 ? 'Auto' : 'Motor kapot tot de volgende golf'); }
+      text('kmh', $('kmhN'), String(Math.round(c.kmh))); const h = Math.round(c.hp); if (changed('carHp', c.name + h)) { $('carBar').style.transform = `scaleX(${h / 100})`; $('car').classList.toggle('low', h <= 30); text('carT', $('carT'), h > 0 ? c.name : 'Motor kapot tot de volgende golf'); }
     },
     /** Marker for the airdrop: angle to the right of where one looks, in radians, and the distance. null hides it. */
     setMark(angle, dist) {
@@ -292,15 +301,15 @@ export function createHud() {
       $('slots').replaceChildren(...slots.flatMap((w, i) => { if (!w || !w.id) return []; const s = el('span', w.active ? 'on' : ''); s.append(el('i', '', i + 1), w.name); return [s]; }));
     },
     setTeam(list) {
-      if (!changed('team', list.map(p => [p.name, p.color, p.points, Math.round(p.health), p.alive, p.down].join()).join('|'))) return;
-      const box = $('team');
+      if (!changed('team', list.map(p => [p.name, p.color, p.points, Math.round(p.health), p.alive, p.down, p.wait, p.ff].join()).join('|'))) return;
+      const box = $('team'); box.classList.toggle('many', list.length > 4);
       while (box.children.length > list.length) box.lastChild.remove();
       list.forEach((p, i) => {
         let d = box.children[i];
         if (!d) { d = el('div'); const b = el('div', 'bar'); b.append(el('i')); d.append(el('span'), el('b'), b); box.append(d); }
         const out = p.alive === false || p.down;
-        d.className = (out ? 'down' : '') + (p.me ? ' me' : ''); d.children[1].textContent = nl(p.points || 0); d.lastChild.style.color = COLOR.test(p.color) ? p.color : '';
-        d.firstChild.textContent = String(p.name || 'Speler').slice(0, 14) + (out ? ', uit' : '');
+        d.className = (out ? 'down' : '') + (p.me ? ' me' : '') + (p.ff ? ' ff' : ''); d.children[1].textContent = nl(p.points || 0); d.lastChild.style.color = COLOR.test(p.color) ? p.color : '';
+        d.firstChild.textContent = String(p.name || 'Speler').slice(0, 14) + (p.wait ? ', wacht' : out ? ', uit' : '');
         d.lastChild.firstChild.style.transform = `scaleX(${out ? 0 : Math.max(0, Math.min(1, p.health / 100)) || 0})`;
       });
     },

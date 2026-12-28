@@ -9,11 +9,13 @@ import { p2pTransport, BROKERS } from './net-p2p.js';
 //   s  player state                           w  world state (host only)
 //   e  events [[seq, to, type, data]]         a  rows [[peerId, peerSession, acknowledged, start]]
 //   t  heartbeat                              c  1 while still creating or joining
-const MAX_PLAYERS = 4, LIMIT = 3900, EVENT_MAX = 900, QUEUE_MAX = 600;
+//   u  1 when the world was left out this time
+const EVENT_MAX = 900, QUEUE_MAX = 600;
+export const MAX_PLAYERS = 9;
 const SEND_MS = 40, BEAT_MS = 1000, STALE_MS = 5000, GONE_MS = 1500, LAPSE_MS = 10000;
-// The 5 is the version of the game: raise it whenever old and new pages must not share a room.
-const PREFIX = 'schets8-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
-export const PLAYER_COLORS = ['#ffb347', '#6fc3ff', '#9be36b', '#ff8fa3'];
+// The number is the version of the game: raise it whenever old and new pages must not share a room.
+const PREFIX = 'schets9-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+export const PLAYER_COLORS = ['#ffb347', '#6fc3ff', '#9be36b', '#ff8fa3', '#c9a2ff', '#ffe45c', '#5fe0cf', '#ff7a4a', '#d9dde2'];
 
 // ---- compact numbers: each value takes a fixed number of URL-safe base64 characters (6 bits each) ----
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -55,7 +57,7 @@ const TEXT = {
   noRoom: 'Samen spelen werkt hier niet.',
   noClaude: 'Het codeveld is op slot: samen spelen werkt hier alleen als je bij Claude bent ingelogd en de eigenaar je persoonlijk heeft uitgenodigd. Een openbare link is niet genoeg.',
   noServer: 'Geen verbinding om samen te spelen. Controleer je internet en probeer het opnieuw.',
-  notFound: 'Geen spel gevonden met deze code. Ververs allebei de pagina en probeer het opnieuw.', full: 'Dit spel is vol. Er kunnen vier spelers meedoen.',
+  notFound: 'Geen spel gevonden met deze code. Ververs allebei de pagina en probeer het opnieuw.', full: 'Dit spel is vol. Er kunnen negen spelers meedoen.',
   badCode: 'Een code heeft vier letters.', failed: 'Verbinden lukte niet. Probeer het opnieuw.', lost: 'De verbinding is weggevallen. Je speelt alleen verder.',
 };
 
@@ -72,8 +74,8 @@ export function createNet() {
   let members = [];               // [{id, j, seat}], kept by everybody so that any member can take over
   const recs = new Map();         // id -> record of another member
   const queue = []; let seq = 0;  // the sequence number never restarts while the page lives
-  let myState = {}, myWorld = null, world = null, dirty = true, lastSend = 0, lastBeat = 0, beat = 0, sentKeys = {};
-  const stats = { sent: 0, bytes: 0, maxBytes: 0, events: 0, received: 0, queued: 0, oversize: 0, lapsed: 0 };
+  let myState = {}, myWorld = null, world = null, dirty = true, worldNew = true, worldAt = 0, lastSend = 0, lastBeat = 0, beat = 0, sentKeys = {};
+  const stats = { sent: 0, bytes: 0, maxBytes: 0, events: 0, received: 0, queued: 0, oversize: 0, noWorld: 0, lapsed: 0 };
 
   function setStatus(s, m = '') { if (s === status && m === message) return; status = s; message = m; fire('status', s, m); }
   const amHost = () => !joined || host.id === me;
@@ -160,7 +162,7 @@ export function createNet() {
     const nm = cleanName(s.n); if (nm) r.name = nm;
     if (isObj(s.s)) r.state = s.s;
     if (r.id === host.id && isObj(s.w) && s.w !== world) { world = s.w; fire('world', world); }
-    if (Array.isArray(s.a)) for (const row of s.a.slice(0, 8)) {
+    if (Array.isArray(s.a)) for (const row of s.a.slice(0, 16)) {
       if (!Array.isArray(row) || row[0] !== me || row[1] !== session) continue;
       if (isInt(row[2]) && row[2] <= seq && row[2] > r.acked) r.acked = row[2];
       if (isInt(row[3]) && row[3] > r.last) { r.last = row[3]; dirty = true; }
@@ -206,21 +208,24 @@ export function createNet() {
   function flush(t) {
     if (!room) return;
     if (t - lastBeat > BEAT_MS) { lastBeat = t; beat = (beat + 1) % 1e6; dirty = true; }
-    if (!dirty || t - lastSend < SEND_MS) return;
+    // Everybody sends to everybody, so the more players, the fewer updates each. The world is the biggest part: over direct connections
+    // it goes along with only some of the updates, because whoever gets one without it simply keeps the last.
+    const others = recs.size, wait = SEND_MS + Math.max(0, others - 3) * 5, LIMIT = room.limit || 3900;
+    if (!dirty || t - lastSend < wait) return;
     lastSend = t; dirty = false;
     const o = { j: session, n: name || 'Speler', t: beat, c: joined ? null : 1, q: asking ? 1 : null, h: joined ? [host.e, host.id, host.j] : null, m: null, s: null, w: null, a: null, e: null };
     if (joined) {
       o.s = myState; o.a = []; for (const r of recs.values()) o.a.push([r.id, r.j, Math.max(0, r.last), r.acked]);
-      if (host.id === me) { o.m = members.map((m) => [m.id, m.j, m.seat]); if (myWorld) o.w = myWorld; }
+      if (host.id === me) { o.m = members.map((m) => [m.id, m.j, m.seat]); if (myWorld && (!room.sparse || (worldNew && t - worldAt >= 45 + others * 7) || t - worldAt > 500)) { o.w = myWorld; worldAt = t; worldNew = false; } else if (myWorld) { o.u = 1; dirty ||= worldNew; } }
     }
     for (const k in o) if (o[k] === null) delete o[k];
     let size = bytes(o);
     if (size > LIMIT - 300 && queue.length) stats.oversize++; // events always get through, if need be at the cost of a world update
-    if (size > LIMIT && o.w) { size -= bytes(o.w) + 5; delete o.w; dirty = true; }
+    if (size > LIMIT && o.w) { size -= bytes(o.w) + 5; delete o.w; dirty = worldNew = true; stats.noWorld++; }
     if (size > LIMIT) { console.warn('net: player state too large'); size -= bytes(o.s) + 5; delete o.s; }
     const ev = [], fill = () => { let left = LIMIT - size - 6; for (const q of queue) { if (q[4] + 1 > left || ev.length >= 200) break; left -= q[4] + 1; ev.push([q[0], q[1], q[2], q[3]]); } };
     fill();
-    if (queue.length && !ev.length && o.w) { size -= bytes(o.w) + 5; delete o.w; dirty = true; fill(); }
+    if (queue.length && !ev.length && o.w) { size -= bytes(o.w) + 5; delete o.w; dirty = worldNew = true; fill(); }
     if (ev.length) o.e = ev;
     const patch = { ...o }; for (const k in sentKeys) if (!(k in o)) patch[k] = null;
     sentKeys = o;
@@ -331,7 +336,9 @@ export function createNet() {
     /** Other players. `age` is the number of milliseconds since their last change; the array is new, the states are shared. */
     peers() { const t = now(), out = []; if (joined) for (const m of members) { const r = recs.get(m.id); if (r) out.push({ id: r.id, name: r.name || 'Speler', color: PLAYER_COLORS[m.seat], state: r.state, age: t - r.at }); } return out; },
     setMe(o) { if (isObj(o)) { myState = { ...o }; dirty = true; } },
-    setWorld(o) { if (isObj(o) && amHost()) { myWorld = { ...o }; dirty = true; } },
+    setWorld(o) { if (isObj(o) && amHost()) { myWorld = { ...o }; dirty = worldNew = true; } },
+    /** The seat of a member, -1 for anybody else; and back. Short names for players inside the world state. */
+    seatIndex(id) { return joined ? members.find((m) => m.id === id)?.seat ?? -1 : -1; }, idAt(seat) { return members.find((m) => m.seat === seat)?.id || ''; },
     /** Returns false when the event is invalid. Sent to 'host' while being the host, it is delivered locally at once. */
     send(type, data = null, to) {
       if (!TYPE.test(type)) return false;

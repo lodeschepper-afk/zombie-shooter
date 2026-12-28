@@ -1,9 +1,11 @@
-Car models, both licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+Models of the vehicles, all licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
 
+bike_0.json    "Kx300" by e-restrepo1114 (EmanuelRestrepoVelez)
+               https://sketchfab.com/3d-models/5cbc44ac658b4828b663f97c0d23df79
 rs6_*.json     "Audi RS 6 .fbx" by AWMehmet52
                https://sketchfab.com/3d-models/e56f674a5a754db1a54548d3b75848f5
 pickup_*.json  "Lightbody Pickup '85 - Low poly model" by Daniel Zhabotinsky
                https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
 
-Changes: simplified, regrouped, new paint and materials; the Audi got a carbon body kit and roof wing made for this game.
+Changes: simplified, regrouped, new paint and materials; the Audi got a carbon body kit and roof wing made for this game; the bike got stickers of its own, the picture in the source is not used.
 Audi and RS6 are trademarks of AUDI AG, which has nothing to do with this game.

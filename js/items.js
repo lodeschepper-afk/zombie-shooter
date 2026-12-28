@@ -2,26 +2,28 @@
 import * as THREE from 'three';
 import { createKit, itemGeometry } from './item-models.js';
 
-const NAMES = { rifle: 'geweer', bayonet: 'bajonetgeweer', axe: 'strijdbijl', drum: 'trommelpistool', heavy: 'zwaar geweer', minigun: 'minigun', rpg: 'RPG' };
+const NAMES = { rifle: 'geweer', bayonet: 'bajonetgeweer', axe: 'strijdbijl', knife: 'mes', drum: 'trommelpistool', heavy: 'zwaar geweer', minigun: 'minigun', rpg: 'RPG', shotgun: 'pompgeweer' };
 const LABEL = { medkit: 'Medkit pakken', life: 'Extra leven pakken', ammo: 'Munitie pakken' };
 // [kind, x, z, yaw, weapon, up]. Things lie on the highest support that is less than 1.6 m above the ground, or below `up` when given.
 const SPOTS = [
   // around the start and the house
   ['weapon', 3.6, 35.4, 0.5, 'drum'], ['medkit', 0.55, -20, 0.3], ['ammo', -1, 11, 0.4], ['ammo', -16, 8, 2.2], ['ammo', 5, -17.5, 0.2], ['ammo', 23, 5, 0.8], ['ammo', -20, 26, 1.7], ['ammo', 19.5, -19.5, 1.1],
   ['medkit', -23, -7.5, 0.5], ['medkit', 9.6, 2.9, 1.5], ['medkit', 7.6, 11.6, 0.3], ['medkit', 21.4, 21, 2.4], ['medkit', -27.5, 21, 0.9],
-  ['weapon', 23.6, -23.1, 0.15, 'heavy'], ['weapon', -9.6, 8.6, 1.0, 'rifle'], ['weapon', 1.2, -23.8, 0.4, 'bayonet'], ['weapon', -18.4, 24.8, 0.9, 'axe'],
+  ['weapon', 23.6, -23.1, 0.15, 'heavy'], ['weapon', -3.4, 34.6, 0.9, 'shotgun'], ['weapon', 24.5, 8.5, 0.6, 'shotgun'], ['weapon', -26, -10.5, 1.2, 'shotgun'], ['weapon', 47, 38, 0.4, 'shotgun'], ['weapon', -9.6, 8.6, 1.0, 'rifle'], ['weapon', 1.2, -23.8, 0.4, 'bayonet'], ['weapon', -18.4, 24.8, 0.9, 'axe'],
   // in the house: kitchen table, worktop, side table, bed, crate in the store room, roof
-  ['weapon', 17.9, 35.4, 1.2, 'drum'], ['medkit', 18.4, 33.05, 0.1], ['ammo', 14.8, 38.86, 0.2], ['medkit', 13.35, 41.6, 1.4], ['ammo', 16.5, 41, 0.4], ['ammo', 10.2, 35, 1.5], ['life', 12, 41, 0.4, null, 5],
+  ['weapon', 17.9, 35.4, 1.2, 'rifle'], ['medkit', 18.4, 33.05, 0.1], ['ammo', 14.8, 38.86, 0.2], ['medkit', 13.35, 41.6, 1.4], ['ammo', 16.5, 41, 0.4], ['ammo', 10.2, 35, 1.5], ['life', 12, 41, 0.4, null, 5],
   // the zones further out, on the ground or on something low
   ['ammo', 52, -20, 0.4], ['medkit', 58, 8, 1.2], ['weapon', 55.3, -11, 0.7, 'drum'], ['ammo', 57, 44, 0.2], ['medkit', 51, 40, 1.1], ['ammo', -52, 48, 0.6], ['medkit', -60, 46, 0.2], ['weapon', -58, 19.5, 0.4, 'drum'],
   ['ammo', 15, 66, 0.9], ['medkit', 22, 66, 0.4], ['ammo', 36, -62, 0.4], ['medkit', 26, -56, 1.4], ['ammo', -30, -66, 0.8], ['medkit', -34, -58, 0.3], ['ammo', -52, -20, 1.9], ['medkit', -44, 14, 0.7], ['ammo', 2, 60, 0.3], ['ammo', 40, 34, 0.7],
-  // the two big ones need a ladder: on the roof of the house, on the high platform in the east, and one more of each further out
+  // the two big ones are rare (see hostRefill) and need a ladder: on the roof of the house, on the high platform in the east, and one more of each further out
   ['weapon', 15, 37.2, 0.5, 'minigun', 5], ['weapon', 38.3, 25.3, 1.3, 'rpg', 7], ['weapon', 17.5, 62.5, 0.8, 'rpg', 6], ['weapon', 58, -16.65, 1.5, 'minigun', 16],
   // rewards for climbing
   ['life', 3.5, -47, 0.3, null, 20], ['weapon', 10.2, -48.9, 0.6, 'heavy', 20], ['life', 55, -16.6, 0.2, null, 16], ['life', 59, 46, 0.6, null, 12], ['weapon', 52, 42, 0.3, 'rifle', 12], ['life', -55, 50, 0.5, null, 9], ['ammo', 15, 61.5, 0.2, null, 6],
   ['life', -24, 74, 0.4, null, 8], ['medkit', -46, -26, 0.1, null, 8], ['ammo', 38.5, 26, 0.8, null, 7], ['medkit', -8, -66, 0.8, null, 8], ['life', 27.2, -54.2, 0.2, null, 9.4], ['life', -57, -73.5, 0.7, null, 9], ['ammo', -48.5, 5, 0.1, null, 6], ['medkit', 21, -68, 0.2, null, 5],
 ];
 // inside the safehouses, in local (u, v): on the crate next to the cot
+// Now and then one minigun or RPG lies somewhere: from this wave on, with this chance per wave, and never two at once.
+const RARE = new Set(['minigun', 'rpg']), RARE_FROM = 4, RARE_CHANCE = 0.07;
 const HOUSE = [['medkit', 0.97, 2.22, 0.2], ['ammo', 2.05, 2.2, 0.1]];
 
 export function createItems({ scene, world, safehouses, quality, weaponModel }) {
@@ -59,7 +61,8 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
     hostRefill(wave = 1) {
       const fill = (kind, want) => { const all = list.filter((i) => i.kind === kind); let n = want - all.filter((i) => i.active).length; for (const i of shuffle(all.filter((q) => !q.active))) { if (n-- <= 0) break; setActive(i.id, true); } };
       fill('ammo', 12); fill('medkit', 9); if (wave % 2 === 0 || wave === 1) fill('life', 3);
-      for (const i of list) if (i.kind === 'weapon' && (i.weapon !== 'heavy' || wave >= 2)) setActive(i.id, true);
+      for (const i of list) if (i.kind === 'weapon' && !RARE.has(i.weapon) && (i.weapon !== 'heavy' || wave >= 2)) setActive(i.id, true);
+      const rare = list.filter((i) => RARE.has(i.weapon)); if (wave >= RARE_FROM && !rare.some((i) => i.active) && Math.random() < RARE_CHANCE) setActive(shuffle(rare)[0].id, true);
     },
     /** One character per four items (hex bit mask). */
     state() { let s = ''; for (let i = 0; i < list.length; i += 4) { let v = 0; for (let k = 0; k < 4; k++) if (list[i + k]?.active) v |= 1 << k; s += v.toString(16); } return s; },

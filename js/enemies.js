@@ -408,8 +408,11 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
       this.mixer.update(dt);
       for (let i = 0; i < NB; i++) this.clipQ[i].copy(b[i].quaternion); this.clipHip.copy(b[0].position);
 
-      this.root.position.copy(this.pos); this.root.rotation.y = this.legYaw;
-      this.baseQ.setFromAxisAngle(UP, this.legYaw).multiply(bind.base);
+      const seat = this.rider; // avatars.js: on a bike, see rider() in cars.js
+      if (seat) {
+        this.root.quaternion.copy(seat.q); this.baseQ.copy(seat.q).multiply(bind.base);
+        this.root.position.copy(seat.hips).sub(v6.copy(b[0].position).multiplyScalar(S).applyQuaternion(this.baseQ));
+      } else { this.root.position.copy(this.pos); this.root.rotation.set(0, this.legYaw, 0); this.baseQ.setFromAxisAngle(UP, this.legYaw).multiply(bind.base); }
       for (let i = 0; i <= HEAD; i++) this.fk(i);
       for (let i = LUP; i < NB; i++) this.fk(i);
 
@@ -427,13 +430,14 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
         this.ik(LUP, LLEG, LFOOT, lf, pole.copy(ff).sub(v6)); this.ik(RUP, RLEG, RFOOT, rf, pole.copy(ff).add(v6.set(-ff.z, 0, ff.x).multiplyScalar(0.28)));
         this.setW(LFOOT, lq); this.setW(RFOOT, rq); this.fk(LTOE); this.fk(RTOE);
       }
+      if (seat) this.straddle(seat);
       // torso twist towards the target, bladed stance, plus recoil and flinch
       const aim = smooth(this.aim);
       const f = this.aimDir; f.set(-Math.sin(this.aimYaw) * Math.cos(this.aimPitch), Math.sin(this.aimPitch), -Math.cos(this.aimYaw) * Math.cos(this.aimPitch));
       const right = this.right || (this.right = new V3()); right.crossVectors(f, UP).normalize();
       const cl = this.climb ? smooth(this.climb.w) : 0; // avatars.js: on a ladder
       const twist = (clamp(wrap(this.aimYaw - this.legYaw), -1.5, 1.5) - 0.42 * aim - 0.12) * (1 - cl);
-      const lean = (this.aimPitch * 0.8 - 0.1 * aim) * (1 - cl) - 0.16 * cr + this.kick * 0.05 - 0.08 * cl;
+      const lean = (this.aimPitch * 0.8 - 0.1 * aim) * (1 - cl) - 0.16 * cr + this.kick * 0.05 - 0.08 * cl - (seat ? (seat.driver ? 0.62 : 0.12) : 0);
       const fl = this.flinch * this.flinch;
       for (let i = SP0; i <= SP2; i++) {
         this.fk(i); q2.copy(wq[i]);
@@ -465,7 +469,7 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
       butt.y += lerp(-0.13 + bob * 0.012, 0.035, aim);
       if (this.shift) butt.addScaledVector(right, this.shift.x).addScaledVector(UP, this.shift.y).addScaledVector(f, this.shift.z);
       this.gunP.copy(this.butt || BUTT).applyQuaternion(this.gunQ).negate().add(butt);
-      if (cl > 0) this.sling(cl);
+      if (cl > 0) this.sling(cl); else if (seat?.driver) this.sling(1, 0.55);
       this.gun.position.copy(this.gunP); this.gun.quaternion.copy(this.gunQ);
 
       // hands
@@ -481,15 +485,33 @@ export async function createEnemies({ scene, world, quality = {}, onProgress = (
       hl.addScaledVector(d, -0.09).addScaledVector(p, -0.045).applyQuaternion(this.gunQ).add(this.gunP);
       basisQ(d, p, hql).premultiply(this.gunQ).multiply(bind.C[LHAND]);
       if (cl > 0) this.hang(cl, hr, hl, hqr, hql);
-      pole.set(0, -1, 0).addScaledVector(right, 0.75).addScaledVector(f, -0.25); this.ik(RARM, RFORE, RHAND, hr, pole);
-      pole.set(0, -1, 0).addScaledVector(right, -0.45).addScaledVector(f, -0.05); this.ik(LARM, LFORE, LHAND, hl, pole);
+      const bars = seat?.driver; if (bars) this.steer(seat, hr, hl, hqr, hql);
+      if (bars) pole.copy(right).addScaledVector(UP, 0.25).addScaledVector(f, -0.3); else pole.set(0, -1, 0).addScaledVector(right, 0.75).addScaledVector(f, -0.25); this.ik(RARM, RFORE, RHAND, hr, pole);
+      if (bars) pole.copy(right).negate().addScaledVector(UP, 0.25).addScaledVector(f, -0.3); else pole.set(0, -1, 0).addScaledVector(right, -0.45).addScaledVector(f, -0.05); this.ik(LARM, LFORE, LHAND, hl, pole);
       this.setW(RHAND, hqr); this.setW(LHAND, hql);
     }
-    /** On a ladder: the weapon goes on the back, barrel up. */
-    sling(k) {
+    /** On a bike: knees round the tank, feet on the pegs. */
+    straddle(seat) {
+      const f = this.cf || (this.cf = new V3()), side = this.cs || (this.cs = new V3()), pole = this.pole || (this.pole = new V3()), fq = this.fq || (this.fq = new Q4());
+      f.set(0, 0, -1).applyQuaternion(seat.q); side.set(1, 0, 0).applyQuaternion(seat.q);
+      for (const i of [0, 1]) {
+        const F = i ? RFOOT : LFOOT; fq.copy(this.wq[F]); pole.copy(f).addScaledVector(UP, 0.35).addScaledVector(side, i ? 0.3 : -0.3);
+        this.ik(i ? RUP : LUP, i ? RLEG : LLEG, F, seat.feet[i], pole); this.setW(F, fq); this.fk(i ? RTOE : LTOE);
+      }
+    }
+    /** Both hands round the grips. */
+    steer(seat, hr, hl, hqr, hql) {
+      const d = this.hd, p = this.hp, f = this.cf, side = this.cs, up = v7.crossVectors(side, f);
+      for (const i of [0, 1]) {
+        d.copy(f).multiplyScalar(0.9).addScaledVector(up, 0.1).addScaledVector(side, i ? -0.18 : 0.18).normalize(); p.copy(up).negate().addScaledVector(f, 0.35); p.addScaledVector(d, -p.dot(d)).normalize();
+        (i ? hr : hl).copy(seat.hands[i]).addScaledVector(d, -0.085).addScaledVector(p, -0.03); basisQ(d, p, i ? hqr : hql).multiply(bind.C[i ? RHAND : LHAND]);
+      }
+    }
+    /** On a ladder, or behind the handlebar and leaning forward: the weapon goes on the back, barrel up. */
+    sling(k, bow = 0) {
       const f = this.cf || (this.cf = new V3()), side = this.cs || (this.cs = new V3()), up = this.cu || (this.cu = new V3());
       f.set(-Math.sin(this.legYaw), 0, -Math.cos(this.legYaw)); side.set(-f.z, 0, f.x);
-      up.set(0, 0.93, 0).addScaledVector(side, 0.36).normalize(); bz.copy(up).negate(); v7.crossVectors(bz, f).normalize();
+      up.set(0, 0.93, 0).addScaledVector(side, 0.36).addScaledVector(f, bow).normalize(); if (bow) f.addScaledVector(up, -f.dot(up)).normalize(); bz.copy(up).negate(); v7.crossVectors(bz, f).normalize();
       this.gunQ.slerp(q2.setFromRotationMatrix(m1.makeBasis(f, v7, bz)), k);
       v6.copy(this.wp[SP2]).addScaledVector(f, -0.2).addScaledVector(up, -0.22); this.gunP.lerp(v6, k);
     }

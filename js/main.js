@@ -11,7 +11,7 @@ import { createItems } from './items.js';
 import { createNet } from './net.js';
 import { PVP, createSession, PHASE, isBossWave, bossName } from './session.js';
 import { createAirdrop, DROP } from './airdrop.js';
-import { CARS, createCars, landed, place, touches } from './cars.js';
+import { CARS, KINDS, createCars, landed, place, touches } from './cars.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createInput } from './input.js';
@@ -122,7 +122,7 @@ async function boot() {
       o.traverse(q => { if (q.isMesh) for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (q.material[k]) renderer.initTexture(q.material[k]); });
       const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const done = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(was); await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
     },
-    onCrash: (c, k) => { session.crash(c, k); shake = Math.max(shake, Math.min(1, k / 14)); if (k > 11) bitten(Math.round((k - 11) * 1.6), c.x - Math.sin(c.yaw) * 5, c.z - Math.cos(c.yaw) * 5); },
+    onCrash: (c, k) => { session.crash(c, k); shake = Math.max(shake, Math.min(1, k / 14)); const safe = CARS[c.kind].open ? 8 : 11; if (k > safe) bitten(Math.round((k - safe) * 1.6), c.x - Math.sin(c.yaw) * 5, c.z - Math.cos(c.yaw) * 5); },
     onPlane: c => { if (state.mode === 'playing') { audio.plane(); hud.banner(`Er komt een ${CARS[c.kind].name} aan`, 'Hij hangt aan de parachute, volg de oranje rook'); } },
   });
   /** Something heavy shakes the picture, less with distance. */
@@ -140,8 +140,9 @@ async function boot() {
   const selfHit = { player: '', part: '', distance: 0, point: new THREE.Vector3() };
   function rayBody(o, d, max, owner = null) {
     const e = zombies.raycast(o, d, max); if (!coop()) return e;
-    let best = avatars.raycast(o, d, e ? e.distance : max, owner) || e;
-    if (owner !== null && player.alive && rayPlayer(o, d, player.pos, cmd.crouch, best ? best.distance : max, selfHit)) best = selfHit;
+    // bullets pass through whoever cannot be hurt: friendly fire has to be on for both
+    const by = owner ?? net.myId; let best = avatars.raycast(o, d, e ? e.distance : max, owner, id => session.hostile(by, id)) || e;
+    if (owner !== null && player.alive && session.hostile(by, net.myId) && rayPlayer(o, d, player.pos, cmd.crouch, best ? best.distance : max, selfHit)) best = selfHit;
     return best;
   }
   const post = createPost({ renderer, scene, camera, quality, sunDir: world.sunDir });
@@ -149,11 +150,13 @@ async function boot() {
   // ---- state ----
   const state = {
     mode: 'menu', // menu | playing | paused (solo only) | dead (game over screen)
-    life: 'alive', // alive | down (waiting for a respawn) | out (no lives left, watching the others)
+    life: 'alive', // alive | out (watching the others until the wave is over)
+    waits: false, // out because this player arrived during a wave
+    skips: false, // the team fell and this player had no extra life left: sits out the next attempt
     time: 0, frames: 0, deathTimer: 0, overlay: false, locker: false, wantsIn: false,
-    kills: 0, shots: 0, hits: 0, fired: 0, swings: 0, lives: 1, medkits: 1, healing: -1, opening: -1, best: +store.get('best', 0) || 0,
+    kills: 0, shots: 0, hits: 0, fired: 0, swings: 0, lives: 1, medkits: 1, healing: -1, opening: -1, ff: store.get('ff', '1') !== '0', best: +store.get('best', 0) || 0,
   };
-  const local = { g: 0, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false };
+  const local = { g: 0, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false, ff: true, wait: false };
   const session = createSession({
     net, zombies, items, safehouses, world, local, weapons: weapon.defs,
     hooks: { onBite: bitten, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Iemand anders was sneller', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged },
@@ -257,7 +260,7 @@ async function boot() {
     if (!mine || state.mode !== 'playing') return;
     const B = def.blast, direct = body?.enemy; hitList.length = victims.length = 0;
     if (coop()) for (const m of session.mates) {
-      if (!m.playing || !m.alive) continue;
+      if (!m.playing || !m.alive || !session.hostile(net.myId, m.id)) continue;
       const hit = body?.player === m.id, d = hit ? 0 : Math.max(0, Math.hypot(m.x - p.x, m.y + 1 - p.y, m.z - p.z) - 0.5);
       if (d < B.radius && (hit || world.lineOfSight(p, chest.set(m.x, m.y + 1.1, m.z)))) victims.push([m.id, 130 * (1 - d / B.radius), 0]);
     }
@@ -287,6 +290,7 @@ async function boot() {
     state.swings++; state.shots++;
     audio.swing(MELEE[swinging]);
   }
+  weapon.onAction = kind => { if (kind === 'shell' || kind === 'pump') audio[kind](); };
   /** The moment of contact in the animation: whoever stands in the arc, within reach and not behind a wall is hit. */
   weapon.onMeleeHit = a => {
     if (state.mode !== 'playing' || !player.alive || !a) return;
@@ -311,7 +315,7 @@ async function boot() {
     if (struck.length > a.maxTargets) struck.length = a.maxTargets;
     hitList.length = victims.length = 0;
     if (coop()) for (const m of session.mates) {
-      if (!m.playing || !m.alive || victims.length + struck.length >= a.maxTargets && m.id !== aimedMate) continue;
+      if (!m.playing || !m.alive || !session.hostile(net.myId, m.id) || victims.length + struck.length >= a.maxTargets && m.id !== aimedMate) continue;
       const dx = m.x - eye.x, dz = m.z - eye.z, d = Math.hypot(dx, dz), head = m.id === aimedMate && onHead; chest.set(m.x, m.y + 1.2, m.z);
       if (m.id !== aimedMate && (d - 0.35 > a.range || Math.abs(m.y - player.pos.y) > 1.5 || Math.acos(THREE.MathUtils.clamp((dx * fwd.x + dz * fwd.z) / (Math.max(d, 0.01) * flat), -1, 1)) - Math.atan2(0.3, Math.max(d, 0.3)) > half || !world.lineOfSight(eye, chest))) continue;
       victims.push([m.id, (head ? a.headDamage : a.damage) * PVP, head ? 1 : 0]); effects.puff(chest.lerp(eye, 0.15));
@@ -359,9 +363,15 @@ async function boot() {
   /** Another player shot, struck or blew up this one. */
   function shotByPlayer(damage, x, z, id, name) {
     if (!bitten(damage, x, z)) return;
-    hud.banner(`Uitgeschakeld door ${name}`, state.life === 'down' ? 'Je extra leven brengt je naar een safe house' : matesStanding() ? 'Je doet weer mee na deze golf' : '');
+    hud.banner(`Uitgeschakeld door ${name}`, matesStanding() ? 'Je doet weer mee na deze golf' : '');
     session.slain(id);
   }
+  /** The own switch for friendly fire; it can be used at any moment. */
+  function toggleFriendly() {
+    if (!coop()) return; state.ff = !state.ff; store.set('ff', state.ff ? 1 : 0); audio.dry(); hud.setFriendly(state.ff);
+    hud.feed(state.ff ? 'Friendly fire staat aan' : 'Friendly fire staat uit', 0);
+  }
+  hud.onFriendly(toggleFriendly);
   /** One player took out another; everybody hears about it. */
   function fragged(byMe, wasMe, killer, victim, points) {
     if (state.mode === 'menu') return;
@@ -384,21 +394,22 @@ async function boot() {
   }
 
   // ---- life and death ----
+  // Nobody comes back during a wave. Those who fell return in the break after it; when everybody is down, an extra life buys another try at the same wave.
   function die() {
-    state.life = state.lives > 0 ? 'down' : 'out'; state.deathTimer = 0;
+    state.life = 'out'; state.waits = state.skips = false; state.deathTimer = 0;
     closeLocker();
     hud.setAds(0); hud.setPrompt(null);
-    if (state.life === 'down') hud.banner('Je bent gevallen', 'Je extra leven brengt je naar een safe house');
-    else if (coop() && matesStanding()) hud.banner('Je bent uitgeschakeld', 'Je doet weer mee na deze golf');
+    if (coop() && matesStanding()) hud.banner('Je bent uitgeschakeld', session.inWave ? 'Je doet weer mee na deze golf' : 'Je bent zo terug');
+    else if (state.lives > 0) hud.banner('Je bent gevallen', session.inWave ? `Je extra leven geeft je nog een kans in golf ${session.wave}` : 'Je extra leven brengt je naar een safe house');
   }
-  const matesStanding = () => session.mates.some(m => m.playing && (m.alive || m.lives > 0));
+  const matesStanding = () => session.mates.some(m => m.playing && m.alive);
 
   // Teammates start side by side, not inside each other; walking into one gently pushes you aside.
-  const SEAT_X = [0, 1.4, -1.4, 2.8];
+  const SEATS = [[0, 0], [1.4, 0], [-1.4, 0], [2.8, 0], [-2.8, 0], [0.7, 1.6], [-0.7, 1.6], [2.1, 1.6], [-2.1, 1.6]]; // to the side, back
   function standApart() {
     if (!coop()) return;
-    const p = player.pos, yaw = player.yaw, off = SEAT_X[net.seat] || 0;
-    p.x += Math.cos(yaw) * off; p.z -= Math.sin(yaw) * off;
+    const p = player.pos, yaw = player.yaw, [off, rear] = SEATS[net.seat] || SEATS[0];
+    p.x += Math.cos(yaw) * off + Math.sin(yaw) * rear; p.z += Math.cos(yaw) * rear - Math.sin(yaw) * off;
     world.collide(p, 0.34, 1.8); p.y = Math.max(p.y, world.heightAt(p.x, p.z));
     player.applyCamera(0);
   }
@@ -416,16 +427,17 @@ async function boot() {
     }
   }
 
-  function comeBack() {
-    if (state.life === 'down') state.lives = Math.max(0, state.lives - 1);
+  /** Back at the nearest safe house. pay: this costs an extra life. */
+  function comeBack(pay = false) {
+    if (pay) state.lives = Math.max(0, state.lives - 1);
     let best = null, bd = 1e9;
     for (const h of safehouses.list) { const d = h.spawn.distanceTo(player.pos); if (d < bd) { bd = d; best = h; } }
     player.respawn(best ? best.spawn : world.playerStart.pos, best ? best.yaw : world.playerStart.yaw);
-    state.life = 'alive'; state.shieldUntil = state.time + 2.5; watching = null; specOn = false;
+    state.life = 'alive'; state.waits = state.skips = false; state.shieldUntil = state.time + 2.5; watching = null; specOn = false;
     if (state.medkits < 1) state.medkits = 1;
     weapon.addAmmo('all');
     hud.spectate(null); audio.heal();
-    hud.banner('Je bent terug', state.lives > 0 ? '' : 'Dit is je laatste leven');
+    hud.banner('Je bent terug', pay && !state.lives ? 'Dit was je laatste extra leven' : '');
   }
 
   // ---- items, doors and the locker ----
@@ -440,12 +452,12 @@ async function boot() {
       else { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0); }
     }
   }
-  /** The own share of an airdrop. kind: 1 extra life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG (the guns only into a free slot). */
+  /** The own share of an airdrop. kind: 1 extra life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG, 32 pump shotgun (the guns only into a free slot). */
   function shared(kind) {
     if (state.mode !== 'playing') return;
     audio.pickup('ammo'); audio.pickup('medkit'); weapon.addAmmo('all'); state.medkits = Math.min(MAX_MEDKITS, state.medkits + 2); hud.feed('Airdrop: munitie en medkits', 0);
     if (kind & 1 && state.lives < MAX_LIVES) { state.lives++; hud.feed('Extra leven', 0); }
-    const id = kind & 16 ? 'rpg' : kind & 8 ? 'minigun' : kind & 4 ? 'heavy' : kind & 2 ? 'drum' : null;
+    const id = kind & 32 ? 'shotgun' : kind & 16 ? 'rpg' : kind & 8 ? 'minigun' : kind & 4 ? 'heavy' : kind & 2 ? 'drum' : null;
     if (id && !weapon.has(id) && !weapon.slots.includes(null)) hud.feed(`${weapon.defs[id].name}: geen plek, berg eerst iets op`, 0);
     if (id && weapon.defs[id] && !weapon.has(id) && weapon.slots.includes(null)) { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0); }
   }
@@ -455,7 +467,7 @@ async function boot() {
     weapon.addAmmo('all'); state.medkits = MAX_MEDKITS; state.lives = Math.min(MAX_LIVES, state.lives + 1); if (state.life === 'alive') player.heal(100);
     audio.pickup('life'); hud.feed('Beloning: extra leven', 0); hud.feed(`Baasgolf ${wave}`, 750 * wave);
   }
-  const useful = it => it.kind === 'medkit' ? state.medkits < MAX_MEDKITS : it.kind === 'life' ? state.lives < MAX_LIVES : it.kind === 'ammo';
+  const useful = it => it.kind === 'medkit' ? state.medkits < MAX_MEDKITS : it.kind === 'life' ? state.lives < MAX_LIVES : it.kind === 'ammo' && weapon.slots.some(id => id && !weapon.defs[id].ammoless);
 
   /** Would this weapon on the ground add nothing? Then it stays there for the others. */
   const pointless = it => it.kind === 'weapon' && weapon.has(it.weapon) && (() => { const w = carried().find(q => q.id === it.weapon), d = weapon.defs[it.weapon]; return !!d.ammoless || w.reserve >= d.reserveMax; })();
@@ -550,17 +562,20 @@ async function boot() {
   }
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame() {
+    const late = session.wave > 0, waits = late && session.inWave; // a running wave is not joined: watch until it is over
     weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
-      mode: 'playing', life: 'alive', deathTimer: 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
+      mode: 'playing', life: waits ? 'out' : 'alive', waits, skips: false, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
+    if (waits) player.alive = false;
     local.g = session.g; shotsSeen.clear(); swingsSeen.clear(); watching = null; specOn = false;
-    if (weapon.object) weapon.object.visible = true;
+    if (weapon.object) weapon.object.visible = !waits;
     hud.hideOverlays(); hud.healProgress(null); hud.spectate(null); hud.setAds(0); hud.setPrompt(null);
     if (session.wave === 0) hud.banner('Maak je klaar', coop() ? 'Blijf bij elkaar' : 'Ze hebben je gehoord');
-    else hud.banner(`Golf ${session.wave}`, 'Je doet weer mee');
+    else if (waits) hud.banner(`Golf ${session.wave} is bezig`, 'Je doet mee zodra deze golf voorbij is');
+    else hud.banner(`Golf ${session.wave + 1} komt eraan`, 'Je doet mee');
     input.setEnabled(true);
     audio.ambience(true);
   }
@@ -655,7 +670,7 @@ async function boot() {
   net.onStatus(st => {
     if (wasJoined && st !== 'joined') { // Dropped, or left by choice. The session simply goes on without the others.
       wasJoined = false; avatars.reset(); shotsSeen.clear(); swingsSeen.clear();
-      if (!leaving && state.mode === 'playing') { hud.banner('Verbinding weg', 'Je speelt alleen verder'); if (state.life === 'out') comeBack(); }
+      if (!leaving && state.mode === 'playing') { if (state.life === 'out') { session.stop(); toMenu('De verbinding is weggevallen.'); } else hud.banner('Verbinding weg', 'Je speelt alleen verder'); }
     } else if (st === 'joined') wasJoined = true;
   });
   net.onPeerLeft(id => { avatars.remove(id); shotsSeen.delete(id); swingsSeen.delete(id); });
@@ -717,16 +732,16 @@ async function boot() {
     if (state.mode === 'playing') stepPlayer(dt, t);
     else if (state.mode === 'menu') stepMenu(dt, t);
 
-    local.alive = player.alive && state.life === 'alive'; local.lives = state.lives; local.name = me.n = hud.name() || (coop() ? `Speler ${net.seat + 1}` : 'Speler'); local.climb = !!player.ladder;
+    local.alive = player.alive && state.life === 'alive'; local.wait = state.mode === 'playing' && state.waits; local.ff = state.ff; local.lives = state.lives; local.name = me.n = hud.name() || (coop() ? `Speler ${net.seat + 1}` : 'Speler'); local.climb = !!player.ladder;
     const house = state.mode === 'playing' ? safehouses.inside(player.pos) : null;
     local.safe = !!house && !!house.door && !house.door.open && house.door.hp > 0;
     if (state.mode !== 'paused') session.update(dt, t);
     if (state.mode === 'playing') followSession(dt);
     else if (state.wantsIn && session.phase === PHASE.play) enterGame();
 
-    if (!carsAsked && state.mode === 'playing' && (session.wave >= 5 || session.cars.length)) { carsAsked = true; cars.preload(); }
+    if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 6 || session.cars.some(c => c.kind !== 'bike') ? 2 : session.wave >= 2 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['bike']); } }
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
-    if (coop()) { sendMe(dt); stepMates(dt); }
+    if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') airdrop.update(dt, t, session.drop, session.hadDrop());
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
@@ -738,11 +753,12 @@ async function boot() {
   }
 
   // ---- in a car ----
-  let carsAsked = false, ridden = null, orbit = 0, orbitT = 0, camYaw = 0, hintT = 0; const at = new THREE.Vector3(), back = new THREE.Vector3(), chase = new THREE.Vector3(), bumped = new Map();
+  let carsAsked = 0, ridden = null, orbit = 0, orbitT = 0, camYaw = 0, hintT = 0; const at = new THREE.Vector3(), back = new THREE.Vector3(), chase = new THREE.Vector3(), bumped = new Map();
   function enterCar(q) {
     const first = !ridden; ridden = { car: q.car, seat: q.seat }; orbit = 0; camYaw = q.car.yaw; hintT = 5; world.ownCar = cars.local(q.car).mover; state.healing = state.opening = -1; hud.healProgress(null);
     if (first) player.yaw = q.car.yaw; player.pitch = q.seat ? player.pitch : -0.12; chase.set(0, 0, 0); audio.door('close', player.pos);
-    if (!q.seat) hud.banner('', input.isTouch ? 'Duim naar voren is gas, springen is de handrem' : 'WASD: rijden. Spatie: handrem. E: uitstappen');
+    const w = CARS[q.car.kind].words; outTarget.label = w ? w[2] : 'Uitstappen'; wheelTarget.label = w ? w[3] : 'Achter het stuur';
+    if (!q.seat) hud.banner('', input.isTouch ? 'Duim naar voren is gas, springen is de handrem' : 'WASD: rijden. Spatie: handrem. E: ' + outTarget.label.toLowerCase());
     else hud.banner('', 'Jij schiet, de bestuurder rijdt');
   }
   function leaveCar() { // also after dying, or when the car is gone
@@ -752,7 +768,7 @@ async function boot() {
   }
   /** The nearest car with a free seat within reach. */
   function carNear() {
-    for (const c of session.cars) if (landed(c) && Math.abs(player.pos.y - c.y) < 1.4 && touches(c, player.pos.x, player.pos.z, 1.1) && c.seats.includes('')) { carTarget.ref = c; carTarget.label = c.seats[0] ? `Meerijden in de ${CARS[c.kind].name}` : `Instappen: ${CARS[c.kind].title}`; return carTarget; }
+    for (const c of session.cars) if (landed(c) && Math.abs(player.pos.y - c.y) < 1.4 && touches(c, player.pos.x, player.pos.z, 1.1) && c.seats.includes('')) { carTarget.ref = c; const w = CARS[c.kind].words; carTarget.label = w ? w[c.seats[0] ? 1 : 0] : c.seats[0] ? `Meerijden in de ${CARS[c.kind].name}` : `Instappen: ${CARS[c.kind].title}`; return carTarget; }
     return null;
   }
   const carTarget = { type: 'car', ref: null, label: '' }, outTarget = { type: 'out', ref: null, label: 'Uitstappen' }, wheelTarget = { type: 'car', ref: null, label: 'Achter het stuur' };
@@ -762,7 +778,7 @@ async function boot() {
     for (const z of zombies.list) {
       if (!z.alive || Math.abs(z.pos.y - c.y) > 1.6 || (bumped.get(z.id) || -9) > t || !touches(c, z.pos.x, z.pos.z, 0.35 * (z.girth || 1) + 0.25)) continue;
       bumped.set(z.id, t + 0.5); end.set(z.pos.x, z.pos.y + 1, z.pos.z); effects.puff(end); effects.puff(end); const k = Math.min(1, Math.abs(c.v) / 18); audio.bump(end, k); shake = Math.max(shake, 0.1 + 0.3 * k * (z.type === 'boss' ? 2 : 1));
-      cars.slow(c, z.type === 'boss' ? 0.15 : z.type === 'brute' ? 0.7 : 0.95);
+      cars.slow(c, (z.type === 'boss' ? 0.15 : z.type === 'brute' ? 0.7 : 0.95) * (CARS[c.kind].two ? 0.9 : 1));
     }
     if (bumped.size > 60) bumped.clear();
   }
@@ -782,7 +798,7 @@ async function boot() {
     if (live && med) startMedkit(); if (state.healing >= 0) { state.healing += dt; if (state.healing >= MEDKIT_TIME) { state.healing = -1; state.medkits--; player.heal(MEDKIT_HEAL); audio.heal(); hud.healProgress(null); } else hud.healProgress(state.healing / MEDKIT_TIME); }
     chaseCamera(c, dt); if (weapon.object) weapon.object.visible = false;
     target = outTarget; hud.setPrompt(input.isTouch || (hintT -= dt) > 0 || Math.abs(c.v) < 2 ? outTarget.label : null); hud.setHealth(Math.ceil(player.health)); hud.setCompass(player.yaw); mark();
-    hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: true }); if (live && use) useNearest(outTarget);
+    hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: true, name: K.title }); if (live && use) useNearest(outTarget);
   }
   /** The arrow to the airdrop, or to a car nobody has touched yet. */
   function mark() {
@@ -792,7 +808,7 @@ async function boot() {
   }
 
   function stepPlayer(dt, t) {
-    input.update(dt); const q = player.alive ? session.ride : null; if (q && (!ridden || ridden.car !== q.car || ridden.seat !== q.seat)) enterCar(q); else if (!q && ridden) leaveCar();
+    input.update(dt); if (input.consume('friendly')) toggleFriendly(); const q = player.alive ? session.ride : null; if (q && (!ridden || ridden.car !== q.car || ridden.seat !== q.seat)) enterCar(q); else if (!q && ridden) leaveCar();
     const live = player.alive && !state.overlay && !state.locker;
     const zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov / 2));
     const look = input.consumeLook();
@@ -842,7 +858,7 @@ async function boot() {
     cmd.sprint = live && !!input.sprint && sprintBlock <= 0 && !weapon.reloading && !healing;
     if (ridden) { // standing in the back, or up through the roof: the car carries the player along
       const c = ridden.car, turned = c.yaw - camYaw; camYaw = c.yaw; if (Math.abs(turned) < 1) player.yaw += turned; cmd.sprint = false;
-      place(c, CARS[c.kind].seats[ridden.seat], at); player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at); hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: false });
+      place(c, CARS[c.kind].seats[ridden.seat], at); player.velocity.set(-Math.sin(c.yaw) * c.v, 0, -Math.cos(c.yaw) * c.v); player.sit(dt, at); hud.setCar({ kmh: Math.abs(c.v) * 3.6, hp: c.hp, driver: false, name: CARS[c.kind].title });
     } else { player.update(dt, cmd); makeRoom(dt); }
 
     if (firing && !weapon.swapping && !weapon.attacking) {
@@ -912,7 +928,8 @@ async function boot() {
       if (session.phase === PHASE.play) enterGame(); else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
       return;
     }
-    const newWave = session.wave !== state.seenWave && session.inWave, cleared = state.seenIn && !session.inWave;
+    const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave, lost = over && session.wave < state.seenWave, cleared = over && !lost;
+    if (lost) { state.seenWave = session.wave; hud.banner(coop() ? 'Jullie zijn overrompeld' : 'Je bent overrompeld', `Golf ${session.wave + 1} begint zo opnieuw`); }
     if (newWave) {
       audio.wave();
       if (isBossWave(session.wave)) hud.banner(session.bossQueue + session.bosses.length > 1 ? 'Twee bazen' : 'De baas komt eraan', 'Spring over zijn schokgolf, stap opzij als hij stormt');
@@ -921,14 +938,13 @@ async function boot() {
     } else if (cleared) { if (isBossWave(session.wave)) hud.banner('Baas verslagen', 'Alles aangevuld en een extra leven'); else hud.banner(`Golf ${session.wave} overleefd`, 'Zoek voorraad en sluit de deuren'); }
     state.seenIn = session.inWave;
     if (state.life !== 'alive') {
-      state.deathTimer += dt;
-      if (state.life === 'down' && state.deathTimer > RESPAWN_AFTER) comeBack();
-      else if (state.life === 'out') {
-        if ((cleared || newWave) && coop()) comeBack();
-        else if (state.deathTimer > 1.8) spectate(dt);
-      }
+      state.deathTimer += dt; const mates = coop() && matesStanding();
+      if (lost && !state.waits) { if (state.lives > 0) comeBack(true); else state.skips = true; }
+      else if (over || (newWave && !state.skips)) comeBack();
+      else if (!session.inWave && !state.skips && state.deathTimer > RESPAWN_AFTER && (mates || state.lives > 0)) comeBack(!mates);
+      if (state.life === 'out' && state.deathTimer > 1.8) spectate(dt);
     }
-    hud.setWave(Math.max(1, session.wave), session.inWave ? session.left : 0);
+    if (session.inWave) hud.setWave(Math.max(1, session.wave), session.left); else hud.setWave(session.wave, 0, Math.max(1, Math.ceil(session.between)));
     if (coop()) hud.setScore(session.tally.get(net.myId)?.points || 0, session.score); else hud.setScore(session.score);
     bars.length = 0; for (const b of session.bosses) bars.push({ name: bossName(session.wave, b.id), hp: b.hp, max: b.max }); hud.setBosses(bars);
   }
@@ -937,9 +953,9 @@ async function boot() {
   let watching = null; // the team mate we look over the shoulder of
   const seat = new THREE.Vector3(), behind = new THREE.Vector3();
   function spectate(dt) {
-    const m = watching = session.mates.find(q => q.playing && q.alive) || null;
+    if (!watching?.alive || !watching.playing) watching = session.mates.find(q => q.playing && q.alive) || null; const m = watching;
     if (!m) { specOn = false; hud.spectate(null); return; }
-    hud.spectate(`Je kijkt mee met ${m.name}`);
+    hud.spectate(state.waits || session.inWave || state.skips ? `Je kijkt mee met ${m.name}. ${state.skips && !session.inWave ? 'Je doet weer mee na de volgende golf' : state.waits ? 'Je doet mee na deze golf' : 'Je doet weer mee na deze golf'}` : '');
     seat.set(m.x, m.y + 1.75, m.z);
     behind.set(Math.sin(m.yaw), 0.18, Math.cos(m.yaw)).normalize();
     const w = world.raycast(seat, behind, 3, worldHit), d = w ? Math.max(0.4, w.distance - 0.25) : 2.8;
@@ -975,18 +991,24 @@ async function boot() {
     me.r[0] = Math.round(Math.atan2(Math.sin(q.yaw), Math.cos(q.yaw)) * 1000); me.r[1] = Math.round(q.pitch * 1000);
     me.v[0] = Math.round(q.velocity.x * 10); me.v[1] = Math.round(q.velocity.z * 10);
     me.c = q.crouch > 0.5 ? 1 : 0; me.x = weapon.aim > 0.5 ? 1 : 0; me.w = weapon.current; me.f = state.fired; me.k = state.swings * 4 + swinging;
-    me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0;
+    me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0; me.i = state.ff ? 1 : 0; me.o = local.wait ? 1 : 0;
     if (ridden && ridden.seat === 0) { const c = ridden.car; me.q = [c.n, Math.round(c.x * 100), Math.round(c.z * 100), Math.round(c.yaw * 1000), Math.round(c.v * 10), Math.round(c.steer * 1000)]; } else delete me.q;
     net.setMe(me);
   }
+  /** On a bike one sees oneself from behind. */
+  const selfArgs = { self: true, name: '', color: '#ffffff', alive: true, mate: true, crouch: 0, vx: 0, vz: 0 }, selfRide = {};
+  function stepSelf() {
+    const r = state.mode !== 'menu' && ridden && ridden.seat === 0 && player.alive ? cars.rider(ridden.car, 0, selfRide) : null; if (!r) { if (avatars.has('me')) avatars.remove('me'); return; }
+    const o = selfArgs, c = ridden.car; o.x = r.hips.x; o.y = r.hips.y - 1; o.z = r.hips.z; o.yaw = c.yaw; o.pitch = 0; o.weapon = weapon.current; o.seat = player.pos; o.rider = r; if (coop()) o.color = net.color; avatars.set('me', o);
+  }
   function stepMates(dt) {
     for (const m of session.mates) {
-      if (!m.playing) { avatars.remove(m.id); shotsSeen.delete(m.id); swingsSeen.delete(m.id); continue; }
+      if (!m.playing || m.wait) { avatars.remove(m.id); shotsSeen.delete(m.id); swingsSeen.delete(m.id); continue; }
       const o = avatarArgs;
       o.name = m.name; o.color = m.color; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
       o.vx = m.vx; o.vz = m.vz; o.weapon = weapon.defs[m.weapon] ? m.weapon : 'rifle'; o.ads = m.ads; o.alive = m.alive; o.down = !m.alive;
-      m.sits = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = place(c, CARS[c.kind].seats[i], m.place ||= new THREE.Vector3()); o.hide = i === 0; o.mate = ridden?.car === c; } }
-      o.seat = m.sits; if (!m.sits) o.hide = o.mate = false;
+      m.sits = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = place(c, CARS[c.kind].seats[i], m.place ||= new THREE.Vector3()); o.hide = i === 0 && !CARS[c.kind].open; o.mate = ridden?.car === c; o.rider = cars.rider(c, i, m.rider ||= {}); } }
+      o.seat = m.sits; if (!m.sits) { o.hide = o.mate = false; o.rider = null; }
       avatars.set(m.id, o);
       const pace = Math.hypot(m.vx, m.vz); if (m.alive && !m.sits && !m.climb && pace > 1 && state.mode !== 'menu') { // the feet of the others
         m.walked = (m.walked || 0) + pace * dt; if (m.walked > (pace > 5.2 ? 2.5 : 1.9)) { m.walked = 0; const s = world.collide(chest.set(m.x, m.y + 0.05, m.z), 0.1, 0.5); if (m.y - s.floorY < 0.3) audio.remoteStep(s.surface || 'dirt', chest, pace > 5.2); }
@@ -1011,7 +1033,6 @@ async function boot() {
       }
       swingsSeen.set(m.id, m.swings);
     }
-    avatars.update(dt);
   }
   function showStatus() {
     hud.setMedkits(state.medkits); hud.setLives(state.lives);
@@ -1019,16 +1040,16 @@ async function boot() {
     team.length = 0;
     if (coop() && session.mates.some(m => m.playing)) for (const r of session.ranking()) { // everybody here, most points first
       const m = r.me ? null : session.mates.find(q => q.id === r.id && q.playing);
-      if (r.me) team.push({ name: r.name, me: true, points: r.points, color: '#ffffff', health: player.health, alive: player.alive, down: !player.alive });
-      else if (m) team.push({ name: m.name, points: r.points, color: m.color, health: m.health, alive: m.alive, down: !m.alive });
+      if (r.me) team.push({ name: r.name, me: true, points: r.points, color: '#ffffff', health: player.health, alive: player.alive, down: !player.alive, wait: state.waits, ff: state.ff });
+      else if (m) team.push({ name: m.name, points: r.points, color: m.color, health: m.health, alive: m.alive, down: !m.alive, wait: m.wait, ff: m.ff });
     }
-    hud.setTeam(team);
+    hud.setTeam(team); hud.setFriendly(coop() ? state.ff : null);
     if (session.lag > 4) hud.spectate('De verbinding met de host hapert'); else if (state.life !== 'out') hud.spectate(null);
   }
 
   function startReload() {
     if (!weapon.reload()) return false;
-    state.healing = -1; hud.healProgress(null); audio.reload(weapon.def.reloadTime);
+    state.healing = -1; hud.healProgress(null); if (!weapon.def.shells) audio.reload(weapon.def.reloadTime);
     return true;
   }
 
@@ -1124,7 +1145,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = {
-    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, useNearest, airdrop, cars, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, toggleFriendly, useNearest, airdrop, cars, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

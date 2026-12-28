@@ -2,5 +2,5 @@ three.js r180 (MIT), see vendor/LICENSE.txt
 Soldier base model: "Vanguard" by T. Choonyung, from Mixamo, as shipped in the three.js examples; modified.
 World textures and sky: Poly Haven (CC0), see assets/world/CREDITS.txt
 Weapon and sounds: made for this game; weapon textures partly from Poly Haven (CC0)
-Cars: "Audi RS 6 .fbx" by AWMehmet52 and "Lightbody Pickup '85" by Daniel Zhabotinsky, both CC BY 4.0, modified; see assets/cars/CREDITS.txt
+Vehicles: "Kx300" by e-restrepo1114, "Audi RS 6 .fbx" by AWMehmet52 and "Lightbody Pickup '85" by Daniel Zhabotinsky, all CC BY 4.0, modified; see assets/cars/CREDITS.txt
 Footsteps, crashes, tyres and engine start: CC0 recordings, see assets/sound/CREDITS.txt

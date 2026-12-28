@@ -80,6 +80,17 @@ const RECIPES = {
     noise(a, sr, { at: 0.21, attack: 0.015, amp: 0.55, decay: 0.15, lp0: 1300, lp1: 230 });
     metal(a, sr, 0.05, 1850 * v, 0.15, 0.018); metal(a, sr, 0.095, 1450 * v, 0.14, 0.02);
   }), sr, 0.96, 1.6)],
+  shotShotgun: [4, sr => finish(make(sr, 1.5, a => { // a short, fat bang that rolls away
+    const v = 1 + rnd() * 0.05;
+    noise(a, sr, { amp: 3, decay: 0.005, hp: 1200 }); noise(a, sr, { amp: 4.2, decay: 0.058 * v, lp0: 8200, lp1: 420, sweep: 0.035 });
+    tone(a, sr, { amp: 2.8, f0: 135 * v, f1: 34, sweep: 0.034, decay: 0.15 }); noise(a, sr, { at: 0.02, amp: 1.7, decay: 0.24, lp0: 1700, lp1: 150, sweep: 0.16 });
+    noise(a, sr, { at: 0.23, attack: 0.02, amp: 0.5, decay: 0.17, lp0: 1000, lp1: 200 });
+  }), sr, 0.97, 1.9)],
+  pump: [3, sr => finish(make(sr, 0.6, a => { // back, clack; forward, clack
+    const v = 1 + rnd() * 0.04, slide = t => { noise(a, sr, { at: t, attack: 0.03, amp: 0.55, decay: 0.035, lp0: 3600, hp: 500 }); }, clack = (t, f, g) => { metal(a, sr, t, f * v, 0.34 * g, 0.022); tone(a, sr, { at: t, amp: 1.1 * g, f0: 300, f1: 120, sweep: 0.012, decay: 0.026 }); noise(a, sr, { at: t, amp: 1.7 * g, decay: 0.010, lp0: 5600, hp: 350 }); };
+    slide(0.0); clack(0.105, 1050, 0.9); slide(0.20); clack(0.315, 820, 1.15); metal(a, sr, 0.335, 2300, 0.08, 0.02);
+  }), sr, 0.9, 1.3)],
+  shell: [3, sr => finish(make(sr, 0.3, a => { const v = 1 + rnd() * 0.06; noise(a, sr, { attack: 0.03, amp: 0.5, decay: 0.03, lp0: 3000, hp: 400 }); tone(a, sr, { at: 0.07, amp: 0.9, f0: 330 * v, f1: 170, decay: 0.018 }); metal(a, sr, 0.075, 1500 * v, 0.2, 0.014); noise(a, sr, { at: 0.07, amp: 1.2, decay: 0.007, lp0: 6000, hp: 500 }); metal(a, sr, 0.12, 2100 * v, 0.16, 0.01); }), sr, 0.8)],
   shotDrum: [5, sr => finish(make(sr, 0.45, a => { // short and dry, with the drum rattling along
     const v = 1 + rnd() * 0.08;
     noise(a, sr, { amp: 2.4, decay: 0.0028, hp: 2300 }); noise(a, sr, { amp: 2.8, decay: 0.015 * v, lp0: 8800, lp1: 1500, sweep: 0.012 });
@@ -224,6 +235,7 @@ const RECIPES = {
     metal(a, sr, 0, 310 + rnd() * 30, 0.4, 0.05); tone(a, sr, { amp: 0.8, f0: 130, f1: 80, decay: 0.05 }); noise(a, sr, { amp: 0.7, decay: 0.01, lp0: 4000 });
   }), sr)],
   // engines: loops of whole cycles, one low and calm, one under load; the play speed follows the revs
+  single: [1, sr => engine(sr, 40, 1, [1], 0.05, 125, 1.7, 0.3)], singleLoad: [1, sr => engine(sr, 40, 1, [1], 0.05, 185, 3, 0.65)], // the dirt bike
   v8: [1, sr => engine(sr, 20, 8, [1, 0.72, 0.95, 0.6, 1.06, 0.8, 0.88, 0.66], 0.05, 82, 0.9)], v8Load: [1, sr => engine(sr, 20, 8, [1, 0.75, 1, 0.68, 1.05, 0.85, 0.94, 0.7], 0.05, 130, 3.2, 0.5)],
   four: [1, sr => engine(sr, 20, 4, [1, 0.8, 0.94, 0.86], 0.09, 105, 1.1, 0.22)], fourLoad: [1, sr => engine(sr, 20, 4, [1, 0.84, 0.97, 0.88], 0.08, 160, 2.6, 0.6)],
   hit: [2, sr => finish(make(sr, 0.12, a => { tone(a, sr, { amp: 1, f0: 900, f1: 520, sweep: 0.01, decay: 0.016 }); noise(a, sr, { amp: 1.2, decay: 0.006, lp0: 6000, hp: 800 }); }), sr)],
@@ -269,7 +281,7 @@ const RECIPES = {
 };
 
 const HALF = new Set(['groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'plane', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
-const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95 };
+const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg', shotgun: 'shotShotgun' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95, shotgun: 0.95 };
 const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
 const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
 const PICKUP = { medkit: 'heal', life: 'life', ammo: 'ammo', weapon: 'gunUp' };
@@ -364,7 +376,7 @@ export function createAudio({ context } = {}) {
     s.onended = () => { const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1); node.disconnect(); w.disconnect(); g.disconnect(); };
     s.start(t);
   }
-  const STEP = { dirt: ['r_dirt', 1], concrete: ['r_hard', 0.85], wood: ['r_wood', 0.9], metal: ['r_metal', 0.8] };
+  const STEP = { dirt: ['r_soil', 0.9], concrete: ['r_hard', 0.85], wood: ['r_dirt', 1], metal: ['r_metal', 0.8] };
   /** One foot on the ground. force: 1 is a normal step. */
   function step(surface, force, o = {}) {
     if (!real) { play(surface === 'dirt' ? 'stepDirt' : surface === 'metal' ? 'stepMetal' : 'stepHard', { gain: 0.2 * force, send: 0.06, ...o }); return; }
@@ -396,6 +408,7 @@ export function createAudio({ context } = {}) {
     get muted() { return muted; },
     setListener(c) { camera = c; },
     shot(id) { play(SHOT[id] || 'shot', { gain: SHOT_GAIN[id] ?? 0.8, send: id === 'bayonet' ? 0.55 : id === 'heavy' ? 0.12 : 0.42, pri: 2 }); },
+    pump() { play('pump', { gain: 0.55, send: 0.12, pri: 1 }); }, shell() { play('shell', { gain: 0.42, send: 0.06 }); },
     remoteShot(id, pos) { play(SHOT[id] || 'shot', { gain: id === 'heavy' ? 0.7 : 0.95, pos, ref: id === 'heavy' ? 6 : 14, send: id === 'heavy' ? 0.1 : 0.32 }); },
     /** kind: 'light' | 'heavy' | 'stab' */
     swing(kind) { play(SWING[kind] || 'swing', { gain: 0.5, send: 0.04, pri: 2 }); },
@@ -433,10 +446,10 @@ export function createAudio({ context } = {}) {
       if (!v) {
         const out = ctx.createGain(), f = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null, w = ctx.createGain(); f.type = 'lowpass'; w.gain.value = 0.12; out.connect(f); let last = f; if (pan) { f.connect(pan); last = pan; } last.connect(dry); last.connect(w); w.connect(wet);
         const loop = name => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffers[name][0]; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(out); s.start(t + 0.35); return { s, g }; };
-        const n = e.kind === 'rs6' ? 'v8' : 'four'; v = { a: loop(n), b: loop(n + 'Load'), out, f, pan, gear: 0, rev: 0.25, load: 0, age: 0 }; engines.set(id, v); v.a.s.onended = () => { out.disconnect(); last.disconnect(); w.disconnect(); };
-        if (real) play('r_start', { gain: 0.6, pos: e.inside ? null : e, ref: 8, rate: e.kind === 'rs6' ? 0.92 : 1.08, pri: 2 });
+        const n = e.kind === 'rs6' ? 'v8' : e.kind === 'bike' ? 'single' : 'four'; v = { a: loop(n), b: loop(n + 'Load'), out, f, pan, gear: 0, rev: 0.25, load: 0, age: 0 }; engines.set(id, v); v.a.s.onended = () => { out.disconnect(); last.disconnect(); w.disconnect(); };
+        if (real) play('r_start', { gain: 0.6, pos: e.inside ? null : e, ref: 8, rate: e.kind === 'rs6' ? 0.92 : e.kind === 'bike' ? 1.35 : 1.08, pri: 2 });
       }
-      v.age += dt; const gears = e.kind === 'rs6' ? 7 : 4, top = i => ((i + 1) / gears) ** 1.25; if (e.speed > top(v.gear) && v.gear < gears - 1) v.gear++; else if (v.gear > 0 && e.speed < top(v.gear - 1) * 0.8) v.gear--;
+      v.age += dt; const gears = e.kind === 'rs6' ? 7 : e.kind === 'bike' ? 5 : 4, top = i => ((i + 1) / gears) ** 1.25; if (e.speed > top(v.gear) && v.gear < gears - 1) v.gear++; else if (v.gear > 0 && e.speed < top(v.gear - 1) * 0.8) v.gear--;
       const want = Math.max(0.24, Math.min(1.08, e.speed / top(v.gear) * 0.95)) + e.load * 0.06 + (v.age < 0.9 ? 0.25 * Math.sin(Math.min(1, v.age / 0.9) * 3.14) : 0); v.rev += (want - v.rev) * (1 - Math.exp(-(want > v.rev ? 7 : 11) * dt)); v.load += (Math.min(1, e.load * 1.3) - v.load) * (1 - Math.exp(-6 * dt));
       let vol = e.inside ? 0.5 : 0.8, pan = 0, cut = e.inside ? 5200 : 9000;
       if (!e.inside && camera) { const m = camera.matrixWorld.elements, x = e.x - m[12], y = e.y - m[13], z = e.z - m[14], d = Math.hypot(x, y, z); vol *= 12 / (12 + d); cut = Math.max(500, 9000 * Math.exp(-d / 50)); pan = d > 1 ? (x * m[0] + y * m[1] + z * m[2]) / d * 0.8 : 0; }

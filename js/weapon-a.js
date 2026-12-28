@@ -81,4 +81,35 @@ const axe = {
   },
 };
 
-export const WEAPONS_A = { bayonet, axe };
+// What everybody starts with. The fist turns with the knife, the sleeve keeps pointing at the shoulder, as with the axe.
+const KNIFE = [0.185, -0.190, -0.380];
+const knife = {
+  def: { id: 'knife', name: 'Mes', damage: { body: 60, head: 120, limb: 60 }, pellets: 0, interval: 0.40, auto: true, magSize: 0, reserveMax: 0, reserveStart: 0, range: 2.1, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 1,
+    melee: true, ammoless: true, penetrate: 0, moveFactor: 1.05, spread: [0.01, 0, 0.01, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 0,
+    attacks: {
+      light: { kind: 'light', damage: 60, headDamage: 120, range: 2.1, arc: 0.9, maxTargets: 1, duration: 0.40, hitDelay: 0.14, shake: 0.002 },
+      heavy: { kind: 'heavy', damage: 150, headDamage: 300, range: 2.3, arc: 0.5, maxTargets: 1, duration: 0.80, hitDelay: 0.30, shake: 0.008 },
+    } },
+  view: { hip: KNIFE, rot: [-0.62, 0.30, 0.34], sprint: { p: [0.02, -0.04, 0.05], r: [0.35, 0.10, -0.30] }, swap: 0.7 },
+  parts: ['armR'], handL: null, magAt: 1, scope: null, cases: 0,
+  world: { muzzle: [0.18, 0.087], foregrip: [-0.06, 0.087] },
+  setup(v, { THREE }) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), wrist = V(0.052, -0.078, -0.011);
+    v.e = new THREE.Euler(0, 0, 0, 'YXZ'); v.kR = { y: -0.062, up: V(0, 1, 0), q: new THREE.Quaternion(), qi: new THREE.Quaternion(), s: V(0, 0, 0), d: V(0, 0, 0), r: V(0, 0, 0), wrist, base: V(0.250, -0.420, 0.42).sub(wrist).normalize() };
+  },
+  anim(v, c) {
+    if (c.melee) knife.swing(c);
+    const P = c.P; v.e.set(P.rx, P.ry, P.rz); v.kR.q.setFromEuler(v.e); v.kR.qi.copy(v.kR.q).invert(); aimArm(v.kR, P, c.H, v.armR, 1);
+  },
+  swing({ melee, mt, side, P, ease }) {
+    if (melee.kind === 'heavy') { // draw back, then the point straight ahead
+      const back = ease(0, 0.28, mt) * (1 - ease(0.30, 0.40, mt)), out = ease(0.30, 0.42, mt) * (1 - ease(0.55, 1, mt));
+      mix(P, back, 0.23, -0.17, -0.27, -1.15, 0.20, 0.25); mix(P, out, 0.045, -0.130, -0.68, -1.42, 0.10, 0.10); return;
+    }
+    // slashes from the right and from the left in turn
+    const s = side, wind = ease(0, 0.20, mt), go = ease(0.20, 0.58, mt), back = ease(0.60, 1, mt), w = wind * (1 - back), arc = -0.8 + go * 1.7;
+    mix(P, w, 0.03 + s * (0.17 - go * 0.32), -0.150 - Math.abs(arc) * 0.03, -0.46 - Math.sin(go * Math.PI) * 0.08, -0.95, arc * s * 0.8, s * (-0.55 + go * 1.25));
+  },
+};
+
+export const WEAPONS_A = { bayonet, axe, knife };
