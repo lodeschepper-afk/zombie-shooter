@@ -18,6 +18,7 @@ const HOLD = {
   drum: { butt: new V3(0.035, 0.03, 0.5), gripL: new V3(-0.028, -0.05, 0.0) },
   minigun: { butt: new V3(0.02, 0.44, 0.2), gripL: new V3(0, 0.215, -0.14) }, // low at the hip, the other hand on the carrying handle
   rpg: { butt: new V3(0.02, 0.085, 0.14), gripL: new V3(0, 0.08, -0.175) }, // the tube rests on the shoulder
+  lightning: { butt: new V3(0, 0.10, 0.26), gripL: new V3(0, -0.012, -0.245) }, // held a little lower, the other hand under the striped cell
   axe: { butt: new V3(), gripL: new V3(0, 0, 0.2), axe: true },
   knife: { butt: new V3(), gripL: new V3(-0.24, -0.05, 0.02), axe: true }, // the other hand stays free
 };

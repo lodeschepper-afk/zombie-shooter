@@ -72,6 +72,29 @@ export function createEffects({ scene, camera, quality = {} }) {
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }` })); streaks.frustumCulled = false; streaks.visible = false; streaks.renderOrder = 7; group.add(streaks);
+  // electric arcs: jagged ribbons of light that jump to another shape a few times and are gone
+  const NA = 12, AS = 14, ag = new THREE.InstancedBufferGeometry(); ag.setAttribute('position', sg.attributes.position); ag.setIndex(sg.index); ag.instanceCount = NA * AS * 2;
+  const aA = new THREE.InstancedBufferAttribute(new Float32Array(NA * AS * 8), 4).setUsage(THREE.DynamicDrawUsage), aB = new THREE.InstancedBufferAttribute(new Float32Array(NA * AS * 8), 4).setUsage(THREE.DynamicDrawUsage); ag.setAttribute('a', aA); ag.setAttribute('b', aB);
+  const arcMesh = new THREE.Mesh(ag, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: `attribute vec4 a, b; varying float vK; varying vec2 vQ;
+      void main(){ vec3 d = b.xyz - a.xyz, p = mix(a.xyz, b.xyz, position.x) + d * (position.x - .5) * .06; vec3 s = normalize(cross(d + vec3(1e-6), cameraPosition - p) + vec3(1e-7));
+      float dist = length(cameraPosition - p); p += s * position.y * max(a.w, dist * .0055) * step(1e-5, a.w); vK = b.w; vQ = position.xy; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+    fragmentShader: `varying float vK; varying vec2 vQ; void main(){ float r = abs(vQ.y), halo = pow(1. - r, 2.4), core = smoothstep(.30, .08, r); gl_FragColor = vec4((vec3(.16, .42, 1.7) * halo + vec3(2.4, 3.2, 5.) * core) * vK, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }` })); arcMesh.frustumCulled = false; arcMesh.visible = false; arcMesh.renderOrder = 8; group.add(arcMesh);
+  const arcs = Array.from({ length: NA }, () => ({ life: 0, next: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), k: 1 })); let arcI = 0;
+  const jag = new Float32Array((AS + 1) * 3), aU = new THREE.Vector3(), aV = new THREE.Vector3(), aD = new THREE.Vector3();
+  function shapeArc(n) { // a random walk pinned at both ends, with a few short side branches
+    const c = arcs[n], A = aA.array, B = aB.array, o = n * AS * 8; aD.subVectors(c.to, c.from); const len = aD.length() || 1; aD.divideScalar(len); aU.set(0, 1, 0); if (Math.abs(aD.y) > 0.9) aU.set(1, 0, 0); aU.cross(aD).normalize(); aV.crossVectors(aD, aU);
+    const wild = Math.min(0.42, 0.05 + len * 0.035); let u = 0, v = 0;
+    for (let i = 0; i <= AS; i++) { const t = i / AS, pin = Math.min(1, t * 4, (1 - t) * 4); u = u * 0.55 + rnd(-1, 1) * wild; v = v * 0.55 + rnd(-1, 1) * wild; for (let x = 0; x < 3; x++) jag[i * 3 + x] = c.from.getComponent(x) + aD.getComponent(x) * len * t + (aU.getComponent(x) * u + aV.getComponent(x) * v) * pin; }
+    for (let i = 0; i < AS; i++) {
+      const k = o + i * 4, j = i * 3, m2 = k + AS * 4, br = i > 1 && Math.random() < 0.38, l = rnd(0.12, 0.5) * Math.min(1, len * 0.2);
+      for (let x = 0; x < 3; x++) { A[k + x] = jag[j + x]; B[k + x] = jag[j + 3 + x]; A[m2 + x] = jag[j + x]; B[m2 + x] = jag[j + x] + aD.getComponent(x) * l + (aU.getComponent(x) * Math.sign(rnd(-1, 1)) + aV.getComponent(x) * rnd(-1, 1)) * l; }
+      A[k + 3] = 0.034 * c.k; A[m2 + 3] = br ? 0.014 * c.k : 0;
+    }
+  }
   const tr = Array.from({ length: NT }, () => ({ on: false, from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 0, d: 0, speed: 0, seg: 0 }));
   const spLife = new Float32Array(NS), spP = new Float32Array(NS * 3), spV = new Float32Array(NS * 3); let trI = 0, spI = 0, streakLive = false;
 
@@ -121,6 +144,11 @@ export function createEffects({ scene, camera, quality = {} }) {
 
   const api = {
     light,
+    /** An electric shock from one point to another; k: how strong it looks. */
+    arc(from, to, k = 1) {
+      const n = arcI, c = arcs[n]; arcI = (arcI + 1) % NA; c.from.copy(from); c.to.copy(to); c.k = k; c.life = 0.17; c.next = 0; shapeArc(n); arcMesh.visible = true;
+      emit(glow, to.x, to.y, to.z, 0, 0, 0, 1.1 * k, 0, 0.12, 0.12, 0.35, 1, 1.1 * k, 0, 0, (Math.random() * 4) | 0);
+    },
     ringMeshes: rings,
     /** Shock ring from p, running `reach` metres at `speed`. */
     shock(p, reach, speed) {
@@ -176,6 +204,10 @@ export function createEffects({ scene, camera, quality = {} }) {
     update(dt) {
       dt = Math.min(dt, 0.05); for (const r of rings) if (r.t >= 0) { r.t += dt; const d = 0.5 + r.t * r.speed, k = 1 - d / (r.reach + 0.5); if (k <= 0) { r.t = -1; r.visible = false; } else { r.scale.set(d, 0.55, d); r.material.uniforms.k.value = Math.min(1, k * 1.6 + 0.15); } }
       step(smoke, dt, false); step(glow, dt, true);
+      if (arcMesh.visible) {
+        let live = false; for (let n = 0; n < NA; n++) { const c = arcs[n], o = n * AS * 8; if (c.life <= 0) { if (aA.array[o + 3]) for (let i = 0; i < AS * 2; i++) aA.array[o + i * 4 + 3] = 0; continue; } live = true; c.life -= dt; if ((c.next -= dt) <= 0) { c.next = 0.035; shapeArc(n); } const p1 = Math.max(0, c.life / 0.17) * rnd(0.7, 1.1); for (let i = 0; i < AS * 2; i++) aB.array[o + i * 4 + 3] = p1; }
+        aA.needsUpdate = aB.needsUpdate = true; arcMesh.visible = live;
+      }
       if (streakLive) {
         let live = false; const A = sA.array, B = sB.array, C = sC.array;
         for (let i = 0; i < NT; i++) { const t = tr[i], k = i * 4; if (!t.on) { A[k + 3] = 0; B[k + 3] = 0; continue; } live = true; t.d += t.speed * dt; const h = Math.min(t.d, t.len), b = Math.max(0, t.d - t.seg); if (b >= t.len) { t.on = false; A[k + 3] = B[k + 3] = 0; continue; }
@@ -192,6 +224,7 @@ export function createEffects({ scene, camera, quality = {} }) {
     reset() {
       for (const r of rings) { r.t = -1; r.visible = false; }
       for (const P of [smoke, glow]) { P.life.fill(0); P.pos.array.fill(0); P.col.array.fill(0); P.pos.needsUpdate = P.col.needsUpdate = true; P.mesh.visible = false; P.live = 0; }
+      for (const c of arcs) c.life = 0; aA.array.fill(0); arcMesh.visible = false;
       for (const t of tr) t.on = false; spLife.fill(0); chLife.fill(0); streaks.visible = false; streakLive = chLive = false;
       for (let i = 0; i < ND; i++) holes.setMatrixAt(i, ZERO); for (let i = 0; i < NC; i++) chips.setMatrixAt(i, ZERO); holes.instanceMatrix.needsUpdate = chips.instanceMatrix.needsUpdate = true;
     },

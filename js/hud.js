@@ -250,8 +250,8 @@ export function createHud() {
       s.getAnimations().forEach(x => x.cancel());
       s.animate([{ opacity: 0.95 }, { opacity: 0.8, offset: 0.4 }, { opacity: 0 }], { duration: 1100 });
     },
-    feed(t, points) {
-      const p = document.createElement('p'); p.textContent = t;
+    feed(t, points, tier) {
+      const p = document.createElement('p'); p.textContent = t; if (tier) { const r = document.createElement('i'); r.textContent = tier.name; r.style.color = tier.color; p.append(r); }
       if (points) { const b = document.createElement('b'); b.textContent = '+' + nl(points); p.append(b); }
       const f = $('feed'); f.prepend(p); while (f.children.length > 4) f.lastChild.remove();
       p.addEventListener('animationend', () => p.remove());
@@ -282,9 +282,10 @@ export function createHud() {
       if (changed('yaw', x)) $('strip').style.transform = `translateX(${x}px)`;
     },
     // ---- co-op and carried items
-    setPrompt(t) {
-      t = t || ''; if (!changed('prompt', t)) return;
-      $('prompt').classList.toggle('on', !!t); if (t) $('promptT').textContent = $('tUse').textContent = t; $('tUse').hidden = !t;
+    /** tier: how rare the thing is ({ name, color }), shown behind the text. */
+    setPrompt(t, tier) {
+      t = t || ''; if (!changed('prompt', t + (tier?.name || ''))) return; $('promptR').textContent = $('tUseR').textContent = tier ? tier.name : ''; $('promptR').style.color = $('tUseR').style.color = tier ? tier.color : '';
+      $('prompt').classList.toggle('on', !!t); if (t) $('promptT').textContent = $('tUseT').textContent = t; $('tUse').hidden = !t;
     },
     setMedkits(n) { if (!changed('med', n)) return; $('medN').lastChild.textContent = $('tMedN').textContent = n; $('medN').classList.toggle('zero', !n); $('tMed').classList.toggle('zero', !n); },
     setLives(n) { if (!changed('life', n)) return; $('lifeN').lastChild.textContent = n; $('lifeN').classList.toggle('zero', !n); },

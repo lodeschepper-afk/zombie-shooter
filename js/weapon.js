@@ -1,11 +1,12 @@
 // First-person weapons, all modelled after hand-drawn sketches: loads baked geometry, shades it, animates it.
-// Per-gun numbers, poses and animations live in weapon-a.js, weapon-b.js and weapon-c.js; the rifle's are below.
+// Per-gun numbers, poses and animations live in weapon-a.js to weapon-e.js; the rifle's are below.
 import * as THREE from 'three';
 import { fetchBinary } from './bin.js';
 import { WEAPONS_A } from './weapon-a.js';
 import { WEAPONS_B } from './weapon-b.js';
 import { WEAPONS_D } from './weapon-d.js';
 import { WEAPONS_C } from './weapon-c.js';
+import { WEAPONS_E } from './weapon-e.js';
 
 const DIR = './assets/weapon/';
 const SCALE = 0.5;              // view model is shrunk towards the eye: looks identical, does not clip walls
@@ -139,7 +140,7 @@ const RIFLE = {
     v.mag.position.set(mx, my, mz); v.mag.rotation.x = mr;
   },
 };
-const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B, ...WEAPONS_C, ...WEAPONS_D };
+const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B, ...WEAPONS_C, ...WEAPONS_D, ...WEAPONS_E };
 export const DEFS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => [id, s.def]));
 const NONE = { id: null, name: 'Geen wapen', damage: { body: 0, head: 0, limb: 0 }, pellets: 0, interval: 1, auto: false, magSize: 0, reserveMax: 0, reserveStart: 0, range: 0, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 0.8, melee: false, ammoless: true, penetrate: 0, moveFactor: 1, spread: [0.02, 0, 0.02, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 1 };
 const START = ['knife', null, null];
@@ -249,10 +250,10 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
 
   // muzzle flash: jagged side plumes (as drawn) plus a star facing the eye
   const flashMat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: flashTex }, cell: { value: new THREE.Vector2() }, power: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { map: { value: flashTex }, cell: { value: new THREE.Vector2() }, power: { value: 0 }, cool: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform sampler2D map; uniform vec2 cell; uniform float power; varying vec2 vUv;
-      void main(){ float i = texture2D(map, (vUv + cell) * vec2(.25, .5)).r; vec3 c = mix(vec3(1., .22, .03), vec3(1., .62, .22), smoothstep(.1, .55, i)); c = mix(c, vec3(1., .93, .78), smoothstep(.5, .95, i));
+    fragmentShader: `uniform sampler2D map; uniform vec2 cell; uniform float power, cool; varying vec2 vUv;
+      void main(){ float i = texture2D(map, (vUv + cell) * vec2(.25, .5)).r; vec3 c = mix(vec3(1., .22, .03), vec3(1., .62, .22), smoothstep(.1, .55, i)); c = mix(c, vec3(1., .93, .78), smoothstep(.5, .95, i)); c = mix(c, c.bgr, cool);
       gl_FragColor = vec4(c * i * (1. + 5. * i) * power, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -340,7 +341,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
       camP += (c[0] + Math.min(burst, 8) * c[1]) * lerp(1, 0.72, api.aim) * cr;
       camY += (r * c[2] + (d.auto ? Math.sin(burst * 0.7) * 0.0026 : 0)) * lerp(1, 0.7, api.aim) * cr;
       bloom = Math.min(1, bloom + d.bloom); if (d.id === 'rifle') heatV = Math.min(1, heatV + 0.035); boltT = 0; triggerK = 1;
-      flashT = 0.045; flash.visible = true; const sz = (0.8 + Math.random() * 0.45) * d.flash, ad = lerp(1, 0.62, api.aim);
+      flashT = 0.045; flash.visible = true; flashMat.uniforms.cool.value = starMat.uniforms.cool.value = d.cool ? 1 : 0; light.color.setHex(d.cool ? 0x6fa8ff : 0xffa04a); const sz = (0.8 + Math.random() * 0.45) * d.flash, ad = lerp(1, 0.62, api.aim);
       flashMat.uniforms.cell.value.set((Math.random() * 4) | 0, 0); starMat.uniforms.cell.value.set((Math.random() * 4) | 0, 1);
       const ro = Math.random() * 6.28; for (let i = 0; i < 3; i++) { plumes[i].rotation.z = ro + i * Math.PI / 3; plumes[i].scale.set(1, 0.30 * sz * ad, 0.36 * sz); }
       star.rotation.z = Math.random() * 6.28; star.scale.setScalar(0.30 * sz * ad);

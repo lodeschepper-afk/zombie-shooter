@@ -86,6 +86,13 @@ const RECIPES = {
     tone(a, sr, { amp: 2.8, f0: 135 * v, f1: 34, sweep: 0.034, decay: 0.15 }); noise(a, sr, { at: 0.02, amp: 1.7, decay: 0.24, lp0: 1700, lp1: 150, sweep: 0.16 });
     noise(a, sr, { at: 0.23, attack: 0.02, amp: 0.5, decay: 0.17, lp0: 1000, lp1: 200 });
   }), sr, 0.97, 1.9)],
+  shotLightning: [4, sr => finish(make(sr, 0.95, a => { // a whip of a spark, a hoarse buzz of the current, a few late crackles
+    const v = 1 + rnd() * 0.06, n = a.length; let h = 0, l = 0;
+    noise(a, sr, { amp: 3.4, decay: 0.004, hp: 2600 }); noise(a, sr, { amp: 2.6, decay: 0.030 * v, lp0: 11000, lp1: 1400, sweep: 0.03 }); tone(a, sr, { amp: 1.7, f0: 190 * v, f1: 46, sweep: 0.03, decay: 0.10 });
+    for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / 0.004) * Math.exp(-t / 0.13), ph = t * 118 * v % 1; if (i % 90 === 0) h = 0.35 + Math.random() * 0.65; const x = (ph < 0.16 ? 1 - ph / 0.08 : 0) + rnd() * 0.55 * (ph < 0.3 ? 1 : 0.15); l += (x - l) * 0.55; a[i] += (l + (x - l) * 0.9) * e * h * 1.6; }
+    for (let i = 0; i < 16; i++) { const t = 0.03 + Math.random() ** 1.6 * 0.62; noise(a, sr, { at: t, amp: 1.5 * (1 - t), decay: 0.0016 + Math.random() * 0.003, hp: 1800 }); }
+    noise(a, sr, { at: 0.02, amp: 0.8, decay: 0.26, lp0: 1500, lp1: 180, sweep: 0.18 });
+  }), sr, 0.94, 1.5)],
   pump: [3, sr => finish(make(sr, 0.6, a => { // back, clack; forward, clack
     const v = 1 + rnd() * 0.04, slide = t => { noise(a, sr, { at: t, attack: 0.03, amp: 0.55, decay: 0.035, lp0: 3600, hp: 500 }); }, clack = (t, f, g) => { metal(a, sr, t, f * v, 0.34 * g, 0.022); tone(a, sr, { at: t, amp: 1.1 * g, f0: 300, f1: 120, sweep: 0.012, decay: 0.026 }); noise(a, sr, { at: t, amp: 1.7 * g, decay: 0.010, lp0: 5600, hp: 350 }); };
     slide(0.0); clack(0.105, 1050, 0.9); slide(0.20); clack(0.315, 820, 1.15); metal(a, sr, 0.335, 2300, 0.08, 0.02);
@@ -281,7 +288,7 @@ const RECIPES = {
 };
 
 const HALF = new Set(['groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'plane', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
-const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg', shotgun: 'shotShotgun' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95, shotgun: 0.95 };
+const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg', shotgun: 'shotShotgun', lightning: 'shotLightning' }, SHOT_GAIN = { rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95, shotgun: 0.95, lightning: 0.8 };
 const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
 const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
 const PICKUP = { medkit: 'heal', life: 'life', ammo: 'ammo', weapon: 'gunUp' };

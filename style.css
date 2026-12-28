@@ -77,7 +77,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #team span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#team .bar{height:4px;margin-top:3px}#team .bar i{background:currentColor;transition:transform .2s}
 #team .down{opacity:.6}
 #prompt{left:50%;bottom:27%;transform:translateX(-50%);display:none;align-items:center;gap:9px;padding:7px 14px 7px 9px;background:#17130fa6;font-size:20px;font-weight:600;white-space:nowrap}
-#prompt.on{display:flex}#prompt kbd{margin:0;font-size:17px;border-color:var(--paper)}
+#prompt i,#feed p i{font-style:normal;font-size:.85em}#feed p i{margin-left:7px}#prompt.on{display:flex}#prompt kbd{margin:0;font-size:17px;border-color:var(--paper)}
 #heal{left:50%;top:37%;width:180px;margin-left:-90px;display:none;text-align:center;font-size:17px;font-weight:600}#heal.on{display:block}#heal .bar{margin-top:5px}#healBar{transform:scaleX(0)}
 #spec{left:0;right:0;bottom:16%;text-align:center;font-size:22px;font-weight:600;padding:0 16px}
 #carry{left:calc(22px + var(--l));bottom:calc(64px + var(--b));display:flex;gap:16px;font-size:22px;line-height:1}
@@ -102,7 +102,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #tSwap{right:calc(190px + var(--r));bottom:calc(122px + var(--b))}
 #tMed{width:48px;height:48px;left:calc(12px + var(--l));bottom:calc(106px + var(--b))}#tMed b{position:absolute;right:-3px;top:-5px;min-width:20px;height:20px;border-radius:10px;background:var(--paper);color:var(--ink);font:700 15px/20px var(--num)}#tMed.zero{opacity:.45}
 #tUse{position:absolute;left:50%;bottom:30%;transform:translateX(-50%);min-height:46px;max-width:210px;padding:4px 18px;border:0;border-radius:23px;background:var(--paper);color:var(--ink);font:700 18px/1.1 var(--num);touch-action:none}
-#tUse.on{background:#fff}
+#tUse.on{background:#fff}#tUse i{display:block;font-style:normal;font-size:13px;filter:brightness(.5) saturate(1.5)}#tUse span,#tUse i{pointer-events:none}
 #tPause{width:44px;height:44px;border-color:#0000;right:calc(14px + var(--r));top:calc(10px + var(--t))}
 #stick{position:absolute;width:124px;height:124px;left:calc(96px + var(--l));bottom:calc(66px + var(--b));margin:0 0 -28px -28px;border:1.5px solid #efe9dc59;border-radius:50%;background:#17130f33;pointer-events:none;opacity:.6}
 #stick.on{opacity:1}#stick.run{border-color:var(--paper)}

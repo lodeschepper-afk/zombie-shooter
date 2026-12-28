@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { DROP, dropSite } from './airdrop.js';
 import { CARS, KINDS, landed, touches } from './cars.js';
 import { MAX_PLAYERS } from './net.js';
+import { dropGun } from './rarity.js';
 
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
@@ -121,7 +122,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     emptyFor = 0; deceiverWait = gunners = brutes = 0; clearExtras();
     zombies.setAuthority(true); zombies.reset();
     repairDoors();
-    items.hostRefill(1);
+    items.hostRefill(1, { nav: zombies.nav, players, team: teamSize() });
     sendIn = 0;
     return true;
   }
@@ -195,17 +196,15 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       if (air) callDrop(boss);
       if (boss) { hooks.onReward(s.wave); if (online()) net.send('reward', { w: s.wave }); }
       repairBroken();
-      items.hostRefill(s.wave + 1);
+      items.hostRefill(s.wave + 1, { nav: zombies.nav, players, team: teamSize() });
     }
   }
   function repairBroken() { for (const d of doors) if (d.hp < d.maxHp) { const broken = d.hp <= 0; d.setHp(d.maxHp); if (broken) d.setOpen(true); } }
 
-  // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG, 32 pump shotgun), end last wave, had peers } ----
-  /** What gun is in the crate. The minigun and the RPG are rare: 1 in 10 after a boss (each), 1 in 50 otherwise. */
-  const bigGun = (r, rich) => rich ? (r < 0.1 ? 16 : r < 0.2 ? 8 : r < 0.6 ? 4 : 32) : r < 0.02 ? 16 : r < 0.04 ? 8 : r < 0.22 ? 4 : r < 0.50 ? 32 : r < 0.72 ? 2 : 0;
+  // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, the gun as in rarity.js), end last wave, had peers } ----
   function callDrop(rich) {
     if (!host()) return false; const at = dropSite(world, zombies.nav, players); if (!at) return false;
-    endDrop(); const r = Math.random(); s.drop = { n: 1 + Math.floor(Math.random() * 9e4), x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, t: 0, kind: (rich || Math.random() < 0.35 ? 1 : 0) | bigGun(r, rich), end: s.wave + 1, had: new Set() };
+    endDrop(); s.drop = { n: 1 + Math.floor(Math.random() * 9e4), x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10, t: 0, kind: (rich || Math.random() < 0.35 ? 1 : 0) | dropGun(rich), end: s.wave + 1, had: new Set() };
     return true;
   }
   function endDrop() { if (s.drop?.solid) zombies.nav.block(s.drop.x, s.drop.z, 1.1, false); s.drop = null; }
@@ -399,7 +398,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     const melee = a !== w, gap = melee ? a.duration || w.interval || 0.6 : w.interval;
     if (!allowed(from, Math.min(0.9, gap * 0.8), 1)) return;
     // Zombies and players have moved on by the time this arrives, hence the slack.
-    const most = melee ? a.maxTargets : (w.pellets || 1) > 1 ? 8 : 1 + (w.penetrate || 0), reach = (melee ? a.range + 3 : (w.range || 300) + 5);
+    const most = melee ? a.maxTargets : (w.pellets || 1) > 1 ? 8 : 1 + (w.arc ? w.arc.jumps : w.penetrate || 0), reach = (melee ? a.range + 3 : (w.range || 300) + 5 + (w.arc ? w.arc.radius * 2 : 0));
     dir.set(num(data.d[0], -1, 1), num(data.d[1], -1, 1), num(data.d[2], -1, 1));
     if (dir.lengthSq() < 0.01) dir.set(0, 0, -1); dir.normalize();
     const capOf = part => Math.ceil(melee ? (part === 1 ? a.headDamage : a.damage) : Math.max(w.damage[PARTS[part]], part === 1 ? w.damage.head : 0) * (w.pellets || 1));
@@ -440,7 +439,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       const z = zombies.find(data.i); if (!z || z.type !== 'shooter') return;
       hooks.onBang(z, dir.set(num(data.p[0], -2e4, 2e4) / 100, num(data.p[1], -2e4, 2e4) / 100, num(data.p[2], -2e4, 2e4) / 100), !!data.h);
     } else if (type === 'credit') hooks.onCredit(int(data.p, 0, 5000), !!data.h, typeof data.k === 'string' ? data.k : 'walker');
-    else if (type === 'got') { const it = items.list.find(q => q.id === data.i); if (it && pending.delete(it.id)) hooks.onItem(it.kind, it.weapon); }
+    else if (type === 'got') { const it = items.list.find(q => q.id === data.i); if (it && pending.delete(it.id)) hooks.onItem(it.kind, typeof data.w === 'string' && Object.hasOwn(weapons, data.w) ? data.w : it.weapon); }
     else if (type === 'rock') {
       const at = a => Array.isArray(a) && a.length === 3 && a.every(isNum) ? a.map((v, i) => num(v, i === 1 ? -500 : -2e4, i === 1 ? 5000 : 2e4) / 100) : null, f = at(data.f), p = at(data.p);
       if (f && p && allowed('rock', 1, 3)) { const t = num(data.t, 30, 400) / 100; zombies.throwRock(f, p, t, Math.min(t, num(data.e, 5, 400) / 100)); }
@@ -508,7 +507,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (!Array.isArray(a) || !a.slice(0, 6).every(isNum) || a.length < 7 || !Array.isArray(a[6])) { if (s.drop) endDrop(); return; }
     const n = int(a[0], 1, 1e5), t = num(a[3], 0, 1e5) / 10; let d = s.drop;
     if (!d || d.n !== n) { endDrop(); pending.delete('drop'); d = s.drop = { n, x: num(a[1], -800, 800) / 10, z: num(a[2], -900, 900) / 10, t, had: new Set() }; }
-    if (Math.abs(t - d.t) > 0.4) d.t = t; d.kind = int(a[4], 0, 63); d.end = int(a[5], 0, 100); const me = d.had.has(myId()); d.had.clear(); if (me) d.had.add(myId());
+    if (Math.abs(t - d.t) > 0.4) d.t = t; d.kind = int(a[4], 0, 127); d.end = int(a[5], 0, 100); const me = d.had.has(myId()); d.had.clear(); if (me) d.had.add(myId());
     for (const v of a[6].slice(0, 16)) { const id = untag(v); if (id) d.had.add(id); }
   }
 

@@ -8,6 +8,7 @@ import { createZombies, SLAM } from './zombies.js';
 import { createAvatars, rayPlayer } from './avatars.js';
 import { createSafehouses } from './safehouse.js';
 import { createItems } from './items.js';
+import { gunInDrop, tierOf } from './rarity.js';
 import { createNet } from './net.js';
 import { PVP, createSession, PHASE, isBossWave, bossName } from './session.js';
 import { createAirdrop, DROP } from './airdrop.js';
@@ -199,6 +200,7 @@ async function boot() {
     weapon.muzzleWorld(muzzle);
     audio.shot(weapon.current);
     if (def.blast) { fireRocket(def); return; }
+    if (def.arc) { shock(def); return; }
     hitList.length = victims.length = 0;
     let anyHead = false, impacts = 0;
     const through = def.penetrate || 0;
@@ -243,6 +245,36 @@ async function boot() {
       audio.hit(anyHead);
       session.hit(hitList, fwd, weapon.current, undefined, undefined, victims);
     }
+  }
+
+  // ---- lightning ----
+  const links = [], aimAt = new THREE.Vector3(), bodyOf = z => aimAt.set(z.pos.x, z.pos.y + (z.type === 'boss' ? 1.8 : z.crawl ? 0.4 : 1.15), z.pos.z);
+  /** Where a shock from o along d goes: { id, player, part, point } per body it runs through, or none; `end` is the last point either way. */
+  function conduct(o, d, def, owner = null) {
+    const A = def.arc, w = world.raycast(o, d, def.range, worldHit), wall = w ? w.distance : def.range, e = rayBody(o, d, wall, owner); links.length = 0; if (w) end.copy(w.point); else end.copy(o).addScaledVector(d, Math.min(def.range, 16));
+    let first = e?.enemy || null; if (e) links.push({ id: e.enemy ? e.enemy.id : e.player, player: !e.enemy, part: PART_ID[e.part] ?? 0, point: e.point.clone(), d: e.distance });
+    if (!e) { // it finds a body by itself when the aim is a little off
+      let best = A.cone; for (const z of zombies.list) { if (!z.alive) continue; bodyOf(z); const dist = tmp.subVectors(aimAt, o).length(); if (dist > def.range || dist < 0.3) continue; const off = Math.acos(THREE.MathUtils.clamp(tmp.dot(d) / dist, -1, 1)) - Math.atan2(0.3, dist); if (off < best && world.lineOfSight(o, aimAt)) { best = off; first = z; } }
+      if (first) links.push({ id: first.id, player: false, part: 0, point: bodyOf(first).clone(), d: first.pos.distanceTo(o) });
+    }
+    if (!links.length) return links;
+    const used = new Set([first]); let at = links[0].point;
+    for (let n = 0; n < A.jumps; n++) {
+      let next = null, bd = A.radius; for (const z of zombies.list) { if (!z.alive || used.has(z)) continue; const q = bodyOf(z).distanceTo(at); if (q < bd && world.lineOfSight(at, aimAt)) { bd = q; next = z; } }
+      if (!next) break; used.add(next); at = bodyOf(next).clone(); links.push({ id: next.id, player: false, part: 0, point: at, d: links[0].d });
+    }
+    return links;
+  }
+  /** Draws the arcs from `from` along the bodies of the last conduct(). */
+  function drawArcs(from) {
+    if (!links.length) { effects.arc(from, end, 0.7); if (worldHit.distance && end.distanceTo(worldHit.point) < 0.01) effects.impact(end, normal.copy(worldHit.normal), worldHit.surface); return; }
+    let a = from; links.forEach((l, i) => { effects.arc(a, l.point, i ? 0.7 : 1); a = l.point; });
+  }
+  function shock(def) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * weapon.spread(); dir.copy(fwd).addScaledVector(right, Math.cos(a) * r).addScaledVector(upv, Math.sin(a) * r).normalize();
+    conduct(origin, dir, def); drawArcs(muzzle); hitList.length = victims.length = 0;
+    links.forEach((l, i) => { const dmg = (l.part === 1 ? def.damage.head : def.damage.body) * falloff(def, l.d) * def.arc.keep ** i; if (l.player) victims.push([l.id, dmg * PVP, l.part]); else hitList.push([l.id, dmg, l.part]); });
+    if (!links.length) return; const head = links[0].part === 1; state.hits++; hud.hitmarker({ head, kill: false }); audio.hit(head); session.hit(hitList, fwd, weapon.current, undefined, undefined, victims);
   }
 
   // ---- rockets ----
@@ -448,17 +480,17 @@ async function boot() {
     else if (kind === 'ammo') { weapon.addAmmo('all'); hud.feed('Munitie', 0); }
     else if (kind === 'weapon' && weapon.defs[id]) {
       if (weapon.has(id)) { weapon.addAmmo('all'); hud.feed(weapon.defs[id].ammoless ? 'Die heb je al' : 'Munitie', 0); }
-      else { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0); }
+      else { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0, tierOf(id)); }
     }
   }
-  /** The own share of an airdrop. kind: 1 extra life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG, 32 pump shotgun (the guns only into a free slot). */
+  /** The own share of an airdrop. kind: 1 extra life, and the gun as in rarity.js (only into a free slot). */
   function shared(kind) {
     if (state.mode !== 'playing') return;
     audio.pickup('ammo'); audio.pickup('medkit'); weapon.addAmmo('all'); state.medkits = Math.min(MAX_MEDKITS, state.medkits + 2); hud.feed('Airdrop: munitie en medkits', 0);
     if (kind & 1 && state.lives < MAX_LIVES) { state.lives++; hud.feed('Extra leven', 0); }
-    const id = kind & 32 ? 'shotgun' : kind & 16 ? 'rpg' : kind & 8 ? 'minigun' : kind & 4 ? 'heavy' : kind & 2 ? 'drum' : null;
+    const id = gunInDrop(kind);
     if (id && !weapon.has(id) && !weapon.slots.includes(null)) hud.feed(`${weapon.defs[id].name}: geen plek, berg eerst iets op`, 0);
-    if (id && weapon.defs[id] && !weapon.has(id) && weapon.slots.includes(null)) { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0); }
+    if (id && weapon.defs[id] && !weapon.has(id) && weapon.slots.includes(null)) { weapon.give(id, {}); audio.swap(); hud.feed(weapon.defs[id].name, 0, tierOf(id)); }
   }
   /** After a boss wave everybody is fully supplied again. */
   function rewarded(wave) {
@@ -896,7 +928,7 @@ async function boot() {
         else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); session.openDrop(); }
         else hud.healProgress(state.opening, 'Airdrop openen');
       }
-      hud.setPrompt(ridden && !input.isTouch && (hintT -= dt) < 0 && Math.abs(ridden.car.v) > 2 ? null : labelOf(target));
+      hud.setPrompt(ridden && !input.isTouch && (hintT -= dt) < 0 && Math.abs(ridden.car.v) > 2 ? null : labelOf(target), target?.type === 'item' ? target.ref.tier : null);
       if (use) useNearest(target);
       if (!ridden) for (const it of items.list) {
         if (it.active && it.kind !== 'weapon' && Math.abs(it.pos.y - player.pos.y) < 1.8 && Math.hypot(it.pos.x - player.pos.x, it.pos.z - player.pos.z) < 1.1 && useful(it)) session.take(it);
@@ -1018,6 +1050,7 @@ async function boot() {
         dir.set(-Math.sin(m.yaw) * Math.cos(m.pitch), Math.sin(m.pitch), -Math.cos(m.yaw) * Math.cos(m.pitch));
         const blast = weapon.defs[o.weapon].blast;
         if (blast) { rockets.launch(muzzle, dir, muzzle, weapon.defs[o.weapon], m.id); effects.backblast(muzzle, dir); shotsSeen.set(m.id, m.shots); continue; }
+        if (weapon.defs[o.weapon].arc) { conduct(chest.set(m.x, m.y + 1.55, m.z), dir, weapon.defs[o.weapon], m.id); drawArcs(muzzle); shotsSeen.set(m.id, m.shots); continue; }
         const w = world.raycast(muzzle, dir, 160, worldHit);
         end.copy(muzzle).addScaledVector(dir, w ? w.distance : 160);
         effects.tracer(muzzle, end, false); if (o.weapon !== 'heavy') effects.enemyFlash(muzzle, dir);
