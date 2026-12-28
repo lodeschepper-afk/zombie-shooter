@@ -150,9 +150,8 @@ async function boot() {
   // ---- state ----
   const state = {
     mode: 'menu', // menu | playing | paused (solo only) | dead (game over screen)
-    life: 'alive', // alive | out (watching the others until the wave is over)
+    life: 'alive', // alive | down (an extra life brings this player back shortly) | out (watching the others until the wave is over)
     waits: false, // out because this player arrived during a wave
-    skips: false, // the team fell and this player had no extra life left: sits out the next attempt
     time: 0, frames: 0, deathTimer: 0, overlay: false, locker: false, wantsIn: false,
     kills: 0, shots: 0, hits: 0, fired: 0, swings: 0, lives: 1, medkits: 1, healing: -1, opening: -1, ff: store.get('ff', '1') !== '0', best: +store.get('best', 0) || 0,
   };
@@ -363,7 +362,7 @@ async function boot() {
   /** Another player shot, struck or blew up this one. */
   function shotByPlayer(damage, x, z, id, name) {
     if (!bitten(damage, x, z)) return;
-    hud.banner(`Uitgeschakeld door ${name}`, matesStanding() ? 'Je doet weer mee na deze golf' : '');
+    hud.banner(`Uitgeschakeld door ${name}`, state.life === 'down' ? 'Je extra leven brengt je naar een safe house' : !matesStanding() ? '' : session.inWave ? 'Je doet weer mee na deze golf' : 'Je bent zo terug');
     session.slain(id);
   }
   /** The own switch for friendly fire; it can be used at any moment. */
@@ -394,15 +393,15 @@ async function boot() {
   }
 
   // ---- life and death ----
-  // Nobody comes back during a wave. Those who fell return in the break after it; when everybody is down, an extra life buys another try at the same wave.
+  // An extra life brings you back into the same wave, which simply goes on. Without one you watch the others until the break after it.
   function die() {
-    state.life = 'out'; state.waits = state.skips = false; state.deathTimer = 0;
+    state.life = state.lives > 0 ? 'down' : 'out'; state.waits = false; state.deathTimer = 0;
     closeLocker();
     hud.setAds(0); hud.setPrompt(null);
-    if (coop() && matesStanding()) hud.banner('Je bent uitgeschakeld', session.inWave ? 'Je doet weer mee na deze golf' : 'Je bent zo terug');
-    else if (state.lives > 0) hud.banner('Je bent gevallen', session.inWave ? `Je extra leven geeft je nog een kans in golf ${session.wave}` : 'Je extra leven brengt je naar een safe house');
+    if (state.life === 'down') hud.banner('Je bent gevallen', 'Je extra leven brengt je naar een safe house');
+    else if (coop() && matesStanding()) hud.banner('Je bent uitgeschakeld', session.inWave ? 'Je doet weer mee na deze golf' : 'Je bent zo terug');
   }
-  const matesStanding = () => session.mates.some(m => m.playing && m.alive);
+  const matesStanding = () => session.mates.some(m => m.playing && !m.wait && (m.alive || m.lives > 0));
 
   // Teammates start side by side, not inside each other; walking into one gently pushes you aside.
   const SEATS = [[0, 0], [1.4, 0], [-1.4, 0], [2.8, 0], [-2.8, 0], [0.7, 1.6], [-0.7, 1.6], [2.1, 1.6], [-2.1, 1.6]]; // to the side, back
@@ -433,7 +432,7 @@ async function boot() {
     let best = null, bd = 1e9;
     for (const h of safehouses.list) { const d = h.spawn.distanceTo(player.pos); if (d < bd) { bd = d; best = h; } }
     player.respawn(best ? best.spawn : world.playerStart.pos, best ? best.yaw : world.playerStart.yaw);
-    state.life = 'alive'; state.waits = state.skips = false; state.shieldUntil = state.time + 2.5; watching = null; specOn = false;
+    state.life = 'alive'; state.waits = false; state.shieldUntil = state.time + 2.5; watching = null; specOn = false;
     if (state.medkits < 1) state.medkits = 1;
     weapon.addAmmo('all');
     hud.spectate(null); audio.heal();
@@ -565,7 +564,7 @@ async function boot() {
     const late = session.wave > 0, waits = late && session.inWave; // a running wave is not joined: watch until it is over
     weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
-      mode: 'playing', life: waits ? 'out' : 'alive', waits, skips: false, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
+      mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, healing: -1, opening: -1, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
@@ -928,20 +927,18 @@ async function boot() {
       if (session.phase === PHASE.play) enterGame(); else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
       return;
     }
-    const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave, lost = over && session.wave < state.seenWave, cleared = over && !lost;
-    if (lost) { state.seenWave = session.wave; hud.banner(coop() ? 'Jullie zijn overrompeld' : 'Je bent overrompeld', `Golf ${session.wave + 1} begint zo opnieuw`); }
+    const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
     if (newWave) {
       audio.wave();
       if (isBossWave(session.wave)) hud.banner(session.bossQueue + session.bosses.length > 1 ? 'Twee bazen' : 'De baas komt eraan', 'Spring over zijn schokgolf, stap opzij als hij stormt');
       else hud.banner(`Golf ${session.wave}`, session.wave === 1 ? 'Pas op, er zijn schutters bij' : session.wave === 2 ? 'Vertrouw niemand die om hulp roept' : `${session.total} zombies`);
       state.seenWave = session.wave;
-    } else if (cleared) { if (isBossWave(session.wave)) hud.banner('Baas verslagen', 'Alles aangevuld en een extra leven'); else hud.banner(`Golf ${session.wave} overleefd`, 'Zoek voorraad en sluit de deuren'); }
+    } else if (over) { if (isBossWave(session.wave)) hud.banner('Baas verslagen', 'Alles aangevuld en een extra leven'); else hud.banner(`Golf ${session.wave} overleefd`, 'Zoek voorraad en sluit de deuren'); }
     state.seenIn = session.inWave;
     if (state.life !== 'alive') {
-      state.deathTimer += dt; const mates = coop() && matesStanding();
-      if (lost && !state.waits) { if (state.lives > 0) comeBack(true); else state.skips = true; }
-      else if (over || (newWave && !state.skips)) comeBack();
-      else if (!session.inWave && !state.skips && state.deathTimer > RESPAWN_AFTER && (mates || state.lives > 0)) comeBack(!mates);
+      state.deathTimer += dt;
+      if (over || (newWave && state.life === 'out')) comeBack();
+      else if (state.deathTimer > RESPAWN_AFTER && (state.life === 'down' || !session.inWave)) comeBack(session.inWave || !coop() || !matesStanding()); // in the break the team gets you back for free
       if (state.life === 'out' && state.deathTimer > 1.8) spectate(dt);
     }
     if (session.inWave) hud.setWave(Math.max(1, session.wave), session.left); else hud.setWave(session.wave, 0, Math.max(1, Math.ceil(session.between)));
@@ -955,7 +952,7 @@ async function boot() {
   function spectate(dt) {
     if (!watching?.alive || !watching.playing) watching = session.mates.find(q => q.playing && q.alive) || null; const m = watching;
     if (!m) { specOn = false; hud.spectate(null); return; }
-    hud.spectate(state.waits || session.inWave || state.skips ? `Je kijkt mee met ${m.name}. ${state.skips && !session.inWave ? 'Je doet weer mee na de volgende golf' : state.waits ? 'Je doet mee na deze golf' : 'Je doet weer mee na deze golf'}` : '');
+    hud.spectate(state.waits || session.inWave ? `Je kijkt mee met ${m.name}. ${state.waits ? 'Je doet mee na deze golf' : 'Je doet weer mee na deze golf'}` : '');
     seat.set(m.x, m.y + 1.75, m.z);
     behind.set(Math.sin(m.yaw), 0.18, Math.cos(m.yaw)).normalize();
     const w = world.raycast(seat, behind, 3, worldHit), d = w ? Math.max(0.4, w.distance - 0.25) : 2.8;

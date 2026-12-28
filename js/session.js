@@ -74,7 +74,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const players = [], slots = Array.from({ length: MAX_PLAYERS }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), alive: true, wait: false, safe: false, climb: false, ride: false, remote: false }));
   const zArgs = { players, doors, time: 0 };
   const UP = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), rate = new Map(), pending = new Map(), wounds = new Map(); // victim -> last player who hit them
-  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, fallen = 0, carIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
+  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, carIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
 
   const online = () => net.status === 'joined';
   const host = () => !online() || net.isHost;
@@ -118,7 +118,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (!host()) return false;
     s.g = 1 + Math.floor(Math.random() * 9e6);
     s.phase = PHASE.play; s.wave = 0; s.left = s.total = s.toSpawn = 0; s.inWave = false; s.between = 10; s.score = 0; s.tally.clear(); wounds.clear();
-    emptyFor = fallen = 0; deceiverWait = gunners = brutes = 0; clearExtras();
+    emptyFor = 0; deceiverWait = gunners = brutes = 0; clearExtras();
     zombies.setAuthority(true); zombies.reset();
     repairDoors();
     items.hostRefill(1);
@@ -198,11 +198,6 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       items.hostRefill(s.wave + 1);
     }
   }
-  /** Everybody is down, but somebody still has an extra life: the wave is lost and starts again after a break. */
-  function loseWave() {
-    for (const z of [...zombies.list]) if (z.alive) z.free();
-    s.wave = Math.max(0, s.wave - 1); s.inWave = false; s.between = 25; s.left = s.total = s.toSpawn = 0; s.bosses.length = 0; s.bossQueue = 0; fallen = 0; repairBroken(); items.hostRefill(s.wave + 1);
-  }
   function repairBroken() { for (const d of doors) if (d.hp < d.maxHp) { const broken = d.hp <= 0; d.setHp(d.maxHp); if (broken) d.setOpen(true); } }
 
   // ---- airdrop: { n, x, z, t age in seconds, kind bits (1 life, 2 drum pistol, 4 heavy gun, 8 minigun, 16 RPG, 32 pump shotgun), end last wave, had peers } ----
@@ -279,10 +274,10 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       return;
     }
     emptyFor = 0;
-    // Nobody comes back during a wave, so once everybody is down it is over, or lost when there is an extra life left. Whoever waits does not count.
-    if (players.some(p => p.alive)) { fallen = 0; return; }
-    fallen += dt; let life = local.g === s.g && !local.wait && local.lives > 0; for (const m of s.mates) if (m.playing && !m.wait && m.lives > 0) life = true;
-    if (!life) { if (s.inWave || fallen > 3) s.phase = PHASE.over; } else if (s.inWave && fallen > 2.5) loseWave();
+    // An extra life brings its owner back into the same wave. The game is over once everybody is down without one; whoever waits for the next break does not count.
+    let out = !(local.g === s.g && !local.wait && (local.alive || local.lives > 0));
+    for (const m of s.mates) if (m.playing && !m.wait && (m.alive || m.lives > 0)) out = false;
+    if (out) s.phase = PHASE.over;
   }
 
   // ---- damage and credit ----
@@ -523,7 +518,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     s.isHost = host();
     if (s.isHost !== wasHost) { // Taking over: the last snapshot becomes the simulation.
       wasHost = s.isHost; pending.clear(); sendIn = 0; lastWorldAt = clock;
-      zombies.setAuthority(s.isHost); for (const b of s.bosses) zombies.setBoss(b.id, b.hp, b.max); bossIn = 3; gunners = Math.round(s.toSpawn * gunShare()); fallen = 0; { const p = planOf(Math.max(1, s.wave)); brutes = Math.round(p.brutes * s.toSpawn / p.count); } for (const c of s.cars) c.struck.clear();
+      zombies.setAuthority(s.isHost); for (const b of s.bosses) zombies.setBoss(b.id, b.hp, b.max); bossIn = 3; gunners = Math.round(s.toSpawn * gunShare()); { const p = planOf(Math.max(1, s.wave)); brutes = Math.round(p.brutes * s.toSpawn / p.count); } for (const c of s.cars) c.struck.clear();
       hooks.onHost(s.isHost);
     }
     readPlayers();
