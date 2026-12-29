@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><title>Het Vredespark</title>
+<meta name="description" content="Een vrolijk 3D-park om met vrienden in rond te lopen, eenden te voeren en kattenkwaad uit te halen.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#2f5d3a"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
+<link rel="stylesheet" href="./style.css?v=8388d2ef67">
+<script>window.ASSET_V = 'e3b0c44298';</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/","./js/audio.js":"./js/audio.js?v=23d3192e95","./js/critters.js":"./js/critters.js?v=502eb9efc2","./js/fx.js":"./js/fx.js?v=760f7330e0","./js/input.js":"./js/input.js?v=566b92c21c","./js/kit.js":"./js/kit.js?v=f592baad68","./js/models.js":"./js/models.js?v=134e45a36f","./js/net-p2p.js":"./js/net-p2p.js?v=7ce0f0e933","./js/net.js":"./js/net.js?v=34366aef42","./js/world.js":"./js/world.js?v=7a34fcaa0b"}}</script></head>
+<body data-state="menu"><canvas id="game" aria-label="Het park"></canvas><div id="splat"><i></i><i></i><i></i><i></i><i></i></div>
+<div id="hud"><div id="dot"></div><canvas id="map" width="132" height="132"></canvas><ol id="score"></ol>
+<section id="todo"><button type="button" id="todoB">Kattenkwaad <b id="taskN"></b></button><ul id="tasks"></ul></section>
+<p id="toast" role="status"></p><div id="use" hidden><kbd>E</kbd><span id="useT"></span></div><div id="bag"></div><div id="gear"><span id="ammo"></span><div id="fuel" hidden><i></i></div></div></div>
+<div id="touch"><div id="stick"><i></i></div>
+<button type="button" data-k="fire" id="tFire">Mep</button><button type="button" data-k="Space" id="tJump">Spring</button><button type="button" data-k="next" id="tNext">Wissel</button><button type="button" data-k="KeyE" id="tUse">Pak</button><button type="button" data-k="KeyT" id="tDance">Dans</button><button type="button" data-k="KeyV" id="tView">Camera</button><button type="button" data-k="pause" id="tPause">Menu</button></div>
+<main id="panel"><div>
+<h1>Het Vredespark</h1><p>Voer de eenden, spring op de trampoline en leef in vrede. Of zoek een knuppel in een hutje.</p>
+<label for="nick">Je naam</label><input id="nick" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Speler">
+<button type="button" id="solo" class="big">Alleen spelen</button>
+<section id="join"><button type="button" id="make">Kamer maken voor vrienden</button><form id="joinF"><label for="codeI">Code van een vriend</label><div><input id="codeI" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"><button>Meedoen</button></div></form></section>
+<section id="room" hidden><p>Code van jullie park: <b id="code"></b></p><label for="link">Uitnodigingslink</label><div><input id="link" readonly><button type="button" id="copy">Kopieer link</button></div></section>
+<p id="msg" role="status">Het park wordt aangelegd</p>
+<ul id="help"><li><kbd>WASD</kbd> lopen, <kbd>Shift</kbd> rennen</li><li><kbd>Klik</kbd> meppen of schieten</li><li><kbd>Spatie</kbd> springen</li><li><kbd>E</kbd> oppakken</li><li><kbd>1</kbd> tot <kbd>7</kbd> of scrollen: wisselen</li><li><kbd>T</kbd> dansen, <kbd>V</kbd> camera, <kbd>R</kbd> laden</li></ul>
+<p id="helpT">Linkerduim loopt, ver duwen is rennen. Rechterduim kijkt rond. Op de trampoline spring je vanzelf hoger.</p>
+<div class="row"><label for="sens">Gevoeligheid</label><input type="range" id="sens" min="0.3" max="2.5" step="0.1" value="1"><label for="snd">Geluid</label><input type="checkbox" id="snd" checked></div>
+<button type="button" id="leave" class="plain" hidden>Kamer verlaten</button></div></main>
+<script type="module" src="./js/main.js?v=f679827ff1"></script></body></html>
