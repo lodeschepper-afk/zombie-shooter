@@ -91,8 +91,8 @@ void surface(inout vec3 col) {
  float edge = exp(-wall * 2.2); grime = clamp(edge * (0.35 + nB.r * 0.9) + smoothstep(0.50, 0.78, nA.r * 0.55 + nB.g * 0.45) * 0.75, 0.0, 1.0) * (0.6 + 0.6 * nC.g);
  col = mix(col, vec3(0.135, 0.115, 0.085) * (0.7 + 0.6 * nC.r), grime * 0.62); float scuff = smoothstep(0.68, 0.8, texture2D(noiseT, vec2(P.x * 0.09 + P.y * 0.02, P.y * 1.3)).b) + smoothstep(0.70, 0.8, texture2D(noiseT, vec2(P.x * 1.2, P.y * 0.08)).b); col *= 1.0 - 0.28 * min(scuff, 1.0);
  gl = mix(gl, 0.85, clamp(grime * 0.9 + scuff * 0.2, 0.0, 1.0)); gl += (nC.b - 0.5) * 0.12;
- float wet = smoothstep(0.66, 0.72, nA.g * 0.8 + nB.r * 0.2); col *= 1.0 - 0.45 * wet; gl = mix(gl, 0.05, wet); nn *= 1.0 - 0.95 * wet;
- gRough = clamp(gl, 0.04, 1.0); gMetal = 0.0; gN = normalize(vec3(nn.x, 1.0, -nn.y));
+ float wet = smoothstep(0.66, 0.72, nA.g * 0.8 + nB.r * 0.2); col *= 1.0 - 0.28 * wet; // old stains, dried up: darker, no longer shiny
+ gRough = clamp(0.40 + gl * 0.62, 0.45, 1.0); gMetal = 0.0; // worn, dusty and dull gN = normalize(vec3(nn.x, 1.0, -nn.y));
 }
 /** What a floor mirrors: the ceiling with its lamps, walls and windows, found by walking along the plan. */
 vec3 mirror(vec3 p, vec3 V, vec3 n, float rough) {
@@ -155,7 +155,7 @@ export function hospitalMaterials(tex, quality, lamps, rooms) {
   #endif
   float nl = clamp(dot(gN, normalize(vWN)), 0.0, 1.0); iblIrradiance = (li + vec3(0.07, 0.078, 0.085)) * mix(0.38, 1.0, sh) * mix(0.55, 1.0, nl); float m = dot(li, vec3(0.3, 0.6, 0.1));
   #ifdef MIRROR
-  radiance = mirror(vWP, normalize(vWP - cameraPosition), gN, gRough) * mix(0.7, 1.0, sh);
+  radiance = mirror(vWP, normalize(vWP - cameraPosition), gN, gRough) * mix(0.7, 1.0, sh); radiance = mix(radiance, vec3(m * 0.16), 0.93 * smoothstep(0.30, 0.58, gRough));
   #else
   radiance *= m / uFlick.w * mix(0.6, 1.0, sh);
   #endif
