@@ -1,0 +1,52 @@
+three.js r180 (MIT), see vendor/LICENSE.txt
+Soldier base model: "Vanguard" by T. Choonyung, from Mixamo, as shipped in the three.js examples; modified.
+Hospital surfaces: Poly Haven (CC0)
+Weapon and sounds: made for this game; weapon textures partly from Poly Haven (CC0)
+Vehicles: "Moped - Vespa Piaggio Bravo" by kird3rf (Fredrik Johansen), "Audi RS 6 .fbx" by AWMehmet52 and "Lightbody Pickup '85" by Daniel Zhabotinsky, all CC BY 4.0, modified; see assets/cars/CREDITS.txt
+Footsteps, crashes, tyres and engine start: CC0 recordings, see assets/sound/CREDITS.txt
+Children: MakeHuman body, clothes, hair and skins (CC0), as in assets/zombies/CREDITS.txt; romper and textures adapted.
+
+Hospital furniture and objects, from Sketchfab via the Objaverse collection, all reduced and re-textured by a script (changes were made):
+- "Abandoned Car" by Leandro Andrade, CC BY 4.0, https://sketchfab.com/3d-models/c25ccc5a116342218d02dd57607e3f71
+- "An industrial laundry machine" by Kidney_02, CC BY 4.0, https://sketchfab.com/3d-models/3492c225c9074fbb955ae4f87eb74ec0
+- "Baby Bottle" by yezzyx, CC BY 4.0, https://sketchfab.com/3d-models/9cacb45857a14e5b8f9fb4094f421cc2
+- "CRT Monitor" by Oliver Triplett, CC BY 4.0, https://sketchfab.com/3d-models/140738b1308446679c763a3d3d86a873
+- "Car Wreck Low-Poly" by vinrax, CC BY 4.0, https://sketchfab.com/3d-models/87cbb2ec7a994c2a9e7bd7a62f1f7ff3
+- "Dirty Toilet" by Shedmon, CC BY 4.0, https://sketchfab.com/3d-models/389d5427a1f344c4aa4883ec5a6aaf05
+- "Fire Extinguisher" by Loïc, CC BY 4.0, https://sketchfab.com/3d-models/5676b179b3b744c0aaae53a3dcea2300
+- "Game Prop: Mental Asylum Gurney" by Ellie, CC BY 4.0, https://sketchfab.com/3d-models/43736bb6a0b64fe8a824542bdbace6bc
+- "Heap of construction old debris bricks" by matousekfoto, CC BY 4.0, https://sketchfab.com/3d-models/f76f6ec4e06f4e5d9e1f7273a5bff619
+- "Hospital Bed" by Larry3d, CC BY 4.0, https://sketchfab.com/3d-models/04eec268506d45a192f70aea01b8d292
+- "Hospital Bed" by loxfear, CC BY 4.0, https://sketchfab.com/3d-models/f8c13a19e84343e7b644c19f7b9488d3
+- "IV Pole" by Mountrise, CC BY 4.0, https://sketchfab.com/3d-models/76521e2f71704b1986cf5ac54368b14f
+- "Incubator" by Odlab, CC BY 4.0, https://sketchfab.com/3d-models/b0dfcacde6694dc4b37b8b05459f7d0f
+- "Locker" by neverfollow81, CC BY 4.0, https://sketchfab.com/3d-models/41f55ae53fca41c3b861cebe5244b5dd
+- "MRI Machine" by Phillip Stephens, CC BY 4.0, https://sketchfab.com/3d-models/7878f152c2434026a7ebf84ce8bc791f
+- "Medical Cart" by NicolasVB, CC BY 4.0, https://sketchfab.com/3d-models/2a0a574f9e374702af8c415fce296f45
+- "Medical Console" by Oliver Triplett, CC BY 4.0, https://sketchfab.com/3d-models/89065e109790417191467cfececf2c7c
+- "Medical X-ray Image Viewer - 200 Uploads!" by re1monsen, CC BY 4.0, https://sketchfab.com/3d-models/1caaa90f0e6b48d08109e517ddd8aab0
+- "Office Chair Modern" by thethieme, CC BY 4.0, https://sketchfab.com/3d-models/675f34f7304e4d92812a41e9750539aa
+- "Old Ambulance van - Low Poly model" by Daniel Zhabotinsky, CC BY 4.0, https://sketchfab.com/3d-models/2856dd3c61f940909dced9a5c0379484
+- "Old Caffee Vending Machine" by gorzi, CC BY 4.0, https://sketchfab.com/3d-models/eb605bea59574e43a6abc4109798d36d
+- "Old Paper & Cardboard Boxes" by TooManyDemons, CC BY 4.0, https://sketchfab.com/3d-models/72a4804f8a4d4de18e59abb60b81c54f
+- "Old Radiator" by thethieme, CC BY 4.0, https://sketchfab.com/3d-models/8a1a2e0263aa401591c1e87d824a79ef
+- "Old Sink" by Shedmon, CC BY 4.0, https://sketchfab.com/3d-models/4e8ce1e067b6426494cf724dbe4e0f71
+- "Old hospital bed (PBR|GR)" by tris.blend, CC BY 4.0, https://sketchfab.com/3d-models/3b2ccb0cc5fc4dda8c929300ccd3d49c
+- "Potted Plant" by laanita, CC BY 4.0, https://sketchfab.com/3d-models/83986836419445edb3e507b9eb0c786b
+- "RE: wheelchair (horror game hospital)" by japan3d, CC BY 4.0, https://sketchfab.com/3d-models/97bd7574406d4df38d54ec4ac1f18c40
+- "Rocking Horse" by plasmaernst, CC BY 4.0, https://sketchfab.com/3d-models/c7814a2dd9434847beac62ecb703f1d4
+- "Rubber duck" by Ikki_3d, CC BY 4.0, https://sketchfab.com/3d-models/f1de4fc390db4266a509b9739350512a
+- "Rusty Filing Cabinet" by Amiel Goco, CC BY 4.0, https://sketchfab.com/3d-models/619484b78fbe449ea5c0cdb68e8f2bd6
+- "Set of Cardboard Boxes" by NotAnotherApocalypticCo., CC BY 4.0, https://sketchfab.com/3d-models/8986ba512f704ac5b253286a0d1ad8bb
+- "Simple Oxygen Tank" by Blender3D, CC BY 4.0, https://sketchfab.com/3d-models/b549fd81fdae40948cfb4c36df8c230e
+- "Stretcher" by Odlab, CC BY 4.0, https://sketchfab.com/3d-models/bd69f5a963714cb2b2c08ee098a03aab
+- "Trash bags" by Bohdan Lvov, CC BY 4.0, https://sketchfab.com/3d-models/cd134204748b4e28a9e3494638cc595f
+- "Waiting Room Chairs" by Connor Wassall, CC BY 4.0, https://sketchfab.com/3d-models/fd6f2c8d76ef4a1a8b932516284d50b0
+- "Water cooler" by tboiston, CC BY 4.0, https://sketchfab.com/3d-models/4b88c4c4e94c497ca39f831f374e89fc
+- "Wheelchair" by Maxence Rouillet, CC BY 4.0, https://sketchfab.com/3d-models/54911b7d81a44991804c87c6fc58c4df
+- "Wooden Baby Crib" by LincolnLabs, CC BY 4.0, https://sketchfab.com/3d-models/c05d9d2c510d4ddfa98bd25f08358211
+- "laundry basket" by chanmagomed, CC BY 4.0, https://sketchfab.com/3d-models/2049ca95ca424b66a8e1948660c68b7e
+- "medical monitor" by brodys_arts, CC BY 4.0, https://sketchfab.com/3d-models/84aa2c97829b4557bc077e8006d97e58
+- "teddy bear" by andree, CC BY 4.0, https://sketchfab.com/3d-models/1b99b250bced4666b709b6d911f1f152
+- "wrecked sedan" by PorscheAaron, CC BY 4.0, https://sketchfab.com/3d-models/6f77e57d10134cbba2c8ba06eefd1ed1
+Licences: https://creativecommons.org/licenses/by/4.0/ and https://creativecommons.org/publicdomain/zero/1.0/

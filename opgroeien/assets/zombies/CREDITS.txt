@@ -1,0 +1,14 @@
+Zombie models and textures (assets/zombies)
+
+Body base mesh, morph targets, skeleton weights, skins, clothes, shoes, hair and eyes: MakeHuman system assets
+by the MakeHuman team (Data Collection AB, Joel Palmius, Jonas Hauquier and contributors), http://www.makehumancommunity.org
+Licence: CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/
+
+Copies used:
+- MakeHuman source repository, github.com/makehumancommunity/makehuman (base mesh, targets, rig; assets CC0 by its LICENSE.md, section C)
+- npm package ara3d-data 1.4.0 (2048 px textures; its LICENSE.txt states CC0)
+- npm package makehuman-data 0.0.2 (JSON conversion of the same MakeHuman system clothes and hair, and the dungarees
+  textures; the package metadata still carries the older AGPL note, the MakeHuman team released these assets as CC0 in 2020)
+
+Changes: combined into six characters, posed fingers and jaw, atlas repacking, decay, dirt and tears painted by a script,
+reduced to a 23 bone rig and two levels of detail. Animation is procedural, no motion capture data is used.

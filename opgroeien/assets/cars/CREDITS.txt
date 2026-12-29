@@ -1,0 +1,11 @@
+Models of the vehicles, all licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+
+tomos_*.json, tomos_*.webp   "Moped - Vespa Piaggio Bravo" by kird3rf (Fredrik Johansen)
+               https://sketchfab.com/3d-models/bb7549d851784b238b917ade58dad1c5
+rs6_*.json     "Audi RS 6 .fbx" by AWMehmet52
+               https://sketchfab.com/3d-models/e56f674a5a754db1a54548d3b75848f5
+pickup_*.json  "Lightbody Pickup '85 - Low poly model" by Daniel Zhabotinsky
+               https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
+
+Changes: simplified, regrouped, new paint and materials; the Audi got a carbon body kit and roof wing made for this game; the moped got other colours and another name on its shield; upgrades (bottles, turret, ram, launcher) are made for this game.
+Audi and RS6 are trademarks of AUDI AG, Tomos of its owner; neither has anything to do with this game.
