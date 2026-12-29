@@ -1,1 +1,26 @@
-three.js r180 (MIT), see vendor/LICENSE.txt. Models, textures and sounds: made for this game.
+three.js r180 (MIT), see vendor/LICENSE.txt.
+
+Models, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+"Pigeon" by FourthGreen, https://sketchfab.com/3d-models/5884a0f5200c44ceaa7d0399bea577f9, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Rabbit Rigged" by FourthGreen, https://sketchfab.com/3d-models/e7213589744d436b9d96e2dbb31198a5, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Crow" by Alexei Ostapenko, https://sketchfab.com/3d-models/d5a9b0df4da3493688b63ce42c8a83e2, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Canada Goose" by Innovation Studio, https://sketchfab.com/3d-models/50f4ace96846465f85f2e9a9f5c84453, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Northern Shoveler" by Innovation Studio, https://sketchfab.com/3d-models/9dc987a5ecc0472cae1893f1cde48d6a, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Tree" by DJMaesen, https://sketchfab.com/3d-models/a2a6237a270840e198cc7db1c47f1ef7, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Realistic Tree Vol.2" by aliyeredon, https://sketchfab.com/3d-models/736ac8ccedcb41288d81adafae44f4ad, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"POPLAR TREE - HIGHT TEXTURE LOW-POLY MODEL" by BlackMonolith, https://sketchfab.com/3d-models/ec7c1d301bbc43dca5fe5f0650148d13, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Realistic Grass Pack For Games Free!" by Nicholas-3D, https://sketchfab.com/3d-models/9b958d613e9a44dbba580748e7a1789c, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Plant Bush" by Batuhan13, https://sketchfab.com/3d-models/42cb7fad10ba44ecbc9ae9cf5fdd63b6, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Real Bush" by Marbles studio, https://sketchfab.com/3d-models/62618c3260b142cfb7ef499d75a8d21a, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Park Bench" by RBG_illustrations, https://sketchfab.com/3d-models/2ee2bc87756d4bf0932d83ab860ddb8f, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"French Picnic Bench" by Inditrion Dradnon, https://sketchfab.com/3d-models/6856c37e6f88401f8d5c689428e536e3, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Bush Radio" by Jamie McFarlane, https://sketchfab.com/3d-models/3f0ecc594fcb40999dc5f12064b9a592, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"HARLEY BAT" by Pieter Ferreira, https://sketchfab.com/3d-models/64b459f1631541dda606c6acabee1115, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Rubber Chicken" by Rectus, https://sketchfab.com/3d-models/8e66555cf1564ed9a63b2d362e1eb779, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Hotdog lowpoly (7k tris) 3D scan" by Xeverian, https://sketchfab.com/3d-models/091345bcc34f4e95a85843e551eadbe7, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Gift" by Neo_minigan, https://sketchfab.com/3d-models/d58718e65dff4ba2be87522d65ac5373, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Balloon Dog" by Octaclee, https://sketchfab.com/3d-models/e10d4f9e8eb34a62b1f67927e390d82f, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+"Cupcake" by drawpaw, https://sketchfab.com/3d-models/aa9013a57c4e4cb787c037b5687e0bcc, CC BY 4.0, changed (smaller, new skeleton or recoloured)
+
+CC0: people made with MakeHuman, textures and sky from Poly Haven, some sounds from Kenney.
+Everything else was made for this game.
