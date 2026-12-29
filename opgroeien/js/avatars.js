@@ -193,7 +193,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         e.aimYaw = wrap(e.aimYaw + wrap(yaw - e.aimYaw) * f); e.aimPitch += (pitch - e.aimPitch) * f;
         if (kid) {
           const lad = a.climb ? ladderAt(e.pos) : null; how.x = e.pos.x; how.y = e.pos.y; how.z = e.pos.z; how.yaw = lad ? Math.atan2(lad.nx, lad.nz) : e.aimYaw; how.pitch = e.aimPitch; how.sp = a.down ? 0 : sp; how.back = sp > 0.35 && Math.abs(wrap(Math.atan2(-e.vel.x, -e.vel.z) - e.aimYaw)) > 1.85; how.crouch = e.crouch += (a.crouch - e.crouch) * (1 - Math.exp(-9 * dt)); how.down = a.down; how.climb = !!lad; how.rider = a.seat ? a.rider : null; how.t = a.clock;
-          kid.hold(a.bare ? 'none' : a.weapon, (w) => { try { return weaponModel?.(w); } catch { return null; } }); kid.pose(dt, how); kid.head(va); tagAt(a, va.x, a.hide ? e.pos.y + 2.35 : va.y + 0.2, va.z, camera); if (a.self || (a.mate && (a.hide || a.rider?.driver))) a.tag.s.visible = false; continue;
+          kid.hold(a.bare ? 'none' : a.weapon, (w) => { try { return weaponModel?.(w); } catch { return null; } }); kid.pose(dt, how); kid.head(va); tagAt(a, va.x, a.hide || a.rider?.cab ? e.pos.y + 2.35 : va.y + 0.2, va.z, camera); if (a.self || (a.mate && (a.hide || a.rider?.driver))) a.tag.s.visible = false; continue;
         }
         const want = a.axe || a.move || a.fireT < 1.2 || a.ads ? 1 : sp > 5.2 ? 0 : 0.85;
         e.aim += (want - e.aim) * (1 - Math.exp(-(want > e.aim ? 12 : 6) * dt)); e.crouch += (a.crouch - e.crouch) * (1 - Math.exp(-9 * dt)); e.kick *= Math.exp(-16 * dt);

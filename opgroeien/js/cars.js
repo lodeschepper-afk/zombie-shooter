@@ -2,6 +2,7 @@
 // session.js. The record of a car: { n number, kind, x, y, z, yaw, v speed, steer, t seconds since the call, hp, seats [ids], used, up upgraded }.
 // Whoever sits behind the wheel simulates the car; the others follow what that player reports.
 import * as THREE from 'three';
+import { grow } from './grow.js';
 import { DROP, createAirdrop, OUT } from './airdrop.js';
 import { loadCar } from './car-models.js';
 import { MOUNTS, buildUpgrade } from './car-up.js';
@@ -16,7 +17,7 @@ export const CARS = {
   tomos: { name: 'Tomos', title: 'Tomos', many: 'Drie Tomossen', wave: 3, count: 3, top: 15, reverse: 2.5, power: 8, brake: 14, grip: 7, lateral: 10, base: 1.24, half: [0.36, 0.95], ride: 0, seats: [[0, 0.02, 0.24], [0, 0.0, 0.66]], open: true, two: true, mass: 0.75,
     boxes: [{ x: 0, z: 0, hx: 0.2, hz: 0.88, y0: 0.1, y1: 0.95 }], eye: [4.4, 1.9], sound: 'tomos', words: ['Opstappen: Tomos', 'Achterop de Tomos', 'Afstappen', 'Naar voren schuiven'],
     up: { wave: 4, title: 'Raketflessen voor de Tomos', boost: 27 } },
-  pickup: { name: 'pick-up', title: 'Pick-up', wave: 5, top: 17, reverse: 7, power: 6.5, brake: 15, grip: 6, lateral: 9, base: 2.88, half: [0.9, 2.42], ride: 0.034, seats: [[-0.38, -0.4, -0.35], [-0.38, 0.66, 0.95], [0.38, 0.66, 0.95], [0, 0.66, 1.75]],
+  pickup: { name: 'pick-up', title: 'Pick-up', wave: 5, top: 17, reverse: 7, power: 6.5, brake: 15, grip: 6, lateral: 9, base: 2.88, half: [0.9, 2.42], ride: 0.034, cab: [-0.38, 0.74, 0.02], seats: [[-0.38, -0.4, -0.35], [-0.38, 0.66, 0.95], [0.38, 0.66, 0.95], [0, 0.66, 1.75]],
     boxes: [{ x: 0, z: 0, hx: 0.88, hz: 2.4, y0: 0.35, y1: 1.12 }, { x: 0, z: -0.25, hx: 0.74, hz: 0.85, y0: 1, y1: 1.72 }], eye: [6.6, 2.5], sound: 'pickup',
     up: { wave: 6, title: 'Turret op de pick-up', mount: 'turret', at: [0, 2.09, 1.45], reach: 1.15, back: 0.82, seats: { 2: [-0.58, 0.66, 0.95], 3: [0.58, 0.66, 0.95] } } },
   rs6: { name: 'Audi RS6', title: 'Audi RS6', wave: 7, top: 29, reverse: 9, power: 12.5, brake: 24, grip: 8, lateral: 15, base: 2.93, half: [0.98, 2.5], ride: 0.02, seats: [[-0.38, -0.55, -0.1], [0.34, 0.36, 0.02], [-0.34, 0.36, 0.62], [0.34, 0.36, 0.72]],
@@ -27,10 +28,20 @@ export const landed = (c) => c.t >= DROP.land;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), ease = (k, dt) => 1 - Math.exp(-k * dt);
 /** Point in the frame of a car to the world. */
 export const place = (c, l, out) => { const k = Math.cos(c.yaw), s = Math.sin(c.yaw); return out.set(c.x + l[0] * k + l[2] * s, c.y + l[1], c.z - l[0] * s + l[2] * k); };
+/** How much higher a small player stands in the back, so that everybody looks out over the edge: on a crate. */
+export const liftOf = () => (1 - grow.s) * 1.62;
+/** How far behind the turret its gunner stands; small arms need to be closer. */
+const backOf = (U) => U.back - Math.min(1, (1 - grow.s) * 5) * 0.2;
+/** The hips of whoever sits, in the frame of the car. */
+const spot = [0, 0, 0];
+function seatAt(c, i, o) {
+  const S = grow.s, w = 1 - S, K = CARS[c.kind];
+  if (K.two) { o[0] = 0; o[1] = i ? 1.0 + w * 0.6 : 1.15 + w * 0.05; o[2] = i ? 0.68 : 0.27 - w * 0.45; } else { const b = K.cab; o[0] = b[0]; o[1] = b[1] + w * 0.80; o[2] = b[2] - w * 0.35; } return o;
+}
 /** Where somebody in this seat stands or sits. The gunner walks round the turret; yaw: where they look. */
 export function sitAt(c, i, out, yaw) {
-  const K = CARS[c.kind], U = c.up && K.up; if (!U || !U.back) return place(c, K.seats[i], out); if (i !== 1) return place(c, U.seats[i] || K.seats[i], out);
-  place(c, [U.at[0], 0.72, U.at[2]], out); out.x += Math.sin(yaw) * U.back; out.z += Math.cos(yaw) * U.back; return out;
+  const K = CARS[c.kind], U = c.up && K.up, up = i || K.two ? liftOf() : 0; if (!U || !U.back || i !== 1) { place(c, U?.seats?.[i] || K.seats[i], out); out.y += up; return out; }
+  place(c, [U.at[0], 0.72, U.at[2]], out); out.y += up; const b = backOf(U); out.x += Math.sin(yaw) * b; out.z += Math.cos(yaw) * b; return out;
 }
 /** The gun that whoever sits in this seat controls, or null: the turret belongs to the first one in the back, or to the driver while nobody stands there. */
 export function mountOf(c, seat) { const U = c?.up && CARS[c.kind].up; if (!U?.mount) return null; return (U.back ? seat === 1 || (seat === 0 && !c.seats[1]) : seat === 0) ? MOUNTS[U.mount] : null; }
@@ -43,6 +54,24 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
   const list = new Map(), p = new THREE.Vector3(), q = new THREE.Vector3(), models = {}, low = quality.tier === 'low' || quality.isTouch;
   const slotOf = (c) => c.n % (CARS[c.kind].count || 1); // one model for every car that can be there
   const model = (kind, slot = 0) => (models[kind + slot] ||= loadCar(kind, low, quality.anisotropy, slot).then(async (m) => { m.group.visible = false; scene.add(m.group); if (kind === 'rs6') m.body.add(sunroof()); m.up = buildUpgrade(kind); m.body.add(m.up.group); await compile(m.group); m.up.group.visible = false; return m; }).catch((e) => { console.warn('car', e); delete models[kind + slot]; return null; }));
+
+  // ---- what small ones sit or stand on ----
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb98a55, roughness: 0.8 }), dark = new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.85 }), steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.35, metalness: 0.9 }), pad = new THREE.MeshStandardMaterial({ color: 0xd8433a, roughness: 0.7 });
+  const box = (g, m, w, h, d, x, y, z, r = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.rotation.x = r; b.castShadow = b.receiveShadow = true; g.add(b); return b; };
+  /** A child's seat; its origin is the middle of the cushion. The post reaches down to the frame. */
+  function childSeat() {
+    const g = new THREE.Group(); box(g, wood, 0.30, 0.025, 0.27, 0, -0.03, 0); box(g, pad, 0.26, 0.03, 0.23, 0, -0.005, 0); for (const x of [-0.1, 0, 0.1]) box(g, wood, 0.07, 0.24, 0.018, x, 0.13, 0.145, 0.12); box(g, dark, 0.30, 0.035, 0.024, 0, 0.22, 0.158, 0.12); box(g, dark, 0.30, 0.03, 0.024, 0, 0.06, 0.137, 0.12);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 12).translate(0, -0.5, 0), steel); post.position.y = -0.04; post.castShadow = true; g.add(post); g.userData.post = post; g.visible = false; return g;
+  }
+  /** A wooden crate of one unit high, its origin on the floor. */
+  function crate() { const g = new THREE.Group(); box(g, dark, 0.44, 0.96, 0.44, 0, 0.48, 0); for (const y of [0.1, 0.37, 0.64, 0.9]) for (const s of [-1, 1]) { box(g, wood, 0.5, 0.2, 0.02, 0, y, s * 0.235); box(g, wood, 0.02, 0.2, 0.5, s * 0.235, y, 0); } box(g, wood, 0.5, 0.03, 0.5, 0, 0.985, 0); g.visible = false; return g; }
+  const props = (m, i, make) => { const l = m.kidProps ||= []; if (!l[i]) { l[i] = make(); m.group.add(l[i]); } return l[i]; };
+  function boost(c, K, m) {
+    const S = grow.s; if (m.kidProps) for (const g of m.kidProps) if (g) g.visible = false; if (S > 0.9 || !landed(c)) return;
+    if (K.two) { for (const i of [0, 1]) if (c.seats[i]) { const g = props(m, i, childSeat), a = seatAt(c, i, spot); g.visible = true; g.position.set(a[0], a[1] - 0.085 * S - 0.02, a[2] + 0.02); g.scale.setScalar(0.55 + 0.5 * S); g.userData.post.scale.y = Math.max(0.05, (g.position.y - (i ? 0.62 : 0.5)) / g.scale.y); } return; }
+    if (c.kind !== 'pickup') return; const l = liftOf(); for (const i of [1, 2, 3]) if (c.seats[i] && !(c.up && i === 1)) { const a = c.up && K.up.seats[i] || K.seats[i], g = props(m, i, crate); g.visible = true; g.position.set(a[0], a[1], a[2]); g.scale.set(1, l, 1); }
+    if (c.up && c.seats[1]) { const g = props(m, 1, crate), y = aimOf(c)?.yaw ?? c.yaw, r = y - c.yaw, U = K.up; g.visible = true; g.position.set(clamp(U.at[0] + Math.sin(r) * backOf(U), -0.5, 0.5), 0.70, Math.min(2.05, U.at[2] + Math.cos(r) * backOf(U))); g.scale.set(0.8, l, 0.8); }
+  }
 
   function sunroof() { // the hole the passengers stand in
     const g = new THREE.Group(), hole = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.012, 1.15), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 })), frame = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.35 });
@@ -127,6 +156,7 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
           const lat = c.v * c.v / K.base * Math.tan(c.steer); o.lean += (clamp(lat * K.ride * 0.16, -0.07, 0.07) - o.lean) * ease(6, dt); o.dive += (clamp(acc * K.ride * 0.09, -0.05, 0.04) - o.dive) * ease(5, dt);
         m.body.rotation.set(o.dive, 0, o.lean); m.body.position.y = -Math.abs(o.dive) * 0.15 + (c.v && c.hp > 0 ? Math.sin(time * 31) * 0.0012 : 0); }
         o.spin = (o.spin - c.v * dt / m.axle.R) % (Math.PI * 20000); if (m.turn) m.turn(c.steer * 0.9); for (const w of m.wheels) { w.spin.rotation.x = w.x < 0 ? -o.spin : o.spin * (w.k || 1); if (w.front) w.turn.rotation.y = -c.steer; }
+        boost(c, K, m);
         const up = m.up; if (up) {
           up.group.visible = !!c.up; o.kick *= Math.exp(-14 * dt);
           if (c.up && up.head) {
@@ -158,12 +188,13 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
     },
     /** It fired: recoil, and an empty tube. */
     fired(c) { const o = local(c); o.kick = 1; o.shots++; o.tube = 0; },
-    /** Where the body of a rider goes: { q turn of the bike, hips, hands [left, right], feet [left, right], driver }, in the world. null without a picture or on something else than a bike. */
+    /** Where the body of a rider goes: { q turn of the car, hips, hands [left, right], lean, driver, cab }, in the world. Small ones get a seat of their own, high enough to look out and close enough to steer. null: no picture, or somebody who stands. */
     rider(c, i, out) {
-      const o = list.get(c.n), m = o?.m; if (!m || !o.K.two || !landed(c)) return null; const g = m.group; g.updateMatrixWorld(true);
-      out.q ||= new THREE.Quaternion(); out.hips ||= new THREE.Vector3(); out.hands ||= [new THREE.Vector3(), new THREE.Vector3()]; out.feet ||= [new THREE.Vector3(), new THREE.Vector3()]; out.driver = i === 0; out.yaw = c.yaw; out.q.copy(g.quaternion);
-      out.hips.set(0, i ? 0.965 : 1.085, i ? 0.66 : 0.24).applyMatrix4(g.matrixWorld); const fork = m.fork.matrixWorld;
-      for (const k of [0, 1]) { const s = k ? 1 : -1; out.hands[k].set(s * 0.43, 1.215, -0.1).applyMatrix4(fork); out.feet[k].set(s * (i ? 0.2 : 0.1), i ? 0.36 : 0.56, i ? 0.5 : -0.1).applyMatrix4(g.matrixWorld); }
+      const o = list.get(c.n), m = o?.m, two = o?.K.two; if (!m || !landed(c) || (!two && (i || !o.K.cab))) return null; const g = two ? m.group : m.body; m.group.updateMatrixWorld(true); const S = grow.s, w = 1 - S;
+      out.q ||= new THREE.Quaternion(); out.hips ||= new THREE.Vector3(); out.hands ||= [new THREE.Vector3(), new THREE.Vector3()]; out.driver = i === 0; out.cab = !two; out.yaw = c.yaw; g.getWorldQuaternion(out.q); out.lean = 0;
+      const at = seatAt(c, i, spot); out.hips.set(...at).applyMatrix4(g.matrixWorld);
+      if (two) { out.lean = i ? 0 : 0.1 + 0.2 * S; const h = clamp((S - 0.43) / 0.5, 0, 1); for (const k of [0, 1]) out.hands[k].set((k ? 1 : -1) * (0.21 + 0.19 * h), 1.285, -0.13 + 0.09 * h).applyMatrix4(m.fork.matrixWorld); }
+      else for (const k of [0, 1]) out.hands[k].set(at[0] + (k ? 1 : -1) * (0.09 + 0.08 * S), at[1] + 0.33 * S, at[2] - 0.12 - 0.36 * S).applyMatrix4(g.matrixWorld);
       return out;
     },
     /** Fetches the models in the background, so that they are ready long before they are dropped. */

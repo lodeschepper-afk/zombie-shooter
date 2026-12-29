@@ -1104,7 +1104,7 @@ async function boot() {
     const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
     if (newWave) {
       audio.wave();
-      if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' en '), B.includes(3) ? 'Schiet de groene zombies op afstand kapot, ze ontploffen' : B.includes(2) ? 'Blijf bewegen, zijn raketten slaan in waar je loopt' : 'Spring over zijn schokgolf, stap opzij als hij stormt'); }
+      if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' en '), B.includes(2) || B.includes(3) ? 'Blijf bewegen, zijn raketten slaan in waar je loopt' : 'Spring over zijn schokgolf, stap opzij als hij stormt'); }
       else hud.banner(`Leeftijd ${session.wave}`, session.wave === 1 ? 'Vertrouw niemand die om hulp roept' : session.wave === 2 ? 'Kijk af en toe achter je' : `${session.total} zombies`);
       state.seenWave = session.wave; state.waveAt = state.time; keep();
     } else if (over) { birthday(session.wave + 1); const S = stageOf(session.wave + 1); if (S !== STAGE && !leavingFor) { leavingFor = S; leaveAt = 7.5; ferry = { first: session.isHost, seat: net.seat, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score }; } }
@@ -1188,7 +1188,7 @@ async function boot() {
       const o = avatarArgs;
       o.name = m.name; o.color = m.color; o.face = m.face; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
       o.vx = m.vx; o.vz = m.vz; o.weapon = weapon.defs[m.weapon] ? m.weapon : 'rifle'; o.ads = m.ads; o.alive = m.alive; o.down = !m.alive;
-      m.sits = m.gun = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = sitAt(c, i, m.place ||= new THREE.Vector3(), m.yaw); m.gun = mountOf(c, i); m.car = c; o.hide = i === 0 && !CARS[c.kind].open; o.mate = ridden?.car === c; o.rider = cars.rider(c, i, m.rider ||= {}); } }
+      m.sits = m.gun = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = sitAt(c, i, m.place ||= new THREE.Vector3(), m.yaw); m.gun = mountOf(c, i); m.car = c; o.hide = i === 0 && !CARS[c.kind].open; o.mate = ridden?.car === c; o.rider = cars.rider(c, i, m.rider ||= {}); if (o.rider?.cab) o.hide = false; } }
       o.seat = m.sits; o.bare = !!m.gun; if (!m.sits) { o.hide = o.mate = false; o.rider = null; }
       avatars.set(m.id, o);
       const pace = Math.hypot(m.vx, m.vz); if (m.alive && !m.sits && !m.climb && pace > 1 && state.mode !== 'menu') { // the feet of the others

@@ -29,8 +29,8 @@ export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
 const BOSSES = ['De Sloper', 'De Maaier', 'De Raketman', 'Boss Baby'];
 export const bossName = kind => bossTitle(kind, BOSSES[kind] || BOSSES[0]);
-/** Which bosses come in a boss wave, by kind: 0 stones, 1 minigun, 2 rockets, 3 the Boss Baby. One at wave 5, from wave 10 two. */
-const PAIRS = [[3, 0], [2, 0], [3, 2], [1, 0], [2, 1]];
+/** Which bosses come in a boss wave, by kind: 0 stones, 1 minigun, 2 rockets, 3 the Boss Baby. One at 5, 10 (the ice-cream man) and 15 (the Boss Baby), from 20 two. */
+const PAIRS = [[0], [3], [2, 0], [3, 2], [1, 0], [2, 1]];
 export const bossKinds = w => (!isBossWave(w) ? [] : w < 10 ? [0] : PAIRS[(w / 5 - 2) % PAIRS.length]);
 /** The easy first waves are skipped: wave 1 is about what wave 3 used to be, and from there it climbs faster. */
 const old = w => (w < 1 ? 0 : 2 + w * 1.2);
@@ -47,7 +47,7 @@ const SQUAD = 3, most = 96, BOSS_HP = 5200, BRUTE_HP = 480;
 export const difficultyOf = w => 1.7 * (1 - Math.exp(-Math.max(0, old(w) - 1) / 9)); // speed, reactions and part of the damage
 export const toughOf = w => 1 + Math.max(0, old(w) - 5) * 0.05; // health
 export const angerOf = w => 1 + Math.max(0, old(w) - 8) * 0.035; // damage
-const bossesIn = w => bossKinds(w).length, bossHp = w => BOSS_HP * (0.5 + 0.3 * (w / 5 - 1)) * (w >= 10 ? 0.68 : 1);
+const bossesIn = w => bossKinds(w).length, bossHp = w => BOSS_HP * (0.5 + 0.3 * (w / 5 - 1)) * (bossesIn(w) > 1 ? 0.68 : 1);
 const plans = [null];
 /** What comes in wave w for one player: { count, brutes, bosses, hp of one boss, total health of them all }. After a boss wave extra brutes make up for the boss. */
 export function planOf(w, team = 1) {
@@ -159,14 +159,14 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     for (const c of s.cars) c.hp = 100; carIn = 3.5; packIn = 7; // everything repaired, and maybe a new car on its way
     s.left = s.total = s.toSpawn + s.bossQueue; gunners = Math.max(1, Math.round(s.toSpawn * gunShare()));
   }
-  const plannedBosses = () => bossKinds(s.wave).length, baby = () => zombies.list.some(z => z.alive && z.type === 'boss' && z.kind === 3);
+  const plannedBosses = () => bossKinds(s.wave).length;
   function spawnBoss() {
     const hp = Math.min(1e5, Math.round(planOf(s.wave, crew()).hp / 10) * 10);
     zArgs.difficulty = difficulty(); if (!zombies.spawn('boss', 1, zArgs, hp, bossKinds(s.wave)[plannedBosses() - s.bossQueue] || 0)) { bossIn = 1; return; }
     const z = zombies.list[zombies.list.length - 1]; s.bosses.push({ id: z.id, hp, max: hp }); s.bossQueue--; bossIn = 12;
   }
   /** The boss roars for help. */
-  s.call = () => { if (!host() || s.phase !== PHASE.play || !s.inWave) return; const n = zombies.alive + SQUAD <= Math.min(waveCap(), 9 + teamSize() * 2) ? baby() ? zombies.spawn('bomber', SQUAD, zArgs) || 0 : squad(Math.random() < 0.4 ? 'runner' : 'walker', SQUAD) : 0; s.total = Math.min(99, s.total + n); };
+  s.call = () => { if (!host() || s.phase !== PHASE.play || !s.inWave) return; const n = zombies.alive + SQUAD <= Math.min(waveCap(), 9 + teamSize() * 2) ? squad(Math.random() < 0.4 ? 'runner' : 'walker', SQUAD) : 0; s.total = Math.min(99, s.total + n); };
   const waveCap = () => (online() ? Math.min(16, zombies.cap) : zombies.cap); // a low-tier client can show 17
   /** For tests: starts wave n at once. */
   function debugWave(n) { if (!host() || s.phase !== PHASE.play) return false; for (const z of [...zombies.list]) if (z.alive) z.free(); s.wave = Math.max(0, n - 1); startWave(); return true; }
@@ -181,7 +181,6 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   function pickType() {
     const w = s.wave, r = Math.random();
     if (Math.random() < brutes / Math.max(1, Math.ceil(s.toSpawn / SQUAD))) return 'brute';
-    if (baby() && r < 0.55) return 'bomber'; // swollen ones that run at you and burst
     if (r > 1 - Math.min(0.5, 0.1 + old(w) * 0.05)) return 'runner';
     return 'walker';
   }
@@ -201,7 +200,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       if (deceiverWait <= 0 && !deceiverAlive()) { n = zombies.spawn('deceiver', 1, zArgs) || 0; deceiverWait = 18; }
       if (!n) { // One leader of a special type, or a plain squad of three.
         const t = pickType(), size = Math.min(s.toSpawn, SQUAD);
-        n = t === 'brute' ? zombies.spawn(t, 1, zArgs) || 0 : t === 'bomber' ? zombies.spawn(t, size, zArgs) || 0 : squad(t, size); if (t === 'brute' && n) brutes--;
+        n = t === 'brute' ? zombies.spawn(t, 1, zArgs) || 0 : squad(t, size); if (t === 'brute' && n) brutes--;
         if (t === 'brute' && size > 1) n += squad('walker', size - 1);
       }
       s.toSpawn = Math.max(0, s.toSpawn - n);

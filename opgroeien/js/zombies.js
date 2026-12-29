@@ -36,7 +36,7 @@ export const TYPES = {
   stalker: { hp: 170, points: 500, name: 'De Stille', speed: [7.2, 7.8], dmg: 24, door: 12, reach: 1.7, atk: 0.62, models: ['stalker'] },
   boss: { hp: 5200, points: 2500, name: 'Baas', speed: [2.1, 2.3], dmg: 26, door: 95, reach: 2.5, atk: 1.35, models: ['brute'] },
 };
-TYPES.bomber = { hp: 95, points: 200, name: 'Knalzombie', speed: [4.7, 5.5], dmg: 46, door: 20, reach: 2.1, atk: 1.5, models: ['bomber'] };
+TYPES.bomber = { hp: 95, points: 200, name: 'Knalzombie', speed: [4.7, 5.5], dmg: 46, door: 20, reach: 2.1, atk: 1.5, models: ['tee'] };
 const TYPE_LIST = ['walker', 'runner', 'brute', 'deceiver', 'shooter', 'boss', 'stalker', 'bomber'];
 /** The bosses, by kind: 0 throws concrete, 1 sprays with a minigun, 2 fires rockets, 3 is the Boss Baby. */
 const KINDS = [{ model: 'brute', scale: 1.62, girth: 1.9, speed: 1 }, { model: 'brute', scale: 1.55, girth: 1.8, speed: 1.15, gun: 'minigun', big: 1.45 }, { model: 'brute', scale: 1.58, girth: 1.8, speed: 1.05, gun: 'rpg', big: 1.35 }, { model: 'baby', scale: 2.05, girth: 1.8, speed: 1.75, gun: 'rpg', big: 1.45 }];
@@ -388,7 +388,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     mouth.set(0, eye.y - 0.077, eye.z); const lip = (x) => { let z = 0; for (let i = 0; i < a.position.count; i++) if (a.mat3v.getY(i) > 0.5 && Math.abs(a.position.getY(i) - mouth.y) < 0.016 && Math.abs(a.position.getX(i) - x) < 0.009) z = Math.max(z, a.position.getZ(i)); return z; };
     M.face = { eye, mouth, lip, arch: new THREE.Vector2(lip(0), (lip(0) - lip(0.036)) / 0.036 ** 2) }; const m = makeMaterial(M, [1, 1, 1], false, M.face); M.mats = [m, m, m]; }
   models.brute.boss2 = [models.brute.boss, makeMaterial(models.brute, [0.24, 0.32, 0.17], [0.5, 0.72, 0.3]), makeMaterial(models.brute, [0.7, 0.33, 0.08], [1.5, 0.5, 0.17])];
-  await Promise.all([['baby', 'brute', BABY], ['bomber', 'tee', SWOLLEN]].map(async ([n, from, size]) => { const M = models[n] = await loadModel(n, tier === 'low', tex, from, size); M.maps = models[from].maps; const m = makeMaterial(M, [1, 1, 1], false, null, n); M.mats = [m, m, m]; }));
+  await Promise.all([['baby', 'brute', BABY]].map(async ([n, from, size]) => { const M = models[n] = await loadModel(n, tier === 'low', tex, from, size); M.maps = models[from].maps; const m = makeMaterial(M, [1, 1, 1], false, null, n); M.mats = [m, m, m]; }));
   const nav = new Nav(world);
 
   const list = [], pool = [], api = {};
@@ -1135,7 +1135,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     if (!on) { reset(); for (const z of pool) z.mesh.frustumCulled = true; return; }
     const s = world.playerStart.pos; let i = 0; for (const n of MODELS) { const M = models[n], z = pool[i]; if (!z) break; z.init(1000 + i, 'walker', s.x + (i - 2.5) * 0.8, s.z - 4, 0); z.M = M; z.lod = -1; z.setLod(0); z.mesh.material = M.mats[0]; z.mesh.frustumCulled = false; z.animate(0.016); list.push(z); i++; }
     { const z = pool[i++]; if (z) { z.init(1000 + i, 'stalker', s.x - 3, s.z - 6, 0); z.mesh.frustumCulled = false; z.animate(0.016); list.push(z); } }
-    for (let k = 0; k < 5; k++) { const z = pool[i++]; if (z) { z.init(1000 + i, k > 3 ? 'bomber' : 'boss', s.x + 1 + k * 1.6, s.z - 7, 0, k); z.mesh.frustumCulled = false; if (k < 4) z.state = S_THROW; z.stateT = 0.6; z.animate(0.016); list.push(z); } }
+    for (let k = 0; k < 4; k++) { const z = pool[i++]; if (z) { z.init(1000 + i, 'boss', s.x + 1 + k * 1.6, s.z - 7, 0, k); z.mesh.frustumCulled = false; if (k < 4) z.state = S_THROW; z.stateT = 0.6; z.animate(0.016); list.push(z); } }
   }
 
     /** Health of a boss as the world state has it: for the bar, and for whoever becomes the host. */
