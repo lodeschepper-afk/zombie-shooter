@@ -142,14 +142,15 @@ function bladeClump(blades, spread, hMin, hMax, w, segs, bend) {
 }
 
 /** green: [r, g, b] over the dry colour of the blades. */
-export function createGrass(scene, tex, quality, heightAt, dens, extra, green = [1, 1, 1], share = 1) {
+const amountNear = (q) => (q.grass ?? 1) < 0.5;
+export function createGrass(scene, tex, quality, heightAt, dens, extra, green = [1, 1, 1], share = 1, C = 16, skip = null, near2 = amountNear(quality)) {
   const time = { value: 0 }, amount = quality.grass ?? 1; if (amount <= 0) return time;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
   mat.onBeforeCompile = (s) => {
     s.uniforms.uT = time; s.uniforms.noiseT = { value: tex.noise };
     s.vertexShader = `attribute float sway; uniform float uT; uniform sampler2D noiseT; varying float vH;\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
  vec3 rt = instanceMatrix[3].xyz; float gust = textureLod(noiseT, rt.xz * 0.02 - vec2(uT * 0.045, uT * 0.02), 0.0).r;
- float far = smoothstep(${amount < 0.5 ? '26.0, 40.0' : '48.0, 68.0'}, distance(rt.xz, cameraPosition.xz));
+ float far = smoothstep(${near2 ? '26.0, 40.0' : '48.0, 68.0'}, distance(rt.xz, cameraPosition.xz));
  vec3 wv = vec3(-0.8, 0.0, -0.35) * (gust * gust * 1.6) + vec3(sin(uT * 3.1 + rt.x * 2.0 + rt.z), 0.0, cos(uT * 2.6 + rt.z * 2.3)) * 0.10;
  transformed += (wv * sway) * mat3(instanceMatrix) / max(dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), 0.01);
  transformed *= 1.0 - far; vH = sway;`);
@@ -163,11 +164,11 @@ export function createGrass(scene, tex, quality, heightAt, dens, extra, green = 
  reflectedLight.indirectDiffuse *= 0.75;`);
   };
   const near = [bladeClump(amount > 0.5 ? 13 : 9, 0.2, 0.14, 0.42, 0.011, 2, 0.8), bladeClump(amount > 0.5 ? 20 : 12, 0.12, 0.3, 0.78, 0.012, 3, 0.75), bladeClump(amount > 0.5 ? 60 : 30, 0.2, 0.25, 0.62, 0.009, 2, 1.7)];
-  const C = 16, cells = new Map(), want = Math.round(52000 * amount * share), o = new THREE.Object3D(), c = new THREE.Color();
+  const cells = new Map(), want = Math.round(52000 * amount * share), o = new THREE.Object3D(), c = new THREE.Color();
   const put = (x, z, type, sc) => { const k = type + '|' + Math.floor(x / C) + '|' + Math.floor(z / C); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([x, z, sc]); };
   for (let i = 0, tries = 0; i < want && tries < want * 12; tries++) {
     const x = rr(-88, 88), z = rr(-94, 94), d = dens[Math.floor((z + MH) / (2 * MH) * MS) * MS + Math.floor((x + MH) / (2 * MH) * MS)];
-    if (rnd() > d * d * 1.1 + 0.012) continue;
+    if (rnd() > d * d * 1.1 + 0.012 || skip?.(x, z)) continue;
     const r = rnd(); put(x, z, r < 0.78 ? 0 : r < 0.965 ? 1 : 2, rr(0.65, 1.3) * (0.7 + 0.45 * d)); i++;
   }
   for (const [x, z, n, s] of extra) for (let i = 0; i < Math.ceil(n * Math.max(amount, 0.4)); i++) put(x + rr(-s, s), z + rr(-s, s), rnd() < 0.6 ? 0 : 1, rr(0.6, 1.25));
@@ -175,7 +176,7 @@ export function createGrass(scene, tex, quality, heightAt, dens, extra, green = 
     const m = new THREE.InstancedMesh(near[+k[0]], mat, list.length); let my = 0;
     list.forEach(([x, z, s], i) => { o.position.set(x, heightAt(x, z) - 0.02, z); my += o.position.y; o.rotation.set(0, rnd() * 6.283, 0); o.scale.set(s, s * rr(0.8, 1.2), s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); const t = rr(0.75, 1.15); m.setColorAt(i, c.setRGB(t * green[0], t * rr(0.95, 1.04) * green[1], t * rr(0.85, 1.05) * green[2])); });
     m.boundingSphere = new THREE.Sphere(new THREE.Vector3((+k.split('|')[1] + 0.5) * C, my / list.length, (+k.split('|')[2] + 0.5) * C), C * 0.72 + 2);
-    m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'grass'; m.raycast = () => {}; m.userData.far = amount < 0.5 ? 42 : 70; scene.add(m);
+    m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'grass'; m.raycast = () => {}; m.userData.far = near2 ? 42 : 70; scene.add(m);
     (time.meshes ||= []).push(m);
   }
   return time;

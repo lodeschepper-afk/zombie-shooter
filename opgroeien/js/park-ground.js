@@ -46,7 +46,7 @@ export async function createParkGround(scene, tex, quality, heightAt, shade, occ
   });
   const mask = (d) => { const t = new THREE.DataTexture(d, MS, MS); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }, mA = mask(A), mB = mask(B);
 
-  const S = quality.tier === 'low' ? 200 : 300, pos = new Float32Array((S + 1) ** 2 * 3), nor = new Float32Array(pos.length), idx = [], map = (t) => { const a = Math.abs(t); return Math.sign(t) * (a < 0.84 ? a / 0.84 * 66 : 66 + (a - 0.84) / 0.16 * 60 + ((a - 0.84) / 0.16) ** 3 * 160); };
+  const S = quality.tier === 'low' ? 160 : quality.tier === 'medium' ? 210 : 300, pos = new Float32Array((S + 1) ** 2 * 3), nor = new Float32Array(pos.length), idx = [], map = (t) => { const a = Math.abs(t); return Math.sign(t) * (a < 0.84 ? a / 0.84 * 66 : 66 + (a - 0.84) / 0.16 * 60 + ((a - 0.84) / 0.16) ** 3 * 160); };
   for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) { const x = map(i / S * 2 - 1), z = map(j / S * 2 - 1), k = (j * (S + 1) + i) * 3, e = 0.4, nx = heightAt(x - e, z) - heightAt(x + e, z), nz = heightAt(x, z - e) - heightAt(x, z + e), l = Math.hypot(nx, 2 * e, nz); pos.set([x, heightAt(x, z), z], k); nor.set([nx / l, 2 * e / l, nz / l], k); if (i < S && j < S) { const v = k / 3; idx.push(v, v + S + 1, v + 1, v + 1, v + S + 1, v + S + 2); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(idx);
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });

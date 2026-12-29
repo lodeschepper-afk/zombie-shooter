@@ -4,6 +4,7 @@ import { grow } from './grow.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fetchBinary, asset } from './bin.js';
+import { LOOK, uniformsOf, hatOf, thrown, GLSL_VERTEX, GLSL_HEAD, GLSL_BODY } from './outfits.js';
 
 const DIR = './assets/zombies/';
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, PI = Math.PI, TAU = PI * 2;
@@ -312,14 +313,16 @@ async function loadModel(name, low, tex, from = null, size = null) {
   };
 }
 const GLSL_V = 'attribute vec4 mat3v;varying vec4 vMat;\n';
-function makeMaterial(M, tint, boss, ghost, look = '') {
+/** Between the eyes of a body in its resting pose. */
+function eyesOf(M) { if (M.eye) return M.eye; const a = M.lods[0].attributes, e = new V3(); let n = 0; for (let i = 0; i < a.position.count; i++) if (a.mat3v.getZ(i) > 0.5) { e.x += Math.abs(a.position.getX(i)); e.y += a.position.getY(i); e.z = Math.max(e.z, a.position.getZ(i)); n++; } e.x /= n; e.y /= n; return (M.eye = e); }
+function makeMaterial(M, tint, boss, ghost, look = '', wear = null) {
   const m = new THREE.MeshStandardMaterial({ map: M.maps.d, normalMap: M.maps.n, normalScale: new THREE.Vector2(1, -1), roughness: 1, metalness: 0, alphaTest: 0.24, side: THREE.DoubleSide, envMapIntensity: 0.9 });
   const uT = { value: new THREE.Color(...tint) }, uB = { value: 1 }; if (boss || look) m.userData.fire = uB;
   m.onBeforeCompile = (s) => {
     s.uniforms.uTint = uT; if (boss) { s.uniforms.uFire = uB; s.uniforms.uCloth = { value: new THREE.Color(...(Array.isArray(boss) ? boss : [0.62, 0.44, 0.4])) }; }
     s.vertexShader = GLSL_V + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat=mat3v;');
     s.fragmentShader = 'varying vec4 vMat;uniform vec3 uTint;\n' + s.fragmentShader
-      .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor.rgb*=mix(vec3(1.),uTint,smoothstep(.55,.95,diffuseColor.a));diffuseColor.a=1.;')
+      .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nfloat topW=smoothstep(.55,.95,diffuseColor.a);diffuseColor.rgb*=mix(vec3(1.),uTint,topW);diffuseColor.a=1.;')
       // wet patches where the skin is dark
       .replace('#include <roughnessmap_fragment>', 'float lum0=dot(diffuseColor.rgb,vec3(.333));float roughnessFactor=clamp(vMat.x+vMat.y*(lum0*.55-.1),.08,1.);')
       // light bleeding through thin skin softens the terminator
@@ -344,6 +347,10 @@ function makeMaterial(M, tint, boss, ghost, look = '') {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float sp=1.-smoothstep(.0020,.0036,length(rp.xy-uEye.xy+vec2(.001,.0)));totalEmissiveRadiance+=vMat.z*sp*vec3(5.,4.6,4.2);totalEmissiveRadiance+=diffuseColor.rgb*uFace*vec3(1.,.97,.92);`);
     }
+    if (wear) { // other clothes, see outfits.js
+      Object.assign(s.uniforms, uniformsOf(wear, M.name, eyesOf(M), M.J[THIGH[0]].y, Math.abs(M.J[FOARM[0]].x) - 0.02));
+      s.vertexShader = GLSL_VERTEX[0] + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + GLSL_VERTEX[1]); s.fragmentShader = GLSL_HEAD + s.fragmentShader.replace('float lum0=', GLSL_BODY);
+    }
     if (look) { // a baby in a romper with a nappy and bare legs, or a swollen body with something green glowing inside
       s.uniforms.uFire = uB; s.uniforms.uLeg = { value: M.J[THIGH[0]].y };
       s.vertexShader = 'varying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest=position;');
@@ -354,7 +361,7 @@ function makeMaterial(M, tint, boss, ghost, look = '') {
         totalEmissiveRadiance+=vec3(.22,1.,.05)*(vn*vn*(vMat.y*.22+belly*.95)+belly*.07)*uFire+vMat.z*vec3(1.5,6.,.4);`));
     }
   };
-  m.customProgramCacheKey = () => (look ? 'zombie1' + look : ghost ? 'zombie1g' : boss ? 'zombie1b' : 'zombie1');
+  m.customProgramCacheKey = () => (wear ? 'zombie1w' + (boss ? 'b' : '') : look ? 'zombie1' + look : ghost ? 'zombie1g' : boss ? 'zombie1b' : 'zombie1');
   return m;
 }
 
@@ -375,7 +382,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     t.anisotropy = Math.min(8, quality.anisotropy || 4); t.needsUpdate = true; step(); return t;
   };
   const models = {};
-  await Promise.all(MODELS.map(async (n) => { const M = models[n] = await loadModel(n, tier === 'low', tex); M.mats = TINTS[n].map((t) => makeMaterial(M, t)); if (n === 'brute') M.boss = makeMaterial(M, [0.5, 0.2, 0.16], true); step(); }));
+  await Promise.all(MODELS.map(async (n) => { const M = models[n] = await loadModel(n, tier === 'low', tex); M.mats = LOOK ? LOOK[n].map((o) => makeMaterial(M, [1, 1, 1], false, null, '', o)) : TINTS[n].map((t) => makeMaterial(M, t)); if (n === 'brute') M.boss = LOOK ? makeMaterial(M, [1, 1, 1], [1, 1, 1], null, '', LOOK.boss[0]) : makeMaterial(M, [0.5, 0.2, 0.16], true); step(); }));
   { const M = models.stalker = await loadModel('stalker', tier === 'low', tex, 'suit'); M.maps = models.suit.maps;
     const a = M.lods[0].attributes, eye = new V3(), mouth = new V3(0, 0, -9); let n = 0; for (let i = 0; i < a.position.count; i++) if (a.mat3v.getZ(i) > 0.5) { eye.x += Math.abs(a.position.getX(i)); eye.y += a.position.getY(i); eye.z = Math.max(eye.z, a.position.getZ(i)); n++; } eye.x /= n; eye.y /= n;
     mouth.set(0, eye.y - 0.077, eye.z); const lip = (x) => { let z = 0; for (let i = 0; i < a.position.count; i++) if (a.mat3v.getY(i) > 0.5 && Math.abs(a.position.getY(i) - mouth.y) < 0.016 && Math.abs(a.position.getX(i) - x) < 0.009) z = Math.max(z, a.position.getZ(i)); return z; };
@@ -390,7 +397,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
   const inHouse = (x, z, m = 0.6) => { for (const h of world.safehouses || []) { v6.set(x, h.center.y, z); if (h.contains(v6, m)) return true; } return false; };
   const eyeLos = (a, b) => world.lineOfSight(a, b);
   const rockGeo = new THREE.IcosahedronGeometry(0.42, 1); { const p = rockGeo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.78 + 0.4 * hash(Math.round(x * 40) + Math.round(y * 40) * 7 + Math.round(z * 40) * 13); p.setXYZ(i, x * k * 1.15, y * k * 0.85, z * k); } rockGeo.computeVertexNormals(); }
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d8982, roughness: 0.95, flatShading: true }), rocks = [];
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d8982, roughness: 0.95, flatShading: true }), rocks = [], [stoneGeo, stoneMat] = thrown ? thrown() : [rockGeo, rockMat];
   const flameGeo = new THREE.ConeGeometry(0.05, 0.7, 14, 1, true).rotateX(PI / 2).translate(0, 0, 0.55), flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 2.1, 0.6), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const footOf = (p) => p.pos.y - 1.66 * grow.s;
 
@@ -424,7 +431,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       this.seed = h(12) * 40; const boss = type === 'boss'; this.width = b || boss ? 1.25 : 1; this.girth = boss ? K.girth : type === 'bomber' ? 1.5 : this.width; if (type === 'bomber') this.width = 1.5; else if (this.kind === 3) this.width = 1.05;
       if (boss) { this.scale = K.scale; this.mesh.material = this.kind === 3 ? M.mats[0] : M.boss2[this.kind]; this.lean = 0.22; this.limp = 0.12; this.tilt *= 0.3; this.variant = 0; }
       this.on = this.lad = this.ring = null; this.ladHurt = 0; this.fallFrom = -1e9; this.fallBy = null; this.flank = h(18) * 2 - 1; this.diff = 0; this.barred = false; this.phase = 0; this.done = false; this.rush = 0; this.wL = this.pOv = this.pDn = this.pKn = this.pCh = 0; this.said = 0; this.farT = 0;
-      this.cdSlam = 1.5; this.cdRush = 5; this.cdThrow = 3; this.cdCall = 9; this.salvo = 1; this.sprayT = 0; this.blown = false; if (this.dummy) this.dummy.visible = false;
+      this.cdSlam = 1.5; this.cdRush = 5; this.cdThrow = 3; this.cdCall = 9; this.salvo = 1; this.sprayT = 0; this.blown = false; if (this.dummy) this.dummy.visible = false; this.wearHat(LOOK?.hats[boss ? 'boss' + this.kind : type]);
       this.grip = null; this.maw = 0; this.watch = 0; this.watched = false; this.scared = false; this.ghost = type === 'stalker'; if (this.ghost) { this.limp = 0; this.lean = 0.1; this.side = 0; this.tilt = (h(8) < 0.5 ? -1 : 1) * 0.42; this.reachL = this.reachR = 0; }
       this.maxHp = this.hp = T.hp; this.human = type === 'deceiver' ? 1 : 0; this.state = type === 'deceiver' || this.ghost ? S_ACT : S_CHASE; this.stateT = 0; this.crawl = 0; this.wCrawl = 0; this.limbHurt = 0;
       this.ph = h(13); this.reach = 0; this.wWave = 0; this.wCall = 0; this.runW = 0; this.atk = -1; this.atkN = 0; this.atkDur = T.atk; this.hit = false; this.cool = rnd(0.2, 0.6); this.flinchN = 0;
@@ -445,8 +452,11 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       o.matrixAutoUpdate = true; o.name = 'zombie-gun'; scene.add(o); return (this.guns[id] = o);
     }
     muzzle(out) { return out.copy(this.gun ? this.gun.userData.muzzle : v1.set(0, 0, 0)).multiplyScalar(this.K?.big || 1).applyQuaternion(this.gunQ).add(this.gunP); }
-    free() { if (this.dummy) this.dummy.visible = false; this.busy = this.alive = false; this.mesh.visible = false; if (this.rock) this.rock.visible = false; if (this.gun) this.gun.visible = false; const i = list.indexOf(this); if (i >= 0) list.splice(i, 1); }
+    free() { if (this.hat) this.hat.visible = false; if (this.dummy) this.dummy.visible = false; this.busy = this.alive = false; this.mesh.visible = false; if (this.rock) this.rock.visible = false; if (this.gun) this.gun.visible = false; const i = list.indexOf(this); if (i >= 0) list.splice(i, 1); }
 
+    /** Something on the head, or nothing. */
+    wearHat(id) { if (this.hat) this.hat.visible = false; this.hat = null; if (!id) return; const h = (this.hats ||= {})[id] ||= hatOf(id); if (!h.parent) scene.add(h); this.hat = h; h.visible = true; }
+    placeHat() { const M = this.M, e = eyesOf(M), h = this.hat; h.position.set(0, e.y + 0.085, e.z - 0.085).sub(M.J[HEAD]).applyQuaternion(this.wq[HEAD]).add(this.wp[HEAD]).multiplyScalar(this.scale).add(this.pos); h.quaternion.copy(this.wq[HEAD]); h.scale.setScalar(this.scale); }
     /** The dummy in the baby's mouth. */
     pacify(on) {
       let d = this.dummy; if (!d) { if (!on) return; d = this.dummy = new THREE.Group(); d.name = 'dummy'; const a = new THREE.MeshStandardMaterial({ color: 0x2f7fd0, roughness: 0.35 }), b = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.4 }); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 24).rotateX(PI / 2).scale(1.25, 0.85, 1), a), k = new THREE.Mesh(new THREE.SphereGeometry(0.024, 16, 12), b), r = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.007, 10, 24), a); k.position.z = 0.012; r.position.set(0, -0.012, 0.03); r.rotation.x = 0.5; for (const m of [s, k, r]) { m.castShadow = true; d.add(m); } scene.add(d); }
@@ -566,7 +576,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     /** The chunk of concrete it lifts before a throw. */
     holdRock() {
       const show = this.alive && this.state === S_THROW && this.stateT > 0.3 && this.stateT < THROW.at; if (!show && !this.rock) return;
-      const m = this.rock ||= new THREE.Mesh(rockGeo, rockMat); if (!m.parent) { m.castShadow = true; scene.add(m); } m.visible = show; if (!show) return;
+      const m = this.rock ||= new THREE.Mesh(stoneGeo, stoneMat); if (!m.parent) { m.castShadow = true; scene.add(m); } m.visible = show; if (!show) return;
       m.position.addVectors(this.wp[HAND[0]], this.wp[HAND[1]]).multiplyScalar(0.5 * this.scale).add(this.pos); m.position.y += 0.25; m.rotation.set(this.seed, this.yaw, 0.4);
     }
     dropGun(dt) { // falls beside the body and lies flat
@@ -577,6 +587,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
       G.position.copy(this.gunP); G.quaternion.copy(this.gunQ);
     }
     flush() { // bone matrices: T(p) R T(-rest)
+      if (this.hat) this.placeHat();
       const m = this.skeleton.boneMatrices, J = this.M.J;
       for (let i = 0, o = 0; i < NB; i++, o += 16) {
         const q = this.wq[i], p = this.wp[i], j = J[i], x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z, xx = q.x * x2, xy = q.x * y2, xz = q.x * z2, yy = q.y * y2, yz = q.y * z2, zz = q.z * z2, wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
@@ -1091,7 +1102,7 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
   const arc = (o, t, out) => o.k ? out.set(lerp(o.fx, o.tx, t / o.t), lerp(o.fy, o.ty, t / o.t), lerp(o.fz, o.tz, t / o.t)) : out.set(lerp(o.fx, o.tx, t / o.t), o.fy + ((o.ty - o.fy) / o.t + 0.5 * ROCK_G * o.t) * t - 0.5 * ROCK_G * t * t, lerp(o.fz, o.tz, t / o.t));
   /** A chunk in flight, the same on every machine; only the host lets it hurt. */
   function throwRock(f, p, t, e, z = null, k = 0) {
-    let r = rocks.find((q) => !q.on && !!q.rocket === !!k); if (!r) { if (rocks.length > 11) return; r = { rocket: !!k, mesh: k ? weaponModel?.('rocket') || new THREE.Group() : new THREE.Mesh(rockGeo, rockMat) }; rocks.push(r); if (k) { r.mesh.scale.setScalar(2); r.mesh.add(new THREE.Mesh(flameGeo, flameMat)); } r.mesh.castShadow = true; scene.add(r.mesh); }
+    let r = rocks.find((q) => !q.on && !!q.rocket === !!k); if (!r) { if (rocks.length > 11) return; r = { rocket: !!k, mesh: k ? weaponModel?.('rocket') || new THREE.Group() : new THREE.Mesh(stoneGeo, stoneMat) }; rocks.push(r); if (k) { r.mesh.scale.setScalar(2); r.mesh.add(new THREE.Mesh(flameGeo, flameMat)); } r.mesh.castShadow = true; scene.add(r.mesh); }
     if (k) { v5.set(p[0] - f[0], p[1] - f[1], p[2] - f[2]).normalize(); r.mesh.quaternion.setFromUnitVectors(v6.set(0, 0, -1), v5); r.way = (r.way || new V3()).copy(v5); r.puff = 0; hooks.onLaunch?.(v6.fromArray(f)); }
     Object.assign(r, { on: true, k, fx: f[0], fy: f[1], fz: f[2], tx: p[0], ty: p[1], tz: p[2], t, e, at: 0, z, hit: new Set(), down: false }); arc(r, 0, r.mesh.position); r.mesh.visible = true;
   }
@@ -1147,7 +1158,8 @@ export async function createZombies({ scene, world, quality = {}, weaponModel = 
     z.setLod(0); z.mesh.visible = true; z.mesh.castShadow = false; z.mesh.matrixWorldNeedsUpdate = true;
   }
   function setBoss(id, hp, max) { const z = find(id); if (z && z.alive && z.type === 'boss') { z.maxHp = max; z.hp = Math.min(hp, max); z.phase = hp < max * 0.33 ? 2 : hp < max * 0.66 ? 1 : 0; } }
-  Object.assign(api, { grab, face, throwRock, crush, setBoss, list, cap, types: TYPES, spawn, raycast, damage, find, setAuthority, update, snapshot, applySnapshot, reset, prewarm, nav, models, pool, S_AIM, eye: null, get now() { return now; }, debugAdd: add, tickNow: (dt) => { now += dt; } });
+  const pose = (id, type, x, z, yaw) => { const q = pool.find((o) => !o.busy); q.init(id, type, x, z, yaw); list.push(q); return q; }; // for pictures
+  Object.assign(api, { pose, grab, face, throwRock, crush, setBoss, list, cap, types: TYPES, spawn, raycast, damage, find, setAuthority, update, snapshot, applySnapshot, reset, prewarm, nav, models, pool, S_AIM, eye: null, get now() { return now; }, debugAdd: add, tickNow: (dt) => { now += dt; } });
   Object.defineProperty(api, 'alive', { get: countAlive });
   onProgress(1);
   return api;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { fetchBinary } from './bin.js';
 import { grow, kindAt } from './grow.js';
 import { STAGE } from './stage.js';
+import { readFace, weights, greyAt, SKINS, HAIRS, EYES } from './face.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, LIB = {}, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
 const UP = { spine: 'hips', spine2: 'spine', chest: 'spine2', neck: 'chest', head: 'neck', jaw: 'head' }; for (const s of 'LR') Object.assign(UP, { ['clav.' + s]: 'chest', ['uparm.' + s]: 'clav.' + s, ['foarm.' + s]: 'uparm.' + s, ['hand.' + s]: 'foarm.' + s, ['fingers.' + s]: 'hand.' + s, ['thigh.' + s]: 'hips', ['shin.' + s]: 'thigh.' + s, ['foot.' + s]: 'shin.' + s });
@@ -20,14 +21,32 @@ export function needKid(n) {
     const hl = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), at = (T, k) => new T(buf.slice(4 + hl + h.segs[k][0], 4 + hl + h.segs[k][0] + h.segs[k][1] * T.BYTES_PER_ELEMENT));
     const p = at(Uint16Array, 'pos'), no = at(Int8Array, 'nor'), N = h.nv, pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), k = new Float32Array(N * 2); for (let i = 0; i < N; i++) { for (let c = 0; c < 3; c++) { pos[i * 3 + c] = h.lo[c] + (p[i * 4 + c] / 65535) * (h.hi[c] - h.lo[c]); nor[i * 3 + c] = no[i * 4 + c] / 127; } k[i * 2] = p[i * 4 + 3]; k[i * 2 + 1] = no[i * 4 + 3] / 127; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aK', new THREE.BufferAttribute(k, 2)); g.setAttribute('uv', new THREE.BufferAttribute(at(Uint16Array, 'uv'), 2, true)); g.setAttribute('skinIndex', new THREE.BufferAttribute(at(Uint8Array, 'jn'), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(at(Uint8Array, 'wt'), 4, true)); g.setIndex(new THREE.BufferAttribute(at(Uint16Array, quality.tier === 'low' ? 'i1' : 'i0'), 1));
-    for (const t of [map, nm]) { t.flipY = false; t.anisotropy = 4; } map.colorSpace = THREE.SRGBColorSpace; LIB[n] = { g, map, nm, J: Object.fromEntries(h.bones.map((b, i) => [b, new V3(...h.joints[i])])), bones: h.bones, ends: h.ends, height: h.height };
+    for (const t of [map, nm]) { t.flipY = false; t.anisotropy = 4; } map.colorSpace = THREE.SRGBColorSpace; LIB[n] = { hot: at(Uint16Array, 'hot'), dm: at(Int8Array, 'dm'), sc: h.sc, g, map, nm, J: Object.fromEntries(h.bones.map((b, i) => [b, new V3(...h.joints[i])])), bones: h.bones, ends: h.ends, height: h.height };
   })();
 }
-function material(L, tint) {
+const HAIR = new Map(), HMAP = {};
+/** A hairstyle on the head of this body, fetched when somebody wears it. */
+function needHair(n, s) {
+  const key = n + s; if (!HAIR.has(key)) HAIR.set(key, (async () => {
+    HMAP[s] ||= tl.loadAsync(`./assets/kids/haar${s}.webp`).then((t) => { t.flipY = false; t.anisotropy = 4; return t; }); const [buf, map] = await Promise.all([fetchBinary(`./assets/kids/${n}_h${s}.json`), HMAP[s]]);
+    const hl = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), at = (T, k) => new T(buf.slice(4 + hl + h.segs[k][0], 4 + hl + h.segs[k][0] + h.segs[k][1] * T.BYTES_PER_ELEMENT)), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(at(Float32Array, 'pos'), 3)); g.setAttribute('normal', new THREE.BufferAttribute(at(Int8Array, 'nor'), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(at(Float32Array, 'uv'), 2)); g.setAttribute('skinIndex', new THREE.BufferAttribute(at(Uint8Array, 'jn'), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(at(Uint8Array, 'wt'), 4, true)); g.setIndex(new THREE.BufferAttribute(at(Uint16Array, 'i'), 1));
+    return { g, map, dm: at(Int8Array, 'dm'), sc: h.sc };
+  })().catch((e) => { HAIR.delete(key); throw e; })); return HAIR.get(key);
+}
+/** The same geometry with its own positions: base plus the shapes of a face. */
+function shaped(L, w, n, into) {
+  const g = into || new THREE.BufferGeometry(), src = L.g.attributes.position.array; if (!into) { for (const k in L.g.attributes) if (k !== 'position') g.setAttribute(k, L.g.attributes[k]); g.setIndex(L.g.index); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(src.length), 3)); }
+  const p = g.attributes.position.array, H = L.hot, m = H ? H.length : src.length / 3; p.set(src); const f = L.sc.map((s, k) => s / 127 * w[k]);
+  for (let i = 0; i < m; i++) { const v = (H ? H[i] : i) * 3; for (let k = 0; k < n; k++) { if (!f[k]) continue; const o = (i * n + k) * 3; p[v] += L.dm[o] * f[k]; p[v + 1] += L.dm[o + 1] * f[k]; p[v + 2] += L.dm[o + 2] * f[k]; } }
+  g.attributes.position.needsUpdate = true; return g;
+}
+const hairMat = (map, color) => { const m = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.62, metalness: 0, alphaTest: 0.32 }); m.color = color; return m; };
+function material(L, tint, C) {
   const mat = new THREE.MeshStandardMaterial({ map: L.map, normalMap: L.nm, side: THREE.DoubleSide, metalness: 0 }); mat.customProgramCacheKey = () => 'kid';
-  mat.onBeforeCompile = (s) => { s.uniforms.uTint = tint;
+  mat.onBeforeCompile = (s) => { Object.assign(s.uniforms, { uTint: tint, uSkin: { value: C.skin }, uHair: { value: C.hair }, uEye: { value: C.eye } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aK;varying vec2 vK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvK=aK;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vK;uniform vec3 uTint;').replace('#include <map_fragment>', 'vec4 tx=texture2D(map,vMapUv);float K=floor(vK.x+.5);diffuseColor=vec4(tx.rgb,1.);if(K==3.&&tx.a<.17)discard;if(K==1.)diffuseColor.rgb*=mix(vec3(1.),uTint,smoothstep(.55,.85,tx.a));').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vK.y;'); };
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vK;uniform vec3 uTint,uSkin,uHair,uEye;').replace('#include <map_fragment>', 'vec4 tx=texture2D(map,vMapUv);float K=floor(vK.x+.5);diffuseColor=vec4(tx.rgb,1.);if(K==3.&&tx.a<.17)discard;if(K==1.)diffuseColor.rgb*=mix(vec3(1.),uTint,smoothstep(.55,.85,tx.a));if(K==0.)diffuseColor.rgb*=uSkin;if(K==3.)diffuseColor.rgb*=uHair*1.3;if(K==4.){float ir=smoothstep(.02,.10,tx.b-tx.r);float lu=dot(tx.rgb,vec3(.3,.5,.2));diffuseColor.rgb=mix(tx.rgb,uEye*lu*2.6,ir);}').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vK.y;'); };
   return mat;
 }
 const e = new THREE.Euler(), q1 = new Q4(), q2 = new Q4(), q3 = new Q4(), v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3(), DOWN = new V3(0, -1, 0), TURN = new Q4(0, 1, 0, 0), T1 = new V3(), T2 = new V3(), F = new V3();
@@ -37,12 +56,21 @@ const starM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.1, 0.5) 
 /** The dummy in the mouth of the smallest ones. */
 function dummy(color) { const g = new THREE.Group(), a = new THREE.MeshStandardMaterial({ color, roughness: 0.35 }), b = new THREE.MeshStandardMaterial({ color: 0xf3efe4, roughness: 0.3 }), add = (q, m, z, x = 1, y = 1) => { const o = new THREE.Mesh(q, m); o.position.z = z; o.scale.set(x, y, 1); g.add(o); }; add(new THREE.CylinderGeometry(0.016, 0.016, 0.004, 20).rotateX(Math.PI / 2), b, 0, 1.25, 0.95); add(new THREE.SphereGeometry(0.0065, 12, 8), a, 0.003); add(new THREE.TorusGeometry(0.0105, 0.0017, 8, 20).translate(0, -0.006, 0.0075), a, 0); return g; }
 
-export function buildKid(kind, color) {
+export function buildKid(kind, color, face = '') {
   const L = LIB[kind], J = L.J, HIP = J.hips.y, root = new THREE.Group(), tilt = new THREE.Group(), rig = new THREE.Group(), B = {}; root.add(tilt); tilt.add(rig); tilt.position.y = HIP; rig.position.y = -HIP; rig.rotation.y = Math.PI; root.name = 'kid';
-  const tint = { value: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.15) }, mat = material(L, tint);
+  const tint = { value: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.15) }, C = { skin: new THREE.Color(), hair: new THREE.Color(), eye: new THREE.Color() }, mat = material(L, tint, C);
   for (const n of L.bones) { const b = B[n] = new THREE.Bone(), p = UP[n]; b.position.copy(J[n]); if (p) { b.position.sub(J[p]); B[p].add(b); } else rig.add(b); }
-  const mesh = new THREE.SkinnedMesh(L.g, mat); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; rig.add(mesh); rig.updateMatrixWorld(true);
+  const mesh = new THREE.SkinnedMesh(shaped(L, [0, 0, 0, 0, 0, 0, 0, 0, 0], 9), mat); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; rig.add(mesh); rig.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(L.bones.map((n) => B[n]), L.bones.map((n) => new THREE.Matrix4().makeTranslation(-J[n].x, -J[n].y, -J[n].z))), new THREE.Matrix4());
+  let faceNow = null, greyNow = -1, wig = null, cfg = null, gone = false; const HC = new THREE.Color(), GREY = new THREE.Color('#a9a9a6');
+  function grey() { const g = greyAt(grow.age); if (g === greyNow) return; greyNow = g; C.hair.set(HAIRS[cfg.hair]).lerp(GREY, g); HC.copy(C.hair).multiplyScalar(1.55); }
+  /** Another face: the head takes its shape at once, the hair follows as soon as it is loaded. */
+  function setFace(code) {
+    if (code === faceNow) return; faceNow = code; cfg = readFace(code); const w = weights(cfg); shaped(L, w, 9, mesh.geometry); C.skin.set(SKINS[cfg.skin]); C.eye.set(EYES[cfg.eyes]); greyNow = -1; grey();
+    if (wig && wig.style === cfg.style) { shaped(wig.L, w, 4, wig.mesh.geometry); return; }
+    const st = cfg.style; needHair(kind, st).then((H) => { if (gone || cfg.style !== st) return; if (wig) { wig.mesh.removeFromParent(); wig.mesh.geometry.dispose(); wig.mesh.material.dispose(); } const m = new THREE.SkinnedMesh(shaped(H, weights(cfg), 4), hairMat(H.map, HC)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; rig.add(m); m.bind(mesh.skeleton, new THREE.Matrix4()); wig = { mesh: m, L: H, style: st }; }).catch(() => {});
+  }
+  setFace(face);
   const dirOf = (a, b) => b.clone().sub(a).normalize(), S = {};
   for (const s of 'LR') { const tip = new V3(...L.ends['tip' + s]), d = { u: dirOf(J['uparm.' + s], J['foarm.' + s]), f: dirOf(J['foarm.' + s], J['hand.' + s]), h: dirOf(J['hand.' + s], tip), t: dirOf(J['thigh.' + s], J['shin.' + s]), s: dirOf(J['shin.' + s], J['foot.' + s]) }, o = { d, a: J['uparm.' + s].distanceTo(J['foarm.' + s]), b: J['foarm.' + s].distanceTo(J['hand.' + s]) }; for (const k in d) { o[k] = new Q4().setFromUnitVectors(d[k], DOWN); o[k + 'i'] = o[k].clone().invert(); } S[s] = o; }
   const reach = S.R.a + S.R.b, arms = reach / 0.52, grip = new THREE.Group(), long = new THREE.Group(); { const h = S.R.d.h, f = h.clone().multiplyScalar(0.75).add(new V3(0, 0, 1)).normalize(), up = new V3(0, 0, 1).addScaledVector(h, -1.2).normalize(), x = new V3().crossVectors(up, f.clone().negate()).normalize(); up.crossVectors(f.clone().negate(), x); grip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up, f.clone().negate())); grip.position.copy(h).multiplyScalar(0.085 * arms); B['hand.R'].add(grip); rig.add(long); }
@@ -56,15 +84,16 @@ export function buildKid(kind, color) {
   const reachFor = (s, T, roll, hd) => { const o = S[s], A = J['uparm.' + s], sd = s === 'R' ? -1 : 1; v1.copy(T).sub(A); const d = clamp(v1.length(), 0.2 * reach, o.a + o.b - 0.004); v1.normalize(); const c = clamp((o.a * o.a + d * d - o.b * o.b) / (2 * o.a * d), -1, 1); v2.set(sd * 0.55, -1, -0.25); v2.addScaledVector(v1, -v2.dot(v1)).normalize(); v3.copy(v1).multiplyScalar(c).addScaledVector(v2, Math.sqrt(1 - c * c)); v4.copy(v1).multiplyScalar(d).addScaledVector(v3, -o.a).normalize();
     q1.setFromUnitVectors(o.d.u, v3); q2.setFromUnitVectors(o.d.f, v4); B['uparm.' + s].quaternion.copy(q1); B['foarm.' + s].quaternion.copy(q1).invert().multiply(q2); q3.setFromUnitVectors(o.d.h, hd); q1.setFromAxisAngle(hd, roll); q3.premultiply(q1); B['hand.' + s].quaternion.copy(q2).invert().multiply(q3); };
   const inv = new THREE.Matrix4();
-  return { root, kind,
+  return { root, kind, setFace,
     /** make(id): a fresh model of the weapon, its grip at the origin and the muzzle towards -z. */
     hold(w, make) { if (w === id) return; id = w; if (held) held.visible = false; held = bag.get(w); if (held === undefined) { const m = make(w); held = m || null; if (m) { const u = m.userData.muzzle, melee = !HOLD[w]; m.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(m), h = new THREE.Group(); h.userData.tip = u?.isVector3 ? u.clone() : new V3(0, 0.05, b.min.z); if (melee) m.rotation.x = -Math.PI / 2; m.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); h.add(m); held = h; (melee ? grip : long).add(h); } bag.set(w, held); } if (held) held.visible = true; },
     swing() { sw = 0; }, fire() { rec = 1; }, paint(c) { tint.value.set(c).lerp(new THREE.Color('#ffffff'), 0.15); },
     muzzle(out) { if (!held) return false; held.updateWorldMatrix(true, false); held.localToWorld(out.copy(held.userData.tip)); return true; },
     head(out) { B.head.updateWorldMatrix(true, false); return out.set(0, 0.6 * (L.height - J.head.y), 0).applyMatrix4(B.head.matrixWorld); },
-    dispose() { root.removeFromParent(); mat.dispose(); mesh.skeleton.dispose(); },
+    dispose() { gone = true; root.removeFromParent(); mat.dispose(); mesh.geometry.dispose(); if (wig) { wig.mesh.geometry.dispose(); wig.mesh.material.dispose(); } mesh.skeleton.dispose(); },
     /** s: { x, y, z, yaw, pitch, sp speed, back, crouch, down, climb, rider, t } */
     pose(dt, s) {
+      grey();
       const R = 1.8 * grow.s / L.height, small = clamp((0.75 - grow.s) / 0.3, 0, 1), t = s.t + wob; root.scale.setScalar(R); root.position.set(s.x, s.y, s.z); root.rotation.set(0, s.yaw, 0);
       ph += dt * (2 + s.sp * (1.2 / Math.max(0.4, grow.s))) * (s.back ? -1 : 1); sw += dt; rec = Math.max(0, rec - dt * 7); down = s.down ? Math.min(1, down + dt * 2.6) : Math.max(0, down - dt * 4);
       const a = clamp(s.sp * 0.17, 0, 0.75), sn = Math.sin(ph), run = clamp((s.sp - 3.5) / 3, 0, 1), cr = clamp(s.crouch, 0, 1); let l = [sn * a, -sn * a], k = [0.08 + Math.max(0, -Math.cos(ph)) * a * 1.6, 0.08 + Math.max(0, Math.cos(ph)) * a * 1.6], out = 0.1 * small;

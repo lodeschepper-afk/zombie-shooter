@@ -3,6 +3,8 @@ import { createParty } from './party.js';
 import { grow, setAge, stepGrow, NEW } from './grow.js';
 import * as THREE from 'three';
 import { STAGE, stageOf, travel, trip } from './stage.js';
+import { myFace } from './face.js';
+import { createFaceMaker } from './facemaker.js';
 import { createWeapon } from './weapon.js';
 import { createEffects } from './effects.js';
 import { createRockets } from './rockets.js';
@@ -94,6 +96,7 @@ async function boot() {
   const world = await createWorld({ scene, renderer, quality, onProgress: onWorld });
   onWorld(1); const tuneAt = world.tune && new THREE.Vector3(world.tune.x, world.heightAt(world.tune.x, world.tune.z) + 2.5, world.tune.z);
   const weapon = await weaponReady;
+  Object.defineProperty(weapon, "color", { get: () => (coop() && net.color) || "#7fb4d8", configurable: true });
   const weaponModel = id => weapon.worldModel(id);
   const safehouses = await createSafehouses({ scene, world, quality, weaponModel });
   const zombies = await createZombies({
@@ -149,9 +152,10 @@ async function boot() {
     camera, world,
     onStep: (surface, run) => audio.footstep(surface, run),
     onLand: surface => audio.land(surface),
+    onSlide(on) { if (on) { audio.swing('heavy'); if (!slid) { slid = true; hud.banner('Wieee!', 'Schieten kan gewoon terwijl je glijdt'); } } },
     onLadder() { if (!ladderHint) { ladderHint = true; hud.banner('', input.isTouch ? 'Duim naar voren: omhoog. Springen: loslaten' : 'Lopen: omhoog klimmen. Spatie: loslaten'); } },
   });
-  let ladderHint = false;
+  let ladderHint = false, slid = false;
   const rockets = createRockets({ scene, world, zombies, effects, model: weaponModel, onExplode: explode, bodies: rayBody });
   /** The nearest zombie or player on this line: { enemy } or { player }, with part, distance and point. owner: another player's rocket. */
   const selfHit = { player: '', part: '', distance: 0, point: new THREE.Vector3() };
@@ -652,7 +656,20 @@ async function boot() {
   // ---- flow ----
   function newGame() {
     if (session.isHost && session.phase !== PHASE.play && !session.begin(STAGE.from - 1)) return;
-    enterGame(); 
+    enterGame();
+  }
+  // Who is beaten does not start all over: every birthday is kept, with everything carried at that moment.
+  let kept = null; try { kept = JSON.parse(store.get('verjaardag', 'null')); if (!(kept?.age > 1 && kept.age < 200)) kept = null; } catch { /* nothing kept */ }
+  function keep() { if (state.waits || state.life !== 'alive') return; const age = session.wave; if (age < 2) { kept = null; store.set('verjaardag', 'null'); return; }
+    kept = { age, guns: carried(), lives: Math.max(1, state.lives), medkits: Math.max(1, state.medkits), traps: [...state.traps], kills: state.kills, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score, code: coop() ? net.code : '' };
+    store.set('verjaardag', JSON.stringify(kept)); }
+  const keptHere = () => kept && stageOf(kept.age) === STAGE;
+  /** Again from the last birthday. False when there is none to go back to. */
+  function goOn() {
+    if (!kept || (coop() && kept.code !== net.code)) return false;
+    if (!keptHere()) { if (coop()) return false; travel(stageOf(kept.age), { ...kept, code: '', first: true }); return true; }
+    if (session.isHost && session.phase !== PHASE.play && !session.begin(kept.age - 1, clampInt(kept.score, 1e8), 12)) return false;
+    enterGame({ ...kept, again: true }); return true;
   }
   /** Guns, extra lives and medkits for whoever starts further on, or comes from the place before. */
   function equip(guns, lives, medkits) {
@@ -661,6 +678,7 @@ async function boot() {
   }
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame(came = null) {
+    maker.close();
     setAge(Math.max(1, session.wave + (session.inWave ? 0 : 1)), true);
     const late = session.wave >= STAGE.from, waits = late && session.inWave && !came; // a running wave is not joined: watch until it is over
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
@@ -673,7 +691,7 @@ async function boot() {
     local.g = session.g; shotsSeen.clear(); swingsSeen.clear(); watching = null; specOn = false;
     if (weapon.object) weapon.object.visible = !waits;
     hud.hideOverlays(); hud.healProgress(null); hud.spectate(null); hud.setAds(0); hud.setPrompt(null);
-    if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills); hud.banner(STAGE.name, `Vanaf nu ${session.wave + (session.inWave ? 0 : 1)} jaar`); }
+    if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills); came.again ? hud.banner(`Weer ${session.wave + (session.inWave ? 0 : 1)} jaar`, 'Nieuwe kans, met alles wat je toen had') : hud.banner(STAGE.name, `Vanaf nu ${session.wave + (session.inWave ? 0 : 1)} jaar`); }
     else if (STAGE.kit.length) equip(STAGE.kit.map(id => ({ id })), 2, 2); // who starts here gets what the others found on the way
     if (came) { /* said above */ }
     else if (session.wave < STAGE.from) hud.banner('Maak je klaar', coop() ? 'Blijf bij elkaar' : 'Ze hebben je gehoord');
@@ -715,7 +733,7 @@ async function boot() {
     audio.ambience(false); hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
     if (weapon.object) weapon.object.visible = true;
     leaveCar(); player.reset(); weapon.reset();
-    hud.showMenu(state.best);
+    hud.showMenu(state.best, kept?.age);
     netNote = message || '';
   }
 
@@ -729,18 +747,20 @@ async function boot() {
     if (own > state.best) { state.best = own; store.set('best', state.best); }
     hud.showGameOver({
       score: own, total: session.score, ranks: coop() && ranks.length > 1 ? ranks : null, wave: session.wave, kills: state.kills, best: state.best, accuracy: state.shots ? state.hits / state.shots : 0,
+      again: keptHere() && (!coop() || kept.code === net.code) ? kept.age : 0,
     });
   }
 
   /** The big button in the menu and on the game over screen. */
-  function play() {
+  function play(fresh = true) {
     if (coop() && !session.isHost && session.phase !== PHASE.play) {
       audio.unlock(); state.wantsIn = true;
       return;
     }
-    takeControl(); newGame();
+    takeControl(); if (fresh === true || !goOn()) newGame();
   }
-  hud.onStart(play);
+  hud.onStart(() => play());
+  hud.onContinue(() => play(false));
   hud.onRestart(() => {
     if (state.mode === 'paused') session.stop(); // "Opnieuw beginnen" from the pause menu.
     else if (state.overlay) { resume(); return; }
@@ -817,6 +837,7 @@ async function boot() {
   // ---- simulation ----
   const cmd = { x: 0, y: 0, sprint: false, crouch: false, ads: false, jump: false, factor: 1 };
   const wpn = { ads: false, sprint: false, speed01: 0, grounded: true, crouch: false, trigger: false, lookDX: 0, lookDY: 0, time: 0 };
+  const maker = createFaceMaker({ from: STAGE.from }), faceAt = new THREE.Vector3(); let faceK = 0;
   const me = { p: [0, 0, 0], r: [0, 0], v: [0, 0] };
   const shotsSeen = new Map(), swingsSeen = new Map(), avatarArgs = {}, team = [];
   let onTarget = false, sprintBlock = 0, nextRocket = 0, sendIn = 0, slowTick = 0, target = null;
@@ -1077,7 +1098,7 @@ async function boot() {
     world.alarm = session.inWave && (isBossWave(session.wave) || state.time - (state.waveAt || -99) < 14);
     if (session.phase === PHASE.over && local.g === session.g) { if ((state.deathTimer += dt) > 1.6) finish(); return; }
     if (session.phase !== PHASE.play || session.g !== local.g) { // The host started over without us, or stopped.
-      if (session.phase === PHASE.play) { const t = journey; journey = null; enterGame(t); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
+      if (session.phase === PHASE.play) { const t = journey, k = !t && kept && kept.code === net.code && kept.age === session.wave + 1 && !session.inWave && kept.age > STAGE.from ? { ...kept, again: true } : null; journey = null; enterGame(t || k); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
       return;
     }
     const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
@@ -1085,7 +1106,7 @@ async function boot() {
       audio.wave();
       if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' en '), B.includes(3) ? 'Schiet de groene zombies op afstand kapot, ze ontploffen' : B.includes(2) ? 'Blijf bewegen, zijn raketten slaan in waar je loopt' : 'Spring over zijn schokgolf, stap opzij als hij stormt'); }
       else hud.banner(`Leeftijd ${session.wave}`, session.wave === 1 ? 'Vertrouw niemand die om hulp roept' : session.wave === 2 ? 'Kijk af en toe achter je' : `${session.total} zombies`);
-      state.seenWave = session.wave; state.waveAt = state.time;
+      state.seenWave = session.wave; state.waveAt = state.time; keep();
     } else if (over) { birthday(session.wave + 1); const S = stageOf(session.wave + 1); if (S !== STAGE && !leavingFor) { leavingFor = S; leaveAt = 7.5; ferry = { first: session.isHost, seat: net.seat, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score }; } }
     if (leavingFor && (leaveAt -= dt) < 7.5) { if (leaveAt < 3.4 && !ferry.told) { ferry.told = true; hud.banner(`${leavingFor.go}!`, leavingFor.sub); } if (leaveAt < 0) { const S = leavingFor; leaveAt = 1e9; go(S); } }
     if (over) moreTraps();
@@ -1120,6 +1141,11 @@ async function boot() {
   }
 
   function stepMenu(dt, t) {
+    if (weapon.object) weapon.object.visible = !maker.open; if (maker.open && avatars.head('me', faceAt)) { // eye to eye with oneself
+      const yaw = world.playerStart.yaw + Math.PI, wide = innerWidth > innerHeight, d = 0.5 + 0.3 * grow.s, H = Math.tan(camera.fov * Math.PI / 360) * d, off = wide ? H * camera.aspect * 0.46 : 0, up = wide ? 0 : -H * 0.5, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      faceAt.x = world.playerStart.pos.x; faceAt.z = world.playerStart.pos.z; if (!(faceK > 0) || Math.abs(faceK - faceAt.y) > 0.5) faceK = faceAt.y; faceK += (faceAt.y - faceK) * Math.min(1, dt * 5);
+      camera.position.set(faceAt.x + fx * d - fz * off, faceK + up - 0.05, faceAt.z + fz * d + fx * off); maker.aside = Math.atan2(-(fx * d - fz * off), -(fz * d + fx * off)) - Math.atan2(-fx, -fz); maker.aside = Math.atan2(Math.sin(maker.aside), Math.cos(maker.aside)) * 0.8; camera.rotation.set(0, yaw + Math.PI, 0); setFov(0); camera.updateMatrixWorld(true); weapon.update(dt, wpn); return;
+    }
     // Slow drift over the yard.
     const ps = world.playerStart, a = Math.sin(t * 0.05) * 0.5;
     const back = Math.sin(t * 0.037) * 3;
@@ -1143,7 +1169,7 @@ async function boot() {
     me.r[0] = Math.round(Math.atan2(Math.sin(q.yaw), Math.cos(q.yaw)) * 1000); me.r[1] = Math.round(q.pitch * 1000);
     if (ridden && mountOf(ridden.car, ridden.seat)) { me.r[0] = Math.round(mount.aim.yaw * 1000); me.r[1] = Math.round(mount.aim.pitch * 1000); }
     me.v[0] = Math.round(q.velocity.x * 10); me.v[1] = Math.round(q.velocity.z * 10);
-    me.c = q.crouch > 0.5 ? 1 : 0; me.x = weapon.aim > 0.5 ? 1 : 0; me.w = weapon.current; me.f = state.fired; me.k = state.swings * 4 + swinging;
+    me.z = myFace.code; me.c = q.crouch > 0.5 ? 1 : 0; me.x = weapon.aim > 0.5 ? 1 : 0; me.w = weapon.current; me.f = state.fired; me.k = state.swings * 4 + swinging;
     me.h = Math.ceil(q.health); me.a = local.alive ? 1 : 0; me.l = state.lives; me.s = local.safe ? 1 : 0; me.t = player.ladder ? 1 : 0; me.i = state.ff ? 1 : 0; me.o = local.wait ? 1 : 0;
     if (ridden && ridden.seat === 0) { const c = ridden.car; me.q = [c.n, Math.round(c.x * 100), Math.round(c.z * 100), Math.round(c.yaw * 1000), Math.round(c.v * 10), Math.round(c.steer * 1000)]; } else delete me.q;
     net.setMe(me);
@@ -1152,15 +1178,15 @@ async function boot() {
   let t0 = 0; const selfArgs = { self: true, name: '', color: '#ffffff', alive: true, mate: true, crouch: 0, vx: 0, vz: 0 }, selfRide = {};
   function stepSelf() {
     const r = state.mode !== 'menu' && ridden && ridden.seat === 0 && player.alive ? cars.rider(ridden.car, 0, selfRide) : null;
-    if (state.mode === 'menu') { setAge(STAGE.from, true); const o = selfArgs, ps = world.playerStart, a = Math.PI + ps.yaw + Math.sin(t0 * 0.3) * 0.35; o.x = ps.pos.x - Math.sin(ps.yaw) * 1.9 + Math.cos(ps.yaw) * 0.75; o.z = ps.pos.z - Math.cos(ps.yaw) * 1.9 - Math.sin(ps.yaw) * 0.75; o.y = world.heightAt(o.x, o.z); o.yaw = a; o.pitch = 0; o.weapon = 'minigun'; o.seat = o.rider = null; o.color = '#7fb4d8'; avatars.set('me', o); return; }
+    if (state.mode === 'menu') { const old = maker.open; setAge(old ? maker.age : STAGE.from, true); const o = selfArgs; o.face = myFace.code; if (old) { const ps = world.playerStart; o.x = ps.pos.x; o.z = ps.pos.z; o.y = world.heightAt(o.x, o.z); o.yaw = Math.PI + ps.yaw + maker.turn + (maker.aside || 0); o.pitch = 0; o.weapon = 'knife'; o.seat = o.rider = null; o.color = coop() ? net.color : '#7fb4d8'; avatars.set('me', o); return; } const ps = world.playerStart, a = Math.PI + ps.yaw + Math.sin(t0 * 0.3) * 0.35; o.x = ps.pos.x - Math.sin(ps.yaw) * 1.9 + Math.cos(ps.yaw) * 0.75; o.z = ps.pos.z - Math.cos(ps.yaw) * 1.9 - Math.sin(ps.yaw) * 0.75; o.y = world.heightAt(o.x, o.z); o.yaw = a; o.pitch = 0; o.weapon = 'minigun'; o.seat = o.rider = null; o.color = '#7fb4d8'; avatars.set('me', o); return; }
     if (!r) { if (avatars.has('me')) avatars.remove('me'); return; }
-    const o = selfArgs, c = ridden.car; o.x = r.hips.x; o.y = r.hips.y - 1; o.z = r.hips.z; o.yaw = c.yaw; o.pitch = 0; o.weapon = weapon.current; o.seat = player.pos; o.rider = r; if (coop()) o.color = net.color; avatars.set('me', o);
+    const o = selfArgs, c = ridden.car; o.x = r.hips.x; o.y = r.hips.y - 1; o.z = r.hips.z; o.yaw = c.yaw; o.pitch = 0; o.face = myFace.code; o.weapon = weapon.current; o.seat = player.pos; o.rider = r; if (coop()) o.color = net.color; avatars.set('me', o);
   }
   function stepMates(dt) {
     for (const m of session.mates) {
       if (!m.playing || m.wait) { avatars.remove(m.id); shotsSeen.delete(m.id); swingsSeen.delete(m.id); continue; }
       const o = avatarArgs;
-      o.name = m.name; o.color = m.color; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
+      o.name = m.name; o.color = m.color; o.face = m.face; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
       o.vx = m.vx; o.vz = m.vz; o.weapon = weapon.defs[m.weapon] ? m.weapon : 'rifle'; o.ads = m.ads; o.alive = m.alive; o.down = !m.alive;
       m.sits = m.gun = null; for (const c of session.cars) { const i = m.alive ? c.seats.indexOf(m.id) : -1; if (i >= 0) { m.sits = sitAt(c, i, m.place ||= new THREE.Vector3(), m.yaw); m.gun = mountOf(c, i); m.car = c; o.hide = i === 0 && !CARS[c.kind].open; o.mate = ridden?.car === c; o.rider = cars.rider(c, i, m.rider ||= {}); } }
       o.seat = m.sits; o.bare = !!m.gun; if (!m.sits) { o.hide = o.mate = false; o.rider = null; }
@@ -1274,7 +1300,7 @@ async function boot() {
   let last = performance.now(), idle = 0;
   step(0.016); render();
   input.setEnabled(false);
-  hud.showMenu(state.best);
+  hud.showMenu(state.best, kept?.age);
   net.init().catch(() => {}).then(arrive); // Never holds up solo play.
 
   function frame(now) {

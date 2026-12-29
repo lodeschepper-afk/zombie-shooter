@@ -1,5 +1,6 @@
 // First-person weapons, all modelled after hand-drawn sketches: loads baked geometry, shades it, animates it.
 // Per-gun numbers, poses and animations live in weapon-a.js to weapon-e.js; the rifle's are below.
+import { createHands } from './hands.js';
 import * as THREE from 'three';
 import { fetchBinary } from './bin.js';
 import { WEAPONS_A } from './weapon-a.js';
@@ -204,7 +205,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
     const lens = (r, a, y, flip, x = 0) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 40), lensMat); m.position.set(x, y, -a); if (flip) m.rotation.y = Math.PI; root.add(m); return m; };
     if (spec.setup) spec.setup(v, { THREE, lens });
   }
-  const R = views.rifle;
+  const R = views.rifle, hands = createHands(views, weave);
 
   // rifle markings
   const mk = new THREE.Mesh(new THREE.PlaneGeometry(0.078, 0.0195), new THREE.MeshStandardMaterial({ map: markingTexture(), transparent: true, opacity: 0.75, roughness: 0.5, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false }));
@@ -435,6 +436,7 @@ export async function createWeapon({ scene, camera, renderer, quality = {}, onPr
       if (swapT >= SWAP_OUT + SWAP_IN) swapT = -1;
     }
     if (api.reloading) updateReload(dt);
+    hands.update(shown, api.color || '#7fb4d8');
     if (d.pump && pumped < 2) { if (!pumped && sinceShot > d.pump[0]) { pumped = 1; act('pump'); } if (pumped === 1 && sinceShot > (d.pump[0] + d.pump[1]) / 2 - 0.03) { pumped = 2; ejectCase(); } }
     if (hit) {
       meleeT += dt;

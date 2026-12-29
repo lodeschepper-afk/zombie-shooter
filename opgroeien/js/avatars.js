@@ -104,8 +104,8 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
 
   /** The young model of this player, or null for a grown-up. */
   function kidOf(a) {
-    const kind = youngOf(grow.kind); if (a.kid && a.kid.kind === kind) return a.kid; if (a.kid) { a.kid.root.visible = false; a.kid = null; } if (!kind) return null;
-    const m = a.kids || (a.kids = new Map()); let k = m.get(kind); if (!k) { m.set(kind, k = buildKid(kind, a.tint)); scene.add(k.root); } k.paint(a.tint); k.root.visible = true; return (a.kid = k);
+    const kind = youngOf(grow.kind); if (a.kid && a.kid.kind === kind) { a.kid.setFace(a.face || ''); return a.kid; } if (a.kid) { a.kid.root.visible = false; a.kid = null; } if (!kind) return null;
+    const m = a.kids || (a.kids = new Map()); let k = m.get(kind); if (!k) { m.set(kind, k = buildKid(kind, a.tint, a.face || '')); scene.add(k.root); } k.paint(a.tint); k.setFace(a.face || ''); k.root.visible = true; return (a.kid = k);
   }
   const how = {}, at = new V3(), va = new V3();
   /** The ladder someone hangs on: close in front of the rungs, between bottom and top. */
@@ -133,7 +133,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         a = free.pop(); if (!a) return; list.set(id, a);
         a.id = id; a.clock = 0; a.fireT = 9; a.weapon = null; a.buf = []; a.raw = null; a.fresh = true; a.swim = 0;
       }
-      a.tint = typeof st.color === 'string' && /^#[0-9a-f]{6}$/i.test(st.color) ? st.color : '#ffffff';
+      a.face = st.face || ''; a.tint = typeof st.color === 'string' && /^#[0-9a-f]{6}$/i.test(st.color) ? st.color : '#ffffff';
       drawTag(a, String(st.name || 'Speler').slice(0, 14), a.tint);
       arm(a, typeof st.weapon === 'string' ? st.weapon : 'rifle');
       const p = a.raw || (a.raw = {}), x = num(st.x, -500, 500, p.x || 0), y = num(st.y, -50, 100, p.y ?? world.heightAt(x, 0)), z = num(st.z, -500, 500, p.z || 0), yaw = num(st.yaw, -1e4, 1e4), pitch = num(st.pitch, -1.5, 1.5);

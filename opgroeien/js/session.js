@@ -15,6 +15,8 @@
 //         ride {n} asks for a seat in that car, leave {}, pack {n} opens the upgrade package, crash {n, k impact in m/s}
 //         host -> client: bite {a,x,z}, bang {i zombie, p end point in cm, h hits somebody}, credit {p points, h headshot, k zombie type}, got {i,k,w}, gone {i}, shot {a damage, x, z, f from},
 //         rock {i,f,p,t,e}, share {n}, reward {w}, frag {a killer, b victim, p points}
+import { bossTitle } from './outfits.js';
+import { cleanFace } from './face.js';
 import { grow } from './grow.js';
 import * as THREE from 'three';
 import { DROP, dropSite } from './airdrop.js';
@@ -26,9 +28,9 @@ import { TRAPS, packTraps, unpackTraps } from './traps.js';
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
 const BOSSES = ['De Sloper', 'De Maaier', 'De Raketman', 'Boss Baby'];
-export const bossName = kind => BOSSES[kind] || BOSSES[0];
+export const bossName = kind => bossTitle(kind, BOSSES[kind] || BOSSES[0]);
 /** Which bosses come in a boss wave, by kind: 0 stones, 1 minigun, 2 rockets, 3 the Boss Baby. One at wave 5, from wave 10 two. */
-const PAIRS = [[3, 1], [2, 0], [3, 2], [1, 0], [2, 1]];
+const PAIRS = [[3, 0], [2, 0], [3, 2], [1, 0], [2, 1]];
 export const bossKinds = w => (!isBossWave(w) ? [] : w < 10 ? [0] : PAIRS[(w / 5 - 2) % PAIRS.length]);
 /** The easy first waves are skipped: wave 1 is about what wave 3 used to be, and from there it climbs faster. */
 const old = w => (w < 1 ? 0 : 2 + w * 1.2);
@@ -96,7 +98,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (online()) for (const p of net.peers()) {
       let o = remote.get(p.id);
       if (!o) remote.set(p.id, o = { id: p.id, valid: false });
-      const held = o.weapon; o.valid = readPlayer(p.state, o); if (held !== o.weapon) o.before = held; o.name = (p.name !== 'Speler' && p.name) || o.nick || 'Speler'; o.color = p.color; o.age = p.age || 0;
+      const held = o.weapon; o.valid = readPlayer(p.state, o); if (held !== o.weapon) o.before = held; o.name = (p.name !== 'Speler' && p.name) || o.nick || 'Speler'; o.face = cleanFace(p.state?.z); o.color = p.color; o.age = p.age || 0;
       o.playing = o.valid && s.g > 0 && o.g === s.g;
       { const t = s.tally.get(p.id); if (t && o.valid) t.name = o.name; } s.mates.push(o);
     }

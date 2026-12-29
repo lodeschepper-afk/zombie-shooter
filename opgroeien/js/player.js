@@ -8,7 +8,7 @@ const GRAVITY = 18, JUMP = 6.1;
 const LADDER = { speed: 2.6, fast: 3.8, off: 0.44, turn: 0.34 }; // off: distance from the rungs, turn: cosine of the widest angle to grab them
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 
-export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
+export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide }) {
   camera.rotation.order = 'YXZ';
   const wish = new THREE.Vector3();
   const p = {
@@ -19,6 +19,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
   };
   let eyeH = STAND, smoothY = 0, dip = 0, dipV = 0, bob = 0, bobAmp = 0, stepAcc = 0, roll = 0, shake = 0, deathT = 0, coyote = 0;
   let rung = 0, ladderWait = 0, ladderSign = 1, latched = false, moveT = -1, moveFor = 0.3, moveTo = null; // climbing
+  let ride = null, rideS = 0, rideV = 0, rideWait = 0; // going down a slide
   const from = new THREE.Vector3(), to = new THREE.Vector3();
 
   function reset() { respawn(world.playerStart.pos, world.playerStart.yaw); }
@@ -29,7 +30,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
     p.velocity.set(0, 0, 0);
     p.yaw = yaw; p.pitch = 0;
     p.health = 100; p.alive = true; p.grounded = true; p.crouch = 0; p.sinceHit = 99; p.hurt = 0; p.speed01 = 0; p.sprint = false;
-    p.ladder = null; moveT = -1; moveTo = null; ladderWait = 0;
+    p.ladder = null; ride = null; moveT = -1; moveTo = null; ladderWait = 0;
     eyeH = STAND * grow.s; smoothY = p.pos.y; dip = dipV = bob = bobAmp = stepAcc = roll = shake = deathT = coyote = 0;
     applyCamera(0);
   }
@@ -44,7 +45,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
 
   /** Instead of update() for whoever sits or stands in a car: at = where the feet are. */
   function sit(dt, at) {
-    p.pos.copy(at); p.ladder = null; moveT = -1; p.grounded = true; p.sprint = false; p.speed01 = 0; p.crouch = damp(p.crouch, 0, 12, dt); bobAmp = damp(bobAmp, 0, 8, dt); roll = damp(roll, 0, 7, dt);
+    p.pos.copy(at); p.ladder = null; ride = null; moveT = -1; p.grounded = true; p.sprint = false; p.speed01 = 0; p.crouch = damp(p.crouch, 0, 12, dt); bobAmp = damp(bobAmp, 0, 8, dt); roll = damp(roll, 0, 7, dt);
     vitals(dt); smoothY = p.pos.y; applyCamera(dt);
   }
 
@@ -61,12 +62,13 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
     vitals(dt);
 
     if (!p.alive) {
-      deathT += dt; p.ladder = null; moveT = -1;
+      deathT += dt; p.ladder = null; ride = null; moveT = -1;
       const f = world.collide(from.copy(p.pos), RADIUS, 1.2).floorY; // whoever falls on a ladder drops to the ground
       if (p.pos.y > f + 0.01) { p.velocity.y -= GRAVITY * dt; p.pos.y = Math.max(f, p.pos.y + p.velocity.y * dt); }
       applyCamera(dt); return;
     }
-    ladderWait -= dt;
+    ladderWait -= dt; rideWait -= dt;
+    if (ride) { slideDown(dt, cmd); return; }
     if (p.ladder) { climb(dt, cmd); return; }
 
     const low = cmd.crouch || (p.crouch > 0.5 && !!world.ceiling && world.ceiling(p.pos, RADIUS, p.pos.y + 0.9 * grow.s) < p.pos.y + 1.8 * grow.s); // no room to stand up
@@ -78,6 +80,10 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw), mx = cmd.x * n, my = cmd.y * n;
     wish.set(mx * c - my * s, 0, -mx * s - my * c).multiplyScalar(max);
     if (len > 0.3 && ladderWait <= 0 && world.ladders && grab(max * len)) { climb(dt, cmd); return; }
+    if (world.slides && rideWait <= 0 && p.grounded && len > 0.3) for (const r of world.slides) { // walking onto the top of a slide
+      const a = r.pts[0], dx = p.pos.x - a.x, dz = p.pos.z - a.z, f = dx * r.dx + dz * r.dz; if (Math.abs(p.pos.y - a.y) > 0.5 || f < -0.35 || f > 0.8 || Math.abs(dx * r.dz - dz * r.dx) > 0.5 || (wish.x * r.dx + wish.z * r.dz) < 0.4 * max * len) continue;
+      ride = r; rideS = Math.max(0, f); rideV = 1.2; onSlide?.(true); slideDown(dt, cmd); return;
+    }
     const k = p.grounded ? (len > 0.01 ? 11 : 14) : 2.2;
     p.velocity.x = damp(p.velocity.x, wish.x, k, dt);
     p.velocity.z = damp(p.velocity.z, wish.z, k, dt);
@@ -123,6 +129,17 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
     roll = damp(roll, -mx * 0.012 * Math.min(1, speed / 4), 7, dt);
     dipV += (-dip * 160 - dipV * 18) * dt; dip += dipV * dt;
     applyCamera(dt);
+  }
+
+  // ---- slides: world.slides = [{ pts, len, dx, dz }], pts from the top to the bottom, (dx, dz) the way down
+  function slideDown(dt, cmd) {
+    const r = ride; let i = 1, s = rideS; while (i < r.pts.length - 1 && s > r.len[i]) i++;
+    const a = r.pts[i - 1], b = r.pts[i], l = r.len[i] - r.len[i - 1], k = Math.min(1, (s - r.len[i - 1]) / l), drop = (a.y - b.y) / l;
+    rideV = Math.min(8, Math.max(1.1, rideV + (GRAVITY * drop * 0.62 - rideV * 0.18) * dt)); rideS += rideV * dt;
+    to.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k); const g = 1 - Math.exp(-14 * dt); p.pos.x += (to.x - p.pos.x) * g + r.dx * rideV * dt * (1 - g); p.pos.z += (to.z - p.pos.z) * g + r.dz * rideV * dt * (1 - g); p.pos.y += (to.y - p.pos.y) * (1 - Math.exp(-22 * dt));
+    p.crouch = damp(p.crouch, 1, 10, dt); p.sprint = false; p.speed01 = 0; p.grounded = false; bobAmp = damp(bobAmp, 0, 8, dt); roll = damp(roll, Math.sin(rideS * 1.7) * 0.03, 7, dt);
+    const hop = cmd.jump && rideS > 0.5; if (rideS >= r.len[r.len.length - 1] || hop) { p.velocity.set(r.dx * rideV, hop ? JUMP * 0.8 : 1.2, r.dz * rideV); ride = null; rideWait = 0.8; onSlide?.(false); }
+    dipV += (-dip * 160 - dipV * 18) * dt; dip += dipV * dt; applyCamera(dt);
   }
 
   // ---- ladders: world.ladders = [{ x, z, y0, y1, nx, nz, w, top, bottom }], the climber hangs on the side of (nx, nz)

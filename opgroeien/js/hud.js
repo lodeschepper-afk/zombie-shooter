@@ -13,7 +13,7 @@ const PX_PER_DEG = 2.6;
 
 export function createHud() {
   const body = document.body, hud = $('hud');
-  const cbs = { start: [], resume: [], restart: [], mute: [], quality: [], sens: [], create: [], join: [], leave: [], name: [], store: [], take: [], close: [], friendly: [] };
+  const cbs = { start: [], resume: [], restart: [], mute: [], quality: [], sens: [], create: [], join: [], leave: [], name: [], store: [], take: [], close: [], friendly: [], goon: [] };
   const emit = (k, ...v) => cbs[k].forEach(f => f(...v));
   const last = {};
   const changed = (k, v) => last[k] !== v && ((last[k] = v), true);
@@ -41,7 +41,7 @@ export function createHud() {
   function state(s) {
     body.dataset.state = s; view();
     $('panel').scrollTop = 0;
-    if (s !== 'loading' && s !== 'play' && !body.classList.contains('touch')) $(body.dataset.view === 'invited' ? 'invGo' : 'go').focus({ preventScroll: true });
+    if (s !== 'loading' && s !== 'play' && !body.classList.contains('touch')) $(body.dataset.view === 'invited' ? 'invGo' : !$('goon').hidden && (s === 'menu' || s === 'over') ? 'goon' : 'go').focus({ preventScroll: true });
     else if (s === 'loading' || s === 'play') document.activeElement?.blur?.();
   }
   const head = (t, lead, go) => { $('title').textContent = t; $('lead').textContent = lead; goLabel = go; };
@@ -58,13 +58,14 @@ export function createHud() {
   const links = () => net.mode === 'p2p' || net.mode === 'local';
   let invited = fromHash();
   addEventListener('hashchange', () => { if (net.status === 'joined') { setHash(net.code); return; } invited = fromHash(); net.message = ''; if (net.status !== 'connecting') busy = false; view(); });
+  let backTo = 0;
   function view() {
     const inRoom = net.status === 'joined', s = body.dataset.state, v = inRoom ? 'room' : s === 'menu' && invited && net.status !== 'unavailable' ? 'invited' : s === 'menu' && (wantJoin || invited) ? 'join' : 'home';
     const was = body.dataset.view; body.dataset.view = v;
     if (inRoom) { busy = false; if (links() && net.code) { invited = net.code; setHash(net.code); } }
     const go = $('go'), waits = inRoom && !net.isHost && (s === 'over' || (s === 'menu' && !net.running));
-    go.disabled = waits;
-    go.textContent = waits ? 'Wachten op de host' : s === 'menu' ? (!inRoom ? 'Alleen spelen' : net.isHost ? (net.running ? 'Terug het ziekenhuis in' : 'Start het spel') : 'Doe mee met het gevecht') : goLabel;
+    go.disabled = waits; if (s === 'over') $('goon').hidden = !backTo || (inRoom && !net.isHost); // the host may change while we look at the score
+    go.textContent = waits ? 'Wachten op de host' : s === 'menu' ? (!inRoom ? 'Alleen spelen' : net.isHost ? (net.running ? 'Terug het spel in' : 'Start het spel') : 'Doe mee met het gevecht') : goLabel;
     if (s === 'menu') $('title').textContent = v === 'home' ? 'Opgroeien met zombies' : v === 'join' ? 'Samen spelen' : v === 'invited' ? 'Je bent uitgenodigd' : 'Jullie kamer';
     $('quit').textContent = inRoom ? 'Kamer verlaten' : 'Terug';
     const off = net.status === 'unavailable', con = net.status === 'connecting' || busy;
@@ -148,6 +149,7 @@ export function createHud() {
     const s = body.dataset.state;
     if (s === 'menu') emit('start', net.status === 'joined' ? 'coop' : 'solo'); else if (s === 'pause') emit('resume'); else if (s === 'over') emit('restart');
   });
+  $('goon').addEventListener('click', () => emit('goon'));
   $('again').addEventListener('click', () => emit('restart'));
   $('reloadPage').addEventListener('click', () => location.reload());
   $('qual').addEventListener('change', e => emit('quality', e.target.value));
@@ -172,14 +174,16 @@ export function createHud() {
       $('load').setAttribute('aria-valuenow', pct);
       $('loadT').textContent = `${t || 'Laden'}, ${pct}%`;
     },
-    showMenu(best) {
+    showMenu(best, birthday = 0) {
+      $('goon').hidden = !(birthday > STAGES[0].from); $('goon').textContent = `Verder op je ${birthday}e verjaardag`;
       head('Opgroeien met zombies', LEAD, 'Alleen spelen'); net.running = false;
       $('best').textContent = best > 0 ? `Je beste score: ${nl(best)}` : '';
       state('menu');
     },
     showPause({ coop = net.status === 'joined' } = {}) { head('Pauze', coop ? 'Je team vecht door en de zombies ook. Je bent nog steeds kwetsbaar.' : 'De zombies wachten op je.', 'Verder spelen'); $('best').textContent = ''; state('pause'); },
-    showGameOver({ score = 0, total = score, ranks = null, wave = 1, kills = 0, accuracy = 0, best = 0 } = {}) {
-      head(net.status === 'joined' ? 'Jullie zijn overrompeld' : 'Je bent overrompeld', '', net.status === 'joined' ? 'Nog een keer met z’n allen' : 'Nog een keer');
+    showGameOver({ score = 0, total = score, ranks = null, wave = 1, kills = 0, accuracy = 0, best = 0, again = 0 } = {}) {
+      backTo = again; $('goon').hidden = !again || (net.status === 'joined' && !net.isHost); $('goon').textContent = `Verder vanaf je ${again}e verjaardag`;
+      head(net.status === 'joined' ? 'Jullie zijn overrompeld' : 'Je bent overrompeld', '', `Opnieuw vanaf ${STAGE.from} jaar`);
       const acc = accuracy <= 1 ? accuracy * 100 : accuracy;
       $('stats').innerHTML = [['Score', nl(score)], ['Leeftijd bereikt', nl(wave)], ['Zombies geveld', nl(kills)], ['Trefzekerheid', nl(acc) + '%'], ['Beste score', nl(Math.max(best, score))]]
         .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -197,7 +201,7 @@ export function createHud() {
     onFriendly(cb) { cbs.friendly.push(cb); },
     /** The switch for friendly fire: on, off, or null when playing alone. */
     setFriendly(on) { if (!changed('ff', on)) return; const b = $('friendly'); b.hidden = on === null; b.classList.toggle('off', on === false); b.setAttribute('aria-pressed', String(!!on)); $('friendlyT').textContent = on ? 'aan' : 'uit'; },
-    onStart(cb) { cbs.start.push(cb); }, onResume(cb) { cbs.resume.push(cb); }, onRestart(cb) { cbs.restart.push(cb); },
+    onContinue(cb) { cbs.goon.push(cb); }, onStart(cb) { cbs.start.push(cb); }, onResume(cb) { cbs.resume.push(cb); }, onRestart(cb) { cbs.restart.push(cb); },
     // these two call back at once with the remembered setting
     onMute(cb) { cbs.mute.push(cb); cb(!snd.checked); },
     onSensitivity(cb) { cbs.sens.push(cb); cb(+sens.value); },

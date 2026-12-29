@@ -14,7 +14,7 @@ const quadMaterial = (fragmentShader, uniforms, extra = {}) => new THREE.ShaderM
 
 const DOWN = /* glsl */`
 uniform sampler2D tMap; uniform vec2 uTexel; uniform float uFirst; varying vec2 vUv;
-vec3 s(vec2 o) { return min(texture2D(tMap, vUv + o * uTexel).rgb, vec3(60.0)); }
+vec3 s(vec2 o) { vec3 c = texture2D(tMap, vUv + o * uTexel).rgb; float l = c.r + c.g + c.b; return l >= 0.0 && l < 1e6 ? min(c, vec3(60.0)) : vec3(0.0); } // one broken pixel must not spread over the picture
 float w(vec3 c) { return mix(1.0, 1.0 / (1.0 + max(c.r, max(c.g, c.b))), uFirst); }
 void main() {
   // Weighted by brightness on the first step so single hot pixels do not flicker.
@@ -67,7 +67,7 @@ void main() {
   vec2 c = vUv - 0.5;
   float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0)) / (0.25 * uAspect * uAspect + 0.25);
   vec2 ca = c * r2 * (0.0016 + uHurt * 0.006);
-  vec3 col = vec3(texture2D(tMap, vUv + ca).r, texture2D(tMap, vUv).g, texture2D(tMap, vUv - ca).b);
+  vec3 col = vec3(texture2D(tMap, vUv + ca).r, texture2D(tMap, vUv).g, texture2D(tMap, vUv - ca).b); { float l = col.r + col.g + col.b; if (!(l >= 0.0 && l < 1e6)) col = vec3(0.02); }
   if (uSharp > 0.0) {
     vec3 n = texture2D(tMap, vUv + vec2(uTexel.x, 0.0)).rgb, s = texture2D(tMap, vUv - vec2(uTexel.x, 0.0)).rgb;
     vec3 e = texture2D(tMap, vUv + vec2(0.0, uTexel.y)).rgb, w = texture2D(tMap, vUv - vec2(0.0, uTexel.y)).rgb;
