@@ -177,7 +177,7 @@ function step(dt) {
   else { const a = clock * 0.05 + 0.9; camera.position.set(POND.x + Math.cos(a) * 12, 3.1, POND.z + Math.sin(a) * 12); camera.lookAt(POND.x - Math.cos(a) * 14, 1.4, POND.z - Math.sin(a) * 14); vm.visible = false; meView.root.visible = net.status === 'joined' || started; meView.root.position.set(ME.x, ME.y, ME.z); }
   audio.ear.x = playing ? ME.x : camera.position.x; audio.ear.z = playing ? ME.z : camera.position.z; audio.ear.yaw = ME.yaw; audio.update(dt); fx.update(dt); world.update(dt, playing ? tmp.set(ME.x, 0, ME.z) : tmp.set(POND.x, 0, POND.z)); input.clear();
 }
-let last = performance.now(); function frame(n) { requestAnimationFrame(frame); const raw = (n - last) / 1000; last = n; if (window.__MANUAL) return; step(clamp(raw, 0.001, 0.05)); renderer.render(scene, camera); if (raw < 0.2) { slow += raw; if (++frames === 90) { const f = 90 / slow; if (f < 40 && dpr > 0.7) { dpr = Math.max(0.7, dpr * 0.82); size(); } frames = 0; slow = 0; } } }
+let last = performance.now(); function frame(n) { requestAnimationFrame(frame); const raw = (n - last) / 1000; last = n; if (window.__MANUAL) return; step(clamp(raw, 0.001, 0.05)); renderer.render(scene, camera); if (raw < 0.2) { slow += raw; if (++frames === 90) { const f = 90 / slow; if (f < 50 && dpr > (low ? 0.75 : 1)) { dpr = Math.max(low ? 0.75 : 1, dpr * 0.84); size(); } frames = 0; slow = 0; } } }
 
 // ---- menu
 let started = false; const msg = (t) => { $('msg').textContent = t; };
