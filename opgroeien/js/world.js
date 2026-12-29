@@ -25,23 +25,26 @@ export async function createWorld({ scene, renderer, quality, onProgress }) {
 
   // ---- props: one instanced mesh per part of a model, filled with what stands in the visible rooms
   const kinds = new Map(); for (const p of MAP.props) { if (!kinds.has(p.k)) kinds.set(p.k, []); const o = new THREE.Object3D(); o.position.set(p.x, p.y, p.z); o.rotation.set(p.rx, p.ry, p.rz, 'YXZ'); o.scale.setScalar(p.s); o.updateMatrix(); kinds.get(p.k).push({ room: Math.max(0, roomIx(p.x, p.z)), m: o.matrix.clone() }); }
-  const loader = new GLTFLoader(), sets = []; let done = 0;
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), loader = new GLTFLoader(), sets = []; let done = 0;
   await Promise.all([...kinds].map(async ([k, list]) => { const g = (await loader.loadAsync(asset(`./assets/hospital/props/${k}.glb`))).scene; g.updateMatrixWorld(true); const parts = [];
     g.traverse((q) => { if (!q.isMesh) return; const m = q.material; for (const t of ['map', 'normalMap', 'roughnessMap']) if (m[t]) m[t].anisotropy = quality.anisotropy; if (m.transparent) m.depthWrite = false; m.envMapIntensity = 0.9; if (k === 'exit' || k === 'xray') m.emissiveIntensity = k === 'exit' ? 3 : 1.6;
-      const im = new THREE.InstancedMesh(q.geometry, m, list.length); im.frustumCulled = false; im.receiveShadow = true; im.name = 'prop ' + k; im.raycast = () => {}; im.matrixAutoUpdate = false; scene.add(im); parts.push({ im, base: q.matrixWorld.clone() }); }); sets.push({ list, parts }); onProgress?.(0.5 + 0.35 * ++done / kinds.size); }));
-  const mm = new THREE.Matrix4(); function fillProps() { for (const s of sets) { let n = 0; for (const p of s.list) if (rooms[p.room].on) { for (const q of s.parts) q.im.setMatrixAt(n, mm.multiplyMatrices(p.m, q.base)); n++; } for (const q of s.parts) { q.im.count = n; q.im.visible = n > 0; q.im.instanceMatrix.needsUpdate = true; } } }
+      const im = new THREE.InstancedMesh(q.geometry, m, list.length); im.frustumCulled = false; im.receiveShadow = true; im.name = 'prop ' + k; im.renderOrder = 60; im.raycast = () => {}; im.matrixAutoUpdate = false; scene.add(im); parts.push({ im, base: q.matrixWorld.clone() }); }); const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).length(); for (const p of list) { p.x = p.m.elements[12]; p.z = p.m.elements[14]; p.r = size * p.m.getMaxScaleOnAxis() * 0.6 + 0.3; } sets.push({ list, parts }); onProgress?.(0.5 + 0.35 * ++done / kinds.size); }));
+  const mm = new THREE.Matrix4(); /** Only what stands in a visible room, about in view and large enough to notice. */
+  function fillProps(x = 0, z = 0, mid = 0, half = 9) { for (const s of sets) { let n = 0; for (const p of s.list) { if (!rooms[p.room].on) continue; const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (half < 3 && d > p.r + 1.5 && (d > p.r * 42 || Math.abs(wrap(Math.atan2(dx, dz) - mid)) > half + 0.12 + p.r / d)) continue; for (const q of s.parts) q.im.setMatrixAt(n, mm.multiplyMatrices(p.m, q.base)); n++; } for (const q of s.parts) { q.im.count = n; q.im.visible = n > 0; q.im.instanceMatrix.needsUpdate = true; } } }
 
   const inRoom = (x, z) => rooms[Math.max(0, roomIx(x, z))].g; buildPanes(MAP.panes, inRoom, tex); const beams = quality.tier === 'low' ? null : buildBeams(MAP, inRoom, tex); buildSigns(MAP.signs, inRoom); const dust = createDust(scene, quality);
 
   // ---- which rooms can be seen: from room to room through the openings, inside the angle that is left
   for (const o of OPEN) { if (o.kind === 'win') continue; const c = (o.p + o.q) / 2, [a, b] = o.axis === 'x' ? [roomIx(o.at - 0.5, c), roomIx(o.at + 0.5, c)] : [roomIx(c, o.at - 0.5), roomIx(c, o.at + 0.5)]; if (a < 0 || b < 0) continue; const seg = o.axis === 'x' ? [o.at, o.p, o.at, o.q] : [o.p, o.at, o.q, o.at]; rooms[a].doors.push({ to: b, seg }); rooms[b].doors.push({ to: a, seg }); }
-  let key = '', last = 0; const vis = new Uint8Array(rooms.length), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), cf = new THREE.Vector3();
+  let key = '', last = 0, hops = new Uint8Array(rooms.length); const vis = new Uint8Array(rooms.length), cf = new THREE.Vector3();
   function look(camera) {
-    const x = camera.position.x, z = camera.position.z; let r0 = roomIx(x, z); if (r0 < 0) r0 = last; last = r0; vis.fill(0); vis[r0] = 1; camera.getWorldDirection(cf); const steep = Math.hypot(cf.x, cf.z) < 0.75, mid = Math.atan2(cf.x, cf.z), half = steep ? Math.PI : Math.min(Math.PI, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect)) + 0.35 + Math.abs(cf.y));
+    const x = camera.position.x, z = camera.position.z; let r0 = roomIx(x, z); if (r0 < 0) r0 = last; last = r0; vis.fill(0); hops.fill(99); vis[r0] = 1; hops[r0] = 0; camera.getWorldDirection(cf); const steep = Math.hypot(cf.x, cf.z) < 0.75, mid = Math.atan2(cf.x, cf.z), half = steep ? Math.PI : Math.min(Math.PI, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect)) + 0.35 + Math.abs(cf.y));
     const go = (r, lo, hi, from, deep) => { for (const d of rooms[r].doors) { if (d.to === from) continue; const [ax, az, bx, bz] = d.seg, cx = Math.max(Math.min(ax, bx), Math.min(Math.max(ax, bx), x)), cz = Math.max(Math.min(az, bz), Math.min(Math.max(az, bz), z)); let l = lo, h = hi;
       if (Math.hypot(cx - x, cz - z) > 0.8) { const a = wrap(Math.atan2(ax - x, az - z) - mid), b = a + wrap(Math.atan2(bx - x, bz - z) - mid - a); let s = Math.min(a, b) - 0.02, e = Math.max(a, b) + 0.02; l = Math.max(lo, s); h = Math.min(hi, e); if (l >= h) { s += s < 0 ? Math.PI * 2 : -Math.PI * 2; e = s + Math.abs(b - a) + 0.04; l = Math.max(lo, s); h = Math.min(hi, e); if (l >= h) continue; } }
-      vis[d.to] = 1; if (deep < 14) go(d.to, l, h, r, deep + 1); } }; go(r0, -half, half, -1, 0);
-    const k = vis.join(''); if (k === key) return; key = k; rooms.forEach((r, i) => { r.on = r.g.visible = !!vis[i]; }); fillProps();
+      vis[d.to] = 1; hops[d.to] = Math.min(hops[d.to], deep + 1); if (deep < 14) go(d.to, l, h, r, deep + 1); } }; go(r0, -half, half, -1, 0);
+    const k = vis.join('') + '|' + Math.round(mid * 12) + '|' + Math.round(x / 0.7) + '|' + Math.round(z / 0.7) + '|' + half.toFixed(1); if (k === key) return; key = k;
+    // near rooms first, so that what is hidden behind them costs nothing
+    rooms.forEach((r, i) => { r.on = r.g.visible = !!vis[i]; if (vis[i]) for (const m of r.g.children) if (m.name === 'static') m.renderOrder = 1 + hops[i]; }); fillProps(x, z, mid, half);
   }
   fillProps(); onProgress?.(0.9); await pause();
 

@@ -1201,9 +1201,9 @@ async function boot() {
   // ---- adaptive resolution ----
   const adapt = (() => {
     const steps = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
-    let i = steps.length - 1, sum = 0, n = 0, good = 0, cap = steps.length - 1;
+    const first = steps.length - 1 - (pixelRatio > 1.4 ? 2 : 0); let i = first, sum = 0, n = 0, good = 0, cap = steps.length - 1;
     return {
-      reset() { i = cap = steps.length - 1; sum = n = good = 0; post.setScale(1); },
+      reset() { cap = steps.length - 1; i = first; sum = n = good = 0; post.setScale(steps[i]); },
       frame(ms) {
         if (ms > 250) return; // A hitch, not a trend.
         sum += ms;
@@ -1216,6 +1216,7 @@ async function boot() {
     };
   })();
 
+  adapt.reset();
   // ---- warm-up: compile every shader before the player gets control ----
   hud.setLoading(0.92, 'Licht en schaduw voorbereiden');
   player.reset();
