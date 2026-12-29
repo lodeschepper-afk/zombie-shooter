@@ -1,22 +1,27 @@
 // The players while they are young: MakeHuman bodies (CC0) with a small skeleton, posed by hand-written movement. Nobody gets hurt: who is down sits on the floor seeing stars.
 import * as THREE from 'three';
 import { fetchBinary } from './bin.js';
-import { grow } from './grow.js';
+import { grow, kindAt } from './grow.js';
+import { STAGE } from './stage.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, LIB = {}, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
 const UP = { spine: 'hips', spine2: 'spine', chest: 'spine2', neck: 'chest', head: 'neck', jaw: 'head' }; for (const s of 'LR') Object.assign(UP, { ['clav.' + s]: 'chest', ['uparm.' + s]: 'clav.' + s, ['foarm.' + s]: 'uparm.' + s, ['hand.' + s]: 'foarm.' + s, ['fingers.' + s]: 'hand.' + s, ['thigh.' + s]: 'hips', ['shin.' + s]: 'thigh.' + s, ['foot.' + s]: 'shin.' + s });
 const HOLD = {}; for (const [k, g] of [['rifle', [0, 0.04, -0.33]], ['bayonet', [0, 0.035, -0.32]], ['heavy', [0, 0.03, -0.36]], ['shotgun', [0, 0.035, -0.325]], ['lightning', [0, -0.012, -0.245]]]) HOLD[k] = { at: [0.06, -0.12, 0.3], left: g };
 HOLD.drum = { at: [0.1, -0.07, 0.42], left: [-0.028, -0.05, 0] }; HOLD.minigun = { at: [0.02, -0.4, 0.2], left: [0, 0.215, -0.14] }; HOLD.rpg = { at: [0.02, -0.05, 0.14], left: [0, 0.08, -0.175] };
 
-export function loadKids(quality) {
-  const tl = new THREE.TextureLoader();
-  return Promise.all(['baby', 'kleuter', 'kind', 'tiener'].map(async (n) => {
+const tl = new THREE.TextureLoader(), BUSY = {}; let quality = 'medium';
+/** Only the bodies of this place come along with the page; another one is fetched as soon as somebody needs it. */
+export const loadKids = (q) => (quality = q, Promise.all([...new Set(Array.from({ length: Math.max(1, Math.min(STAGE.to + 1, 18) - STAGE.from + 1) }, (_, i) => kindAt(STAGE.from + i)))].filter(Boolean).map(needKid)));
+/** The body for this age, or as long as it is on its way another young one: never a grown-up in between. */
+export function youngOf(n) { if (!n || LIB[n]) return n; needKid(n).catch(() => { delete BUSY[n]; }); return Object.keys(LIB).pop() || null; }
+export function needKid(n) {
+  return BUSY[n] ||= (async () => {
     const D = './assets/kids/' + n, [buf, map, nm] = await Promise.all([fetchBinary(D + '.json'), tl.loadAsync(D + '_d.webp'), tl.loadAsync(D + '_n.webp')]);
     const hl = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), at = (T, k) => new T(buf.slice(4 + hl + h.segs[k][0], 4 + hl + h.segs[k][0] + h.segs[k][1] * T.BYTES_PER_ELEMENT));
     const p = at(Uint16Array, 'pos'), no = at(Int8Array, 'nor'), N = h.nv, pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), k = new Float32Array(N * 2); for (let i = 0; i < N; i++) { for (let c = 0; c < 3; c++) { pos[i * 3 + c] = h.lo[c] + (p[i * 4 + c] / 65535) * (h.hi[c] - h.lo[c]); nor[i * 3 + c] = no[i * 4 + c] / 127; } k[i * 2] = p[i * 4 + 3]; k[i * 2 + 1] = no[i * 4 + 3] / 127; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aK', new THREE.BufferAttribute(k, 2)); g.setAttribute('uv', new THREE.BufferAttribute(at(Uint16Array, 'uv'), 2, true)); g.setAttribute('skinIndex', new THREE.BufferAttribute(at(Uint8Array, 'jn'), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(at(Uint8Array, 'wt'), 4, true)); g.setIndex(new THREE.BufferAttribute(at(Uint16Array, quality.tier === 'low' ? 'i1' : 'i0'), 1));
     for (const t of [map, nm]) { t.flipY = false; t.anisotropy = 4; } map.colorSpace = THREE.SRGBColorSpace; LIB[n] = { g, map, nm, J: Object.fromEntries(h.bones.map((b, i) => [b, new V3(...h.joints[i])])), bones: h.bones, ends: h.ends, height: h.height };
-  }));
+  })();
 }
 function material(L, tint) {
   const mat = new THREE.MeshStandardMaterial({ map: L.map, normalMap: L.nm, side: THREE.DoubleSide, metalness: 0 }); mat.customProgramCacheKey = () => 'kid';

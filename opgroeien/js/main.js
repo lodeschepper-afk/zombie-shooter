@@ -2,7 +2,7 @@
 import { createParty } from './party.js';
 import { grow, setAge, stepGrow, NEW } from './grow.js';
 import * as THREE from 'three';
-import { createWorld } from './world.js';
+import { STAGE, stageOf, travel, trip } from './stage.js';
 import { createWeapon } from './weapon.js';
 import { createEffects } from './effects.js';
 import { createRockets } from './rockets.js';
@@ -14,7 +14,7 @@ import { createItems } from './items.js';
 import { gunInDrop, tierOf } from './rarity.js';
 import { createNet } from './net.js';
 import { PVP, createSession, PHASE, isBossWave, bossName, bossKinds } from './session.js';
-import { createAirdrop, DROP } from './airdrop.js';
+import { createAirdrop, DROP, OUT } from './airdrop.js';
 import { CARS, KINDS, MOUNTS, createCars, gunnerOf, landed, mountOf, place, sitAt, touches } from './cars.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
@@ -87,11 +87,12 @@ async function boot() {
     part[key] = Math.max(part[key], Math.min(1, p || 0));
     hud.setLoading(part.world * 0.45 + part.weapon * 0.15 + part.zombies * 0.2 + part.avatars * 0.1, text);
   };
-  const onWorld = progress('world', 'Ziekenhuis laden');
+  const onWorld = progress('world', STAGE.load);
   const weaponReady = createWeapon({ scene, camera, renderer, quality, onProgress: progress('weapon', 'Wapens laden') });
   weaponReady.catch(() => {}); // Reported by the await below, also if the world fails first.
+  const { createWorld } = STAGE.id === 'stad' ? await import('./stad.js') : STAGE.id === 'park' ? await import('./park.js') : await import('./world.js');
   const world = await createWorld({ scene, renderer, quality, onProgress: onWorld });
-  onWorld(1);
+  onWorld(1); const tuneAt = world.tune && new THREE.Vector3(world.tune.x, world.heightAt(world.tune.x, world.tune.z) + 2.5, world.tune.z);
   const weapon = await weaponReady;
   const weaponModel = id => weapon.worldModel(id);
   const safehouses = await createSafehouses({ scene, world, quality, weaponModel });
@@ -123,11 +124,11 @@ async function boot() {
   const net = createNet(), traps = createTraps({ scene, world, effects, audio });
   const crumbs = new THREE.Vector3(), crumble = (x, y, z) => { if (state.mode === 'menu') return; effects.impact(crumbs.set(x, y, z), crumbDir, 'concrete'); }, crumbDir = new THREE.Vector3(0, -1, 0);
   const airdrop = createAirdrop({
-    scene, world, smoke: (x, y, z) => effects.beacon(x, y, z), crumble, onPlane: () => { if (state.mode === 'playing') { audio.rumble(); hud.banner('Er zakt iets door het plafond', 'Volg de oranje rook: munitie en medkits'); } },
+    scene, world, smoke: (x, y, z) => effects.beacon(x, y, z), crumble, onPlane: () => { if (state.mode === 'playing') { if (OUT) audio.plane(); else audio.rumble(); hud.banner(OUT ? 'Airdrop onderweg' : 'Er zakt iets door het plafond', 'Volg de oranje rook: munitie en medkits'); } },
     onLand: p => { if (state.mode !== 'menu') { effects.burst(p, 1.2); audio.thud(p); jolt(p, 0.35); } },
   });
   const packdrop = createAirdrop({ // the crate with parts for a car
-    scene, world, upgrade: true, smoke: (x, y, z) => effects.beacon(x, y, z), crumble, onPlane: () => { if (state.mode === 'playing' && session.pack) { audio.rumble(); hud.banner('Upgrade komt door het plafond', `${CARS[session.pack.kind].up.title}, volg de oranje rook`); } },
+    scene, world, upgrade: true, smoke: (x, y, z) => effects.beacon(x, y, z), crumble, onPlane: () => { if (state.mode === 'playing' && session.pack) { if (OUT) audio.plane(); else audio.rumble(); hud.banner(OUT ? 'Upgrade onderweg' : 'Upgrade komt door het plafond', `${CARS[session.pack.kind].up.title}, volg de oranje rook`); } },
     onLand: p => { if (state.mode !== 'menu') { effects.burst(p, 1.2); audio.thud(p); jolt(p, 0.35); } },
   });
   const mount = { aim: { yaw: 0, pitch: 0 }, heat: 0, hot: false, next: 0 }, boost = { left: 1, on: false }; // the gun on the car this player sits in, and the bottles of the moped
@@ -139,7 +140,7 @@ async function boot() {
       const was = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); const done = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(was); await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
     },
     onCrash: (c, k) => { session.crash(c, k); shake = Math.max(shake, Math.min(1, k / 14)); const safe = CARS[c.kind].open ? 8 : 11; if (k > safe) bitten(Math.round((k - safe) * 1.6), c.x - Math.sin(c.yaw) * 5, c.z - Math.cos(c.yaw) * 5); },
-    onPlane: c => { if (state.mode !== 'playing') return; audio.rumble(); const K = CARS[c.kind]; if (!K.many) hud.banner(`Er komt een ${K.name} aan`, 'Kijk uit, hij valt door het plafond. Volg de oranje rook'); else if (session.cars.filter(q => q.kind === c.kind).length === 1) hud.banner(`${K.many} onderweg`, 'Kijk uit, ze vallen door het plafond. Volg de oranje rook'); },
+    onPlane: c => { if (state.mode !== 'playing') return; if (OUT) audio.plane(); else audio.rumble(); const K = CARS[c.kind]; if (!K.many) hud.banner(`Er komt een ${K.name} aan`, OUT ? 'Hij hangt aan de parachute, volg de oranje rook' : 'Kijk uit, hij valt door het plafond. Volg de oranje rook'); else if (session.cars.filter(q => q.kind === c.kind).length === 1) hud.banner(`${K.many} onderweg`, OUT ? 'Ze hangen aan de parachute, volg de oranje rook' : 'Kijk uit, ze vallen door het plafond. Volg de oranje rook'); },
   });
   /** Something heavy shakes the picture, less with distance. */
   let shake = 0; const jolt = (p, k) => { shake = Math.max(shake, k * Math.max(0, 1 - player.eye.distanceTo(p) / 26)); };
@@ -650,13 +651,18 @@ async function boot() {
 
   // ---- flow ----
   function newGame() {
-    if (session.isHost && session.phase !== PHASE.play && !session.begin()) return;
-    enterGame();
+    if (session.isHost && session.phase !== PHASE.play && !session.begin(STAGE.from - 1)) return;
+    enterGame(); 
+  }
+  /** Guns, extra lives and medkits for whoever starts further on, or comes from the place before. */
+  function equip(guns, lives, medkits) {
+    for (const g of guns) if (weapon.defs[g.id] && !weapon.has(g.id) && weapon.slots.includes(null)) weapon.give(g.id, g.mag == null ? {} : { mag: g.mag, reserve: g.reserve });
+    state.lives = clampInt(lives, MAX_LIVES); state.medkits = clampInt(medkits, MAX_MEDKITS);
   }
   /** Puts this player in the running game: also used by late joiners. */
-  function enterGame() {
+  function enterGame(came = null) {
     setAge(Math.max(1, session.wave + (session.inWave ? 0 : 1)), true);
-    const late = session.wave > 0, waits = late && session.inWave; // a running wave is not joined: watch until it is over
+    const late = session.wave >= STAGE.from, waits = late && session.inWave && !came; // a running wave is not joined: watch until it is over
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
@@ -667,7 +673,10 @@ async function boot() {
     local.g = session.g; shotsSeen.clear(); swingsSeen.clear(); watching = null; specOn = false;
     if (weapon.object) weapon.object.visible = !waits;
     hud.hideOverlays(); hud.healProgress(null); hud.spectate(null); hud.setAds(0); hud.setPrompt(null);
-    if (session.wave === 0) hud.banner('Maak je klaar', coop() ? 'Blijf bij elkaar' : 'Ze hebben je gehoord');
+    if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills); hud.banner(STAGE.name, `Vanaf nu ${session.wave + (session.inWave ? 0 : 1)} jaar`); }
+    else if (STAGE.kit.length) equip(STAGE.kit.map(id => ({ id })), 2, 2); // who starts here gets what the others found on the way
+    if (came) { /* said above */ }
+    else if (session.wave < STAGE.from) hud.banner('Maak je klaar', coop() ? 'Blijf bij elkaar' : 'Ze hebben je gehoord');
     else if (waits) hud.banner(`De anderen zijn ${session.wave}`, 'Je doet mee zodra ze jarig zijn');
     else hud.banner(`Leeftijd ${session.wave + 1}`, 'Je doet mee');
     input.setEnabled(true);
@@ -740,18 +749,19 @@ async function boot() {
   hud.onResume(resume);
 
   // ---- room ----
-  let netNote = '', shownNet = '', leaving = false;
+  let netNote = '', lastCode = '', shownNet = '', leaving = false;
   async function openRoom(fn, failed) {
     if (state.mode === 'playing' || state.mode === 'paused') toMenu();
     netNote = ''; session.stop();
     try {
       if (await fn()) { shotsSeen.clear(); swingsSeen.clear(); if (state.mode === 'dead') toMenu(); return; }
+      if (net.found) { netNote = net.message; setTimeout(() => travel(net.found, { join: true, code: net.code || lastCode }), 900); return; }
       netNote = net.message || failed;
     } catch (e) { netNote = net.message || failed; }
   }
   hud.onCreate(() => openRoom(() => net.create(), 'Een kamer maken lukte niet. Probeer het zo nog eens.'));
   hud.onJoin((code, direct) => { // direct: through an invitation link, straight into the game as soon as it runs
-    if (direct) audio.unlock();
+    if (direct) audio.unlock(); lastCode = String(code || '').toUpperCase();
     openRoom(async () => { const ok = await net.join(code); if (ok && direct) state.wantsIn = true; return ok; }, 'Deze kamer is niet gevonden of zit vol.');
   });
   hud.onLeave(() => leaveRoom());
@@ -823,7 +833,7 @@ async function boot() {
     net.update(dt);
 
     if (state.mode !== 'paused') for (const c of session.cars) if (!(session.ride?.car === c && session.ride.seat === 0 && state.mode === 'playing')) cars.follow(c, dt, session.reported(c));
-    if (state.mode === 'playing') stepPlayer(dt, t);
+    if (state.mode === 'playing') { stepPlayer(dt, t); if (world.tune) audio.waltz(dt, tuneAt); }
     else if (state.mode === 'menu') stepMenu(dt, t);
 
     local.alive = player.alive && state.life === 'alive'; local.wait = state.mode === 'playing' && state.waits; local.ff = state.ff; local.lives = state.lives; local.name = me.n = hud.name() || (coop() ? `Speler ${net.seat + 1}` : 'Speler'); local.climb = !!player.ladder;
@@ -831,7 +841,7 @@ async function boot() {
     local.safe = !!house && !!house.door && !house.door.open && house.door.hp > 0;
     if (state.mode !== 'paused') session.update(dt, t);
     if (state.mode === 'playing') followSession(dt);
-    else if (state.wantsIn && session.phase === PHASE.play) enterGame();
+    else if (state.wantsIn && session.phase === PHASE.play) { const t = journey; journey = null; enterGame(t); if (t) pause(); }
 
     if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 3 || session.cars.some(c => c.kind !== 'tomos') ? 2 : session.wave >= 1 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['tomos']); } }
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
@@ -1046,13 +1056,28 @@ async function boot() {
     if (state.life === 'alive') player.heal(100);
     hud.banner(`Hoera, ${age} jaar!`, boss ? 'Baas verslagen, taart en een extra leven' : NEW[age] || 'Weer een jaartje ouder'); hud.feed(boss ? 'Taart: alles aangevuld' : 'Taart: je bent weer fit', 0);
   }
+  // ---- from one place to the next ----
+  let leavingFor = null, leaveAt = 0, ferry = null, journey = trip;
+  function go(S) {
+    const age = session.wave + 1;
+    travel(S, { ...ferry, age, code: coop() ? net.code : '', guns: carried(), lives: Math.max(state.lives, 1), medkits: state.medkits, traps: state.traps, kills: state.kills });
+  }
+  /** After loading: go on where the place before stopped. */
+  async function arrive() {
+    let t = journey; if (!t) return; if (t.join) { journey = null; if (await net.join(t.code)) state.wantsIn = true; return; } const from = Math.max(STAGE.from, clampInt(t.age, 99)) - 1, score = clampInt(t.score, 1e8);
+    if (t.code && /^[A-Z]{4}$/.test(t.code)) {
+      netNote = 'De anderen komen eraan…'; if (await net.gather(t.code, t.first, clampInt(t.seat, 9)) && !net.isHost) { state.wantsIn = true; return; }
+    }
+    if (state.mode !== 'menu') return; journey = null; if (!session.begin(from, score, coop() ? 26 : 12)) return;
+    enterGame(t); pause();
+  }
   /** Reacts to what the rules (or the host) decided this step. */
   function followSession(dt) {
     if (session.phase === PHASE.play && session.g === local.g) { const age = Math.max(1, session.wave + (session.inWave ? 0 : 1)); if (age !== grow.age) setAge(age, Math.abs(age - grow.age) > 1); }
     world.alarm = session.inWave && (isBossWave(session.wave) || state.time - (state.waveAt || -99) < 14);
     if (session.phase === PHASE.over && local.g === session.g) { if ((state.deathTimer += dt) > 1.6) finish(); return; }
     if (session.phase !== PHASE.play || session.g !== local.g) { // The host started over without us, or stopped.
-      if (session.phase === PHASE.play) enterGame(); else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
+      if (session.phase === PHASE.play) { const t = journey; journey = null; enterGame(t); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
       return;
     }
     const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
@@ -1061,7 +1086,8 @@ async function boot() {
       if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' en '), B.includes(3) ? 'Schiet de groene zombies op afstand kapot, ze ontploffen' : B.includes(2) ? 'Blijf bewegen, zijn raketten slaan in waar je loopt' : 'Spring over zijn schokgolf, stap opzij als hij stormt'); }
       else hud.banner(`Leeftijd ${session.wave}`, session.wave === 1 ? 'Vertrouw niemand die om hulp roept' : session.wave === 2 ? 'Kijk af en toe achter je' : `${session.total} zombies`);
       state.seenWave = session.wave; state.waveAt = state.time;
-    } else if (over) { birthday(session.wave + 1); }
+    } else if (over) { birthday(session.wave + 1); const S = stageOf(session.wave + 1); if (S !== STAGE && !leavingFor) { leavingFor = S; leaveAt = 7.5; ferry = { first: session.isHost, seat: net.seat, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score }; } }
+    if (leavingFor && (leaveAt -= dt) < 7.5) { if (leaveAt < 3.4 && !ferry.told) { ferry.told = true; hud.banner(`${leavingFor.go}!`, leavingFor.sub); } if (leaveAt < 0) { const S = leavingFor; leaveAt = 1e9; go(S); } }
     if (over) moreTraps();
     state.seenIn = session.inWave;
     if (state.life !== 'alive') {
@@ -1099,7 +1125,7 @@ async function boot() {
     const back = Math.sin(t * 0.037) * 3;
     const x = ps.pos.x + Math.cos(ps.yaw) * a * 6 + Math.sin(ps.yaw) * back;
     const z = ps.pos.z - Math.sin(ps.yaw) * a * 6 + Math.cos(ps.yaw) * back;
-    camera.position.set(x, 1.15 + Math.sin(t * 0.11) * 0.2, z);
+    camera.position.set(x, world.heightAt(x, z) + (OUT ? 1.6 : 1.15) + Math.sin(t * 0.11) * 0.2, z);
     camera.rotation.set(-0.03 + Math.sin(t * 0.07) * 0.02, ps.yaw + a * 0.35, 0);
     setFov(0);
     camera.updateMatrixWorld(true);
@@ -1126,7 +1152,7 @@ async function boot() {
   let t0 = 0; const selfArgs = { self: true, name: '', color: '#ffffff', alive: true, mate: true, crouch: 0, vx: 0, vz: 0 }, selfRide = {};
   function stepSelf() {
     const r = state.mode !== 'menu' && ridden && ridden.seat === 0 && player.alive ? cars.rider(ridden.car, 0, selfRide) : null;
-    if (state.mode === 'menu') { setAge(1, true); const o = selfArgs, ps = world.playerStart, a = Math.PI + ps.yaw + Math.sin(t0 * 0.3) * 0.35; o.x = ps.pos.x - Math.sin(ps.yaw) * 1.9 + Math.cos(ps.yaw) * 0.75; o.z = ps.pos.z - Math.cos(ps.yaw) * 1.9 - Math.sin(ps.yaw) * 0.75; o.y = 0; o.yaw = a; o.pitch = 0; o.weapon = 'minigun'; o.seat = o.rider = null; o.color = '#7fb4d8'; avatars.set('me', o); return; }
+    if (state.mode === 'menu') { setAge(STAGE.from, true); const o = selfArgs, ps = world.playerStart, a = Math.PI + ps.yaw + Math.sin(t0 * 0.3) * 0.35; o.x = ps.pos.x - Math.sin(ps.yaw) * 1.9 + Math.cos(ps.yaw) * 0.75; o.z = ps.pos.z - Math.cos(ps.yaw) * 1.9 - Math.sin(ps.yaw) * 0.75; o.y = world.heightAt(o.x, o.z); o.yaw = a; o.pitch = 0; o.weapon = 'minigun'; o.seat = o.rider = null; o.color = '#7fb4d8'; avatars.set('me', o); return; }
     if (!r) { if (avatars.has('me')) avatars.remove('me'); return; }
     const o = selfArgs, c = ridden.car; o.x = r.hips.x; o.y = r.hips.y - 1; o.z = r.hips.z; o.yaw = c.yaw; o.pitch = 0; o.weapon = weapon.current; o.seat = player.pos; o.rider = r; if (coop()) o.color = net.color; avatars.set('me', o);
   }
@@ -1249,7 +1275,7 @@ async function boot() {
   step(0.016); render();
   input.setEnabled(false);
   hud.showMenu(state.best);
-  net.init().catch(() => {}); // Never holds up solo play.
+  net.init().catch(() => {}).then(arrive); // Never holds up solo play.
 
   function frame(now) {
     requestAnimationFrame(frame);

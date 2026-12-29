@@ -273,3 +273,7 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 .gun.ride #car{bottom:calc(20px + var(--b))}.touch.gun.ride #car{bottom:calc(8px + var(--b))}.touch #car #arm span{font-size:15px;margin-bottom:3px}
 .drive.jet.touch #tBoost{display:grid;width:82px;height:82px;right:calc(24px + var(--r));bottom:calc(92px + var(--b));border-width:2px;border-color:#ff8a4c}#tBoost svg{width:36px;height:36px}.gun .tb:has(.ax) svg:not(.ax){display:block!important}.gun #touch .tb .ax{display:none!important}
 .drive.gun #tFire{right:calc(24px + var(--r));bottom:calc(92px + var(--b))}.drive:is(.gun,.jet) #tJump{width:62px;height:62px;right:calc(120px + var(--r));bottom:calc(84px + var(--b))}
+
+#stages{display:none;gap:8px;margin-top:20px;flex-wrap:wrap}[data-state=menu][data-view=home] #stages{display:flex}
+#stages a{flex:1 1 130px;display:grid;gap:2px;padding:9px 12px;background:#efe9dc14;color:var(--paper);text-decoration:none;font-size:15px;border-bottom:3px solid transparent}#stages a b{font:700 19px/1.1 var(--num)}#stages a span{opacity:.8}#stages a[aria-current]{background:#efe9dc2e;border-color:var(--paper)}
+@media (max-height:460px){#stages{margin-top:10px}#stages a{padding:5px 10px;flex-basis:100px;font-size:13px}#stages a b{font-size:16px}}

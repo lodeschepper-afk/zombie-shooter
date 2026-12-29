@@ -124,14 +124,15 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   function hostile(a, b) { return a !== b && !grow.young && bold(a) && bold(b); }
 
   // ---- host: game and waves ----
-  function begin() {
+  /** from: the last year already lived, score: what the team earned so far. */
+  function begin(from = 0, score = 0, rest = 10) {
     if (!host()) return false;
     s.g = 1 + Math.floor(Math.random() * 9e6);
-    s.phase = PHASE.play; s.wave = 0; s.left = s.total = s.toSpawn = 0; s.inWave = false; s.between = 10; s.score = 0; s.tally.clear(); wounds.clear();
+    s.phase = PHASE.play; s.wave = from; s.left = s.total = s.toSpawn = 0; s.inWave = false; s.between = rest; s.score = score; s.tally.clear(); wounds.clear();
     emptyFor = 0; deceiverWait = gunners = brutes = 0; clearExtras();
     zombies.setAuthority(true); zombies.reset();
     repairDoors();
-    items.hostRefill(1, { nav: zombies.nav, players, team: teamSize() });
+    items.hostRefill(from + 1, { nav: zombies.nav, players, team: teamSize() });
     sendIn = 0;
     return true;
   }
@@ -381,6 +382,8 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (z && z.alive) zombies.damage(z, amount, { part: PARTS[part], dir: d, by });
   }
   /** Called from the zombies' onKill hook, on the host only. */
+  /** Points from the place before. */
+  s.carry = (p, k) => { if (host()) { const t = tally(myId()); t.points = p; t.kills = k; } else net.send('carry', { p, k }, 'host'); };
   s.killed = (z, headshot, by) => {
     if (s.phase !== PHASE.play || !host()) return;
     const points = (zombies.types[z.type]?.points || 100) + (headshot ? 50 : 0);
@@ -479,6 +482,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
       const m = remote.get(from);
       if (!m || !m.playing || s.phase !== PHASE.play) return;
       if (type === 'hit') { if (Array.isArray(data.h) && Array.isArray(data.d) && m.alive) remoteHit(from, m, data); } else if (type === 'door') { const d = doors[int(data.i, 0, 99)]; if (d && near(from, d.pos)) setDoor(d, !!data.o); }
+      else if (type === 'carry') { const t = tally(from); if (!t.carried) { t.carried = true; t.points += int(data.p, 0, 1e6); t.kills += int(data.k, 0, 1e4); } }
       else if (type === 'slain') { if (typeof data.f === 'string') frag(data.f, from); }
       else if (type === 'ride') { if (Number.isInteger(data.n) && allowed(from + 'r', 1, 3)) seat(from, data.n); } else if (type === 'leave') unseat(from);
       else if (type === 'pack') { if (s.pack && data.n === s.pack.n && s.pack.t >= DROP.land && near(from, s.pack)) fit(); }

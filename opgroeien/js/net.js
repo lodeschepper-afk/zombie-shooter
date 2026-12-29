@@ -1,3 +1,4 @@
+import { STAGE, STAGES } from './stage.js';
 import { p2pTransport, BROKERS } from './net-p2p.js';
 
 // Co-op networking over presence only: every peer keeps one small absolute state object that all others see.
@@ -14,7 +15,7 @@ const EVENT_MAX = 900, QUEUE_MAX = 600;
 export const MAX_PLAYERS = 9;
 const SEND_MS = 40, BEAT_MS = 1000, STALE_MS = 5000, GONE_MS = 1500, LAPSE_MS = 10000;
 // The number is the version of the game: raise it whenever old and new pages must not share a room.
-const PREFIX = 'groei1-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+const PREFIX = 'groei2-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const PLAYER_COLORS = ['#ffb347', '#6fc3ff', '#9be36b', '#ff8fa3', '#c9a2ff', '#ffe45c', '#5fe0cf', '#ff7a4a', '#d9dde2'];
 
 // ---- compact numbers: each value takes a fixed number of URL-safe base64 characters (6 bits each) ----
@@ -72,6 +73,7 @@ export function createNet() {
   let me = 'solo', session = '', joined = false, asking = false;
   let host = { e: 0, id: '', j: '' }, wasHost = true, hostLostAt = 0, refusedAt = 0, offlineAt = 0;
   let members = [];               // [{id, j, seat}], kept by everybody so that any member can take over
+  let found = null;
   const recs = new Map();         // id -> record of another member
   const queue = []; let seq = 0;  // the sequence number never restarts while the page lives
   let myState = {}, myWorld = null, world = null, dirty = true, worldNew = true, worldAt = 0, lastSend = 0, lastBeat = 0, beat = 0, sentKeys = {};
@@ -236,8 +238,8 @@ export function createNet() {
   function tick() { if (!room || ticking) return; ticking = true; try { const t = now(); if (joined) upkeep(t); flush(t); } finally { ticking = false; } }
 
   // ------------------------------------------------------------ rooms
-  async function enter(c, ask) {
-    const r = await transport.join(PREFIX + c.toLowerCase());
+  async function enter(c, ask, where = STAGE.id) {
+    const r = await transport.join(PREFIX + where + '-' + c.toLowerCase());
     room = r; session = token(); joined = false; asking = ask; members = []; recs.clear(); raw.clear(); queue.length = 0;
     host = { e: 0, id: '', j: '' }; hostLostAt = refusedAt = offlineAt = 0; world = null; sentKeys = {}; dirty = true; lastSend = 0;
     unsub = r.onPeers(onChange, (e) => { if (room === r) lost(e); });
@@ -276,16 +278,16 @@ export function createNet() {
       return !!transport;
     })();
   }
-  async function create() {
+  async function create(fixed) {
     const mine = await begin(); if (!mine) return null;
     try {
       for (let n = 0; n < 6; n++) {
         let c = ''; for (const b of crypto.getRandomValues(new Uint8Array(4))) c += LETTERS[b % LETTERS.length];
-        if (window.__NET_CODE) c = window.__NET_CODE(n);
+        if (window.__NET_CODE) c = window.__NET_CODE(n); if (fixed) c = fixed;
         const r = await enter(c, false);
         if (mine !== attempt) { await leaveRoom(r); return null; }
         if (!(await until(() => me !== 'solo', 8000, mine))) throw new Error('no answer');
-        if (await until(() => [...raw.values()].some((s) => s.q !== 1), transport?.slow ? 2200 : 1200, mine)) { close(); await leaveRoom(r); await sleep(Math.random() * 200); continue; } // taken
+        if (await until(() => [...raw.values()].some((s) => s.q !== 1), transport?.slow ? 2200 : 1200, mine)) { close(); await leaveRoom(r); if (fixed) return join(fixed); await sleep(Math.random() * 200); continue; } // taken
         if (mine !== attempt || !room) return null;
         code = c; members = [{ id: me, j: session, seat: 0 }]; host = { e: 1, id: me, j: session };
         joined = true; dirty = true; checkHost(); process(); tick(); setStatus('joined'); return c;
@@ -293,7 +295,18 @@ export function createNet() {
       throw new Error('no free code');
     } catch (e) { fail(mine, e?.code === 'unavailable' ? TEXT.noServer : TEXT.failed); return null; }
   }
-  async function join(c) {
+  /** Together from one place to the next: whoever was host opens the room again, the others look for it. */
+  async function gather(c, first, seat = 0) {
+    const t = now(), patience = 22000 + seat * 7000;
+    while (!first && now() - t < patience) { if (await join(c, true)) return true; if (status === 'unavailable') return false; await sleep(700); }
+    return !!(await create(c));
+  }
+  /** Is this room playing somewhere else? */
+  async function elsewhere(c) {
+    for (const S of STAGES) { if (S === STAGE) continue; const mine = await begin(); if (!mine) return null; try { await enter(c, false, S.id); const ok = await until(() => [...raw.values()].some((s) => !s.c && readHost(s)), transport?.slow ? 6000 : 1500, mine); const r = close(); await leaveRoom(r); if (ok) return S; } catch { return null; } if (mine !== attempt) return null; }
+    return null;
+  }
+  async function join(c, here = false) {
     c = String(c || '').toUpperCase().replace(/[^A-Z]/g, '');
     if (c.length !== 4) { setStatus(status, TEXT.badCode); return false; }
     const mine = await begin(); if (!mine) return false;
@@ -302,7 +315,7 @@ export function createNet() {
       if (mine !== attempt) { await leaveRoom(r); return false; }
       if (!(await until(() => me !== 'solo', 8000, mine))) throw new Error('no answer');
       const best = () => { let b = null; for (const [id, s] of raw) { if (s.c) continue; const h = readHost(s); if (h && h[1] === id && h[2] === s.j && (!b || h[0] > b.h[0] || (h[0] === b.h[0] && id < b.h[1]))) { const list = readMembers(s.m); if (list) b = { h, list }; } } return b; };
-      if (!(await until(best, transport?.slow ? 8000 : 2500, mine))) { fail(mine, TEXT.notFound); return false; }
+      if (!(await until(best, transport?.slow ? 8000 : 2500, mine))) { if (!here) { const S = await elsewhere(c); if (S) { found = S; fail(attempt, 'Jullie spelen al verder op een andere plek, even laden'); return false; } fail(attempt, TEXT.notFound); return false; } fail(mine, TEXT.notFound); return false; }
       const mineIn = (l) => l.some((m) => m.id === me && m.j === session);
       let fullSince = 0;
       await until(() => { const b = best(); if (!b) return false; if (mineIn(b.list)) return true; if (b.list.length >= MAX_PLAYERS) { fullSince ||= now(); return now() - fullSince > (transport?.slow ? 1200 : 400); } fullSince = 0; return false; }, transport?.slow ? 10000 : 6000, mine);
@@ -331,7 +344,7 @@ export function createNet() {
     get status() { return status; }, get message() { return message; }, get code() { return code; }, get myId() { return me; }, get isHost() { return amHost(); },
     get hostId() { return joined ? host.id : me; }, get world() { return world; }, get color() { return PLAYER_COLORS[seatOf(me)]; }, get seat() { return seatOf(me); }, stats,
     onStatus: sub('status'), onHostChange: sub('host'), onPeerLeft: sub('left'), onWorld: sub('world'), onEvent: sub('event'),
-    init, create, join, leave, handover,
+    init, create, join, gather, leave, handover, /** the place where the room of the last join turned out to be */ get found() { return found; },
     setName(n) { n = cleanName(n); if (n !== name) { name = n; dirty = true; } },
     /** Other players. `age` is the number of milliseconds since their last change; the array is new, the states are shared. */
     peers() { const t = now(), out = []; if (joined) for (const m of members) { const r = recs.get(m.id); if (r) out.push({ id: r.id, name: r.name || 'Speler', color: PLAYER_COLORS[m.seat], state: r.state, age: t - r.at }); } return out; },

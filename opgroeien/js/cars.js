@@ -2,7 +2,7 @@
 // session.js. The record of a car: { n number, kind, x, y, z, yaw, v speed, steer, t seconds since the call, hp, seats [ids], used, up upgraded }.
 // Whoever sits behind the wheel simulates the car; the others follow what that player reports.
 import * as THREE from 'three';
-import { DROP, createAirdrop } from './airdrop.js';
+import { DROP, createAirdrop, OUT } from './airdrop.js';
 import { loadCar } from './car-models.js';
 import { MOUNTS, buildUpgrade } from './car-up.js';
 
@@ -113,7 +113,7 @@ export function createCars({ scene, world, quality, effects, audio, compile, onC
     for (const n of [...list.keys()]) if (!cars.some((c) => c.n === n && c.kind === list.get(n).c.kind)) forget(n);
     for (const c of cars) {
       const o = local(c), K = o.K, m = o.m, down = landed(c); o.c = c; o.hit -= dt;
-      o.drop.update(dt, time, { n: c.n, x: c.sx, z: c.sz, t: c.t }, c.used);
+      o.drop.update(dt, time, !OUT || c.t < DROP.land + 3 || !c.used ? { n: c.n, x: c.sx, z: c.sz, t: c.t } : null, c.used);
       if (!down) { c.x = c.sx; c.z = c.sz; c.y = world.heightAt(c.x, c.z); o.py = c.y; }
       if (down && !o.down) { o.down = true; o.dive = -0.6; settle(o, 1); }
       const v = o.mover; v.on = down; v.x = c.x; v.y = c.y; v.z = c.z; v.yaw = c.yaw;

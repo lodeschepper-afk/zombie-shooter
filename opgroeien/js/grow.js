@@ -2,7 +2,7 @@
 const SIZE = [[1, 0.43], [2, 0.49], [3, 0.54], [4, 0.585], [5, 0.625], [6, 0.66], [8, 0.72], [10, 0.78], [12, 0.84], [15, 0.93], [18, 1]];
 /** Size next to a grown-up of 1.80 m. */
 export function sizeAt(age) { if (age <= 1) return SIZE[0][1]; for (let i = 1; i < SIZE.length; i++) if (age <= SIZE[i][0]) { const [a, x] = SIZE[i - 1], [b, y] = SIZE[i]; return x + (y - x) * (age - a) / (b - a); } return 1; }
-export const kindAt = (age) => (age <= 2 ? 'baby' : age <= 5 ? 'kleuter' : age <= 12 ? 'kind' : age <= 17 ? 'tiener' : null);
+export const kindAt = (age) => (age <= 2 ? 'baby' : age <= 5 ? 'kleuter' : age <= 11 ? 'kind' : age <= 17 ? 't' + age : null); // every teenager has an outfit of its own;
 export const ADULT = 18;
 /** s: size right now (glides after a birthday), kind: which young model the others see, null for a grown-up. */
 export const grow = { age: 1, s: SIZE[0][1], kind: 'baby', young: true };

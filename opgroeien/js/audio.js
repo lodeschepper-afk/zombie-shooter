@@ -1,5 +1,6 @@
 // Most sounds are synthesised once into buffers, then played as cheap one-shot voices. Footsteps, and the start, tyres and
 // crashes of the cars are recordings (assets/sound, see CREDITS.txt there); until those are in, synthesised steps stand in.
+import { STAGE } from './stage.js';
 import { fetchJson } from './bin.js';
 const MAX_VOICES = 34;
 
@@ -301,6 +302,22 @@ const RECIPES = {
   }), sr, 0.96, 1.6)],
   rock: [1, sr => finish(make(sr, 0.9, a => { noise(a, sr, { amp: 2.2, decay: 0.05, lp0: 4200, lp1: 400 }); tone(a, sr, { amp: 1.7, f0: 130, f1: 48, decay: 0.1 }); for (let i = 0; i < 20; i++) noise(a, sr, { at: 0.05 + Math.random() ** 1.5 * 0.7, amp: 0.5 * Math.random(), decay: 0.008, lp0: 6000, hp: 900 }); }), sr, 0.95, 1.3)],
   party: [1, sr => finish(make(sr, 1.6, a => { [[0, 523], [0.13, 659], [0.26, 784], [0.42, 1047]].forEach(([at, f], i) => { for (const [k, g] of [[1, 0.5], [2, 0.22], [3, 0.12]]) tone(a, sr, { at, amp: g, f0: f * k, f1: f * k, decay: i === 3 ? 0.4 : 0.12, attack: 0.01 }); }); for (let i = 0; i < 26; i++) noise(a, sr, { at: 0.42 + Math.random() * 0.5, amp: 0.25 * Math.random(), decay: 0.01, lp0: 7000, hp: 1500 }); }), sr, 0.8, 1.2)],
+  bell: [1, sr => finish(make(sr, 2.6, (a) => { // one tooth of a music box that has seen better days
+    tone(a, sr, { amp: 0.9, f0: 523, decay: 0.55 }); tone(a, sr, { amp: 0.5, f0: 527.5, decay: 0.5 }); tone(a, sr, { amp: 0.32, f0: 1572, decay: 0.22 }); tone(a, sr, { amp: 0.2, f0: 2840, decay: 0.09 }); tone(a, sr, { amp: 0.1, f0: 5200, decay: 0.03 });
+  }), sr, 0.8)],
+  plane: [1, sr => finish(make(sr, 11, (a, n) => { // four propellers coming over
+    let p = 0, q = 0, l = 0, w = 0; for (let i = 0; i < n; i++) { const t = i / sr, x = (t - 5) / 2.6, e = Math.exp(-x * x * 0.55), f = 74 - 7 * Math.tanh((t - 5) * 0.8); p += f / sr; q += (f * 1.017) / sr; const v = ((p % 1) - 0.5) + ((q % 1) - 0.5) + ((p * 2.01) % 1 - 0.5) * 0.5; w += (rnd() - w) * 0.09; l += (v * 0.6 + w * 1.5 - l) * (0.03 + 0.1 * e); a[i] = l * e; } }), sr, 0.85)],
+  outdoor: [1, sr => { // loops: the end is cross-faded into the start
+    const n = sr * 9 | 0, x = sr * 1.5 | 0, src = new Float32Array(n + x); let l = 0, m = 0, r = 0;
+    for (let i = 0; i < n + x; i++) {
+      const t = i / sr, g = 0.55 + 0.25 * Math.sin(t * 0.9) + 0.2 * Math.sin(t * 2.3 + 1), w = rnd();
+      l += (w - l) * (0.02 + 0.035 * g); m += (l - m) * 0.08; r += (w - r) * 0.004; src[i] = m * g + r * 2.2;
+    }
+    const a = src.slice(0, n);
+    for (let i = 0; i < x; i++) { const k = i / x; a[i] = src[i] * Math.sqrt(k) + src[n + i] * Math.sqrt(1 - k); }
+    let p = 0; for (const v of a) p = Math.max(p, Math.abs(v));
+    return a.map(v => v * 0.8 / p);
+  }],
   rumble: [1, sr => finish(make(sr, 7.6, (a, n) => { // a ceiling that gives way: groaning beams, trickling plaster, then everything at 6 s
     let w = 0, p = 0; for (let i = 0; i < n; i++) { const t = i / sr, e = t < 6 ? 0.1 + 0.5 * (t / 6) ** 2 : Math.max(0, 1 - (t - 6) / 1.4); w += (rnd() - w) * 0.012; p += (46 + 9 * Math.sin(t * 1.7) + 5 * Math.sin(t * 4.1)) / sr; a[i] += (w * 5 + ((p % 1) - 0.5) * 0.25 * (0.4 + 0.6 * Math.sin(t * 2.3) ** 2)) * e; }
     for (let i = 0; i < 60; i++) noise(a, sr, { at: 5.9 * Math.sqrt(Math.random()), amp: 0.16 * Math.random(), decay: 0.01, lp0: 5000, hp: 900 });
@@ -318,7 +335,7 @@ const RECIPES = {
   }]
 };
 
-const HALF = new Set(['shriek', 'hiss', 'breath', 'groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'rumble', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
+const HALF = new Set(['shriek', 'hiss', 'breath', 'groan', 'attack', 'scream', 'help', 'wave', 'over', 'wind', 'outdoor', 'plane', 'rumble', 'bossRoar']); // little above 10 kHz: half the rate halves the start-up work
 const SHOT = { rifle: 'shot', bayonet: 'shotBayonet', drum: 'shotDrum', heavy: 'shotHeavy', minigun: 'shotMinigun', rpg: 'shotRpg', shotgun: 'shotShotgun', lightning: 'shotLightning', turret: 'shotHeavy', launcher: 'shotRpg' }, SHOT_GAIN = { turret: 0.62, launcher: 0.9, rifle: 0.8, bayonet: 0.9, drum: 0.62, heavy: 0.66, minigun: 0.6, rpg: 0.95, shotgun: 0.95, lightning: 0.8 };
 const SWING = { light: 'swing', heavy: 'swingHeavy', stab: 'stab' };
 const DOOR = { open: 'doorOpen', close: 'doorClose', hit: 'doorHit', break: 'doorBreak' };
@@ -339,6 +356,7 @@ const ZOMBIE = {
   step: { buf: 'stepDirt', gain: 0.32, ref: 5, send: 0.04, pri: 0, gap: 0.06, lo: 0.75, span: 0.25 }
 };
 
+const WALTZ = [0, null, 7, null, 7, null, 3, null, 7, null, 7, null, 5, null, 8, 7, 5, null, 3, null, null, null, null, null, 2, null, 5, null, 5, null, -1, null, 5, null, 5, null, 3, null, 2, 0, -1, null, 0, null, null, null, 12, null, 11, null, 8, null, 7, 5, 3, null, 2, null, -1, null, 0, null, null, null, null, null], waltz = { t: 2, i: 0 };
 export function createAudio({ context } = {}) {
   let ctx = null, master, dry, wet, windGain, buffers = null, muted = false, camera = null, wantWind = false, windSrc = null, hushed = 0, spinSrc = null, spinGain = null, real = false, foot = 1;
   const engines = new Map(), lastTake = {};
@@ -425,7 +443,7 @@ export function createAudio({ context } = {}) {
   const every = (k, gap) => { const t = ctx ? ctx.currentTime : 0; if (t - (lastAt[k] ?? -9) < gap) return false; lastAt[k] = t; return true; };
   function wind() {
     if (!ctx) return;
-    if (wantWind && !windSrc) { windSrc = ctx.createBufferSource(); windSrc.buffer = buffers.wind[0]; windSrc.loop = true; windSrc.connect(windGain); windSrc.start(); }
+    if (wantWind && !windSrc) { windSrc = ctx.createBufferSource(); windSrc.buffer = buffers[STAGE.out ? 'outdoor' : 'wind'][0]; windSrc.loop = true; windSrc.connect(windGain); windSrc.start(); }
     windGain.gain.setTargetAtTime(wantWind ? 0.16 * (1 - hushed) : 0, ctx.currentTime, 0.8);
   }
   const wake = () => { if (ctx && !context && ctx.state !== 'running' && document.visibilityState !== 'hidden') ctx.resume().catch(() => {}); };
@@ -524,6 +542,9 @@ export function createAudio({ context } = {}) {
     slam(pos) { play('slam', { gain: 1, pos, ref: 26, send: 0.35, pri: 2 }); },
     rock(pos) { play('rock', { gain: 0.9, pos, ref: 18, send: 0.3, pri: 2 }); },
     party() { play('party', { gain: 0.5, send: 0.3, pri: 2 }); },
+    /** The carousel still plays its waltz, a little slower every round. */
+    waltz(dt, pos) { if (!ctx) return; waltz.t -= dt; if (waltz.t > 0) return; const n = WALTZ[waltz.i % WALTZ.length], drag = 1 + 0.35 * (waltz.i % WALTZ.length) / WALTZ.length; waltz.t = 0.3 * drag; if (n !== null) play('bell', { gain: 0.5, rate: 2 ** (n / 12) * (1 - 0.018 * drag + 0.006 * Math.sin(waltz.i)), pos, ref: 5, send: 0.5, pri: 0 }); if (++waltz.i % WALTZ.length === 0) waltz.t = 7; },
+    plane() { play('plane', { gain: 0.5, send: 0.2, pri: 2 }); },
     rumble() { play('rumble', { gain: 0.85, send: 0.35, pri: 2 }); },
     thud(pos) { play('slam', { gain: 0.6, pos, ref: 14, send: 0.25, pri: 2, rate: 1.35 }); },
     wave() { play('wave', { gain: 0.38, send: 0.7, pri: 2 }); },

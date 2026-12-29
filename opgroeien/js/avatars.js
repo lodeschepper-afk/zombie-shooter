@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createEnemies } from './enemies.js';
 import { MAX_PLAYERS } from './net.js';
 import { grow } from './grow.js';
-import { buildKid, loadKids } from './kid.js';
+import { buildKid, loadKids, youngOf } from './kid.js';
 
 const V3 = THREE.Vector3, PI = Math.PI;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -104,8 +104,8 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
 
   /** The young model of this player, or null for a grown-up. */
   function kidOf(a) {
-    if (a.kid && a.kid.kind === grow.kind) return a.kid; if (a.kid) { a.kid.root.visible = false; a.kid = null; } if (!grow.kind) return null;
-    const m = a.kids || (a.kids = new Map()); let k = m.get(grow.kind); if (!k) { m.set(grow.kind, k = buildKid(grow.kind, a.tint)); scene.add(k.root); } k.paint(a.tint); k.root.visible = true; return (a.kid = k);
+    const kind = youngOf(grow.kind); if (a.kid && a.kid.kind === kind) return a.kid; if (a.kid) { a.kid.root.visible = false; a.kid = null; } if (!kind) return null;
+    const m = a.kids || (a.kids = new Map()); let k = m.get(kind); if (!k) { m.set(kind, k = buildKid(kind, a.tint)); scene.add(k.root); } k.paint(a.tint); k.root.visible = true; return (a.kid = k);
   }
   const how = {}, at = new V3(), va = new V3();
   /** The ladder someone hangs on: close in front of the rungs, between bottom and top. */
@@ -217,7 +217,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
     },
     reset() { for (const id of [...list.keys()]) api.remove(id); },
     /** Shows everything once so that shaders can be compiled in advance. */
-    prewarm(on) { rig.prewarm(on); if (on && grow.kind) { const k = kidOf(free[0]); k.root.position.set(0, 0, 0); } else if (free[0]?.kid) free[0].kid.root.visible = false; for (const a of free) a.tag.s.visible = on; },
+    prewarm(on) { rig.prewarm(on); if (on && grow.kind && youngOf(grow.kind)) { const k = kidOf(free[0]); k.root.position.set(0, 0, 0); } else if (free[0]?.kid) free[0].kid.root.visible = false; for (const a of free) a.tag.s.visible = on; },
   };
   function swingPose(a, dt) {
     const e = a.body, keys = a.move;

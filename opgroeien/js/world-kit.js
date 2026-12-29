@@ -1,7 +1,7 @@
 // Geometry helpers: everything static is baked to world space and merged per material and grid cell.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-const TILE = { conc: 3, plaster: 4.6, brick: 2.2, rust: 2, roof: 1.7, wood: 1.3, sack: 0.45, rock: 2.6, paint: 2.4, paintR: 2.4, paintB: 2.4, rubber: 1 }; // metres per repeat
+const TILE = { conc: 3, plaster: 4.6, brick: 2.2, rust: 2, roof: 1.7, wood: 1.3, sack: 0.45, rock: 2.6, paint: 2.4, paintR: 2.4, paintB: 2.4, rubber: 1, hedge: 2.3, canvas: 1, pad: 1 }; // metres per repeat
 
 let seed = 90210;
 export const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };

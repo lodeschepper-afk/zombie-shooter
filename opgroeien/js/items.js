@@ -1,7 +1,7 @@
 // Pickups in the yard and in the safehouses, plus the "what can I use here" query.
 import * as THREE from 'three';
 import { createKit, itemGeometry } from './item-models.js';
-import { spots as SPOTS, PLACES } from './map.js';
+import { SPOTS, PLACES } from './place.js';
 import { RANKING, tierOf, weaponsForWave } from './rarity.js';
 
 const NAMES = { rifle: 'geweer', bayonet: 'bajonetgeweer', axe: 'strijdbijl', knife: 'mes', drum: 'trommelpistool', heavy: 'zwaar geweer', minigun: 'minigun', rpg: 'RPG', shotgun: 'pompgeweer', lightning: 'bliksemgeweer' };

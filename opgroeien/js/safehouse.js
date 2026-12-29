@@ -2,10 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, vnoise } from './world-kit.js';
-import { SHELTERS, DOORS as HOUSE_DOORS } from './map.js';
+import { SHELTERS, DOORS as HOUSE_DOORS, DIM, HOUSE, HOUSE_LAMPS } from './place.js';
 import { createKit, merge, place, decalGeo } from './item-models.js';
 
-const DIM = { U: 3.5, V: 2.8, T: 0.1, H: 3, F: 0, doorW: 1.5, doorH: 2.2 }, HOUSE = { x: 0, z: 0, y: 0, T: 0.2, doorH: 2.2 };
 const AWAY = -1000, MAX_HP = 600, PW = 1.7, PH = 2.28, SLIDE = 1.68;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const LAMP = { open: new THREE.Color(1.6, 0.75, 0.12), closed: new THREE.Color(0.15, 1.5, 0.4), broken: new THREE.Color(1.8, 0.1, 0.05) };
@@ -156,7 +155,10 @@ export function createSafehouses({ scene, world, quality, weaponModel }) {
     const lean = Math.sign(new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw0).dot(n)) * -turn; // the top falls towards n
     doors.push(door); door.update(0.001); moving = true;
   }
-  const lamps = [...list.map((h) => ({ x: h.center.x, y: h.center.y + H - 1.68, z: h.center.z, far: 6.2, k: 13 }))];
+  // bulbs in every room; the real light is shared with the safehouses and hangs in the hall
+  if (HOUSE_LAMPS.length) { const parts = [], bulbs = []; for (const [u, v] of HOUSE_LAMPS) { const x = HOUSE.x + u, z = HOUSE.z + v, y = HOUSE.y + HOUSE.H; parts.push([place(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 5), x, y - 0.15, z), 0x191817], [place(new THREE.CylinderGeometry(0.05, 0.17, 0.12, 14, 1, true), x, y - 0.33, z), 0x5a4a34]); bulbs.push(place(new THREE.SphereGeometry(0.05, 8, 6), x, y - 0.36, z)); }
+    scene.add(new THREE.Mesh(merge(parts), kit.make(0.8, 0.2, { side: THREE.DoubleSide })), new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 4.6, 2.3) }))); }
+  const lamps = [...list.map((h) => ({ x: h.center.x, y: h.center.y + H - 1.68, z: h.center.z, far: 6.2, k: 13 })), ...(!HOUSE_LAMPS.length ? [] : [{ x: HOUSE.x, y: HOUSE.y + HOUSE.H - 0.45, z: HOUSE.z, far: 9.5, k: 20 }])];
   world.doors = doors; world.safehouses = list;
 
   let wob = 0;

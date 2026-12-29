@@ -91,12 +91,15 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder }) {
       const h = (p.crouch > 0.5 ? 1.25 : 1.8) * grow.s, room = world.ceiling(p.pos, RADIUS, p.pos.y + Math.max(0.3, h - 0.1)) - h - p.pos.y;
       if (p.velocity.y * dt > room) p.velocity.y = Math.min(0, room / dt);
     }
+    if (p.grounded && world.carry) p.yaw += world.carry(p.pos, dt); // roundabout
     const px = p.pos.x, pz = p.pos.z;
     p.pos.x += p.velocity.x * dt; p.pos.z += p.velocity.z * dt; p.pos.y += p.velocity.y * dt;
     const hit = world.collide(p.pos, RADIUS, (p.crouch > 0.5 ? 1.25 : 1.8) * grow.s);
     p.surface = hit.surface || 'dirt';
     const gap = p.pos.y - hit.floorY;
-    if (gap <= 0.001 || (wasGrounded && p.velocity.y <= 0 && gap < 0.42)) {
+    const up = !wasGrounded && gap <= 0.001 && world.spring ? world.spring(p.pos, fall) : 0; // a trampoline
+    if (up) { p.velocity.y = cmd.crouch ? 0 : up; p.pos.y = hit.floorY + 0.002; dipV -= 1.2; onLand?.('dirt'); }
+    else if (gap <= 0.001 || (wasGrounded && p.velocity.y <= 0 && gap < 0.42)) {
       p.pos.y = hit.floorY; p.velocity.y = 0; p.grounded = true;
       if (!wasGrounded) { dipV -= Math.min(2.4, -fall * 0.28); if (fall < -3) onLand?.(p.surface); }
     } else p.grounded = false;

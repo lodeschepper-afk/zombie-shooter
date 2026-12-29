@@ -1,3 +1,4 @@
+import { STAGE, STAGES, urlOf } from './stage.js';
 import { MAX_PLAYERS } from './net.js';
 
 // DOM HUD and menus. Every setter is cheap to call each frame: it only touches the DOM on change.
@@ -48,7 +49,8 @@ export function createHud() {
   const COLOR = /^#[0-9a-f]{3,8}$/i;
 
   // ---- menu views: home, join (make or enter a room) and room
-  const LEAD = 'Je begint als baby in een verlaten ziekenhuis vol zombies. Elke golf die je overleeft, word je een jaar ouder. Alleen of met vrienden.';
+  const LEAD = { ziekenhuis: 'Je begint als baby in een verlaten ziekenhuis vol zombies. Elke golf die je overleeft, word je een jaar ouder. Alleen of met vrienden.', park: 'Je begint hier als kind van 6 in een verlaten park met een speeltuin, met twee geweren op zak. Elke golf die je overleeft, word je een jaar ouder.', stad: 'Je begint hier als tiener van 15 op de oude basis, met twee geweren op zak. Elke golf die je overleeft, word je een jaar ouder.' }[STAGE.id];
+  for (const S of STAGES) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${S.name}</b><span>vanaf ${S.from} jaar</span>`; if (S === STAGE) a.setAttribute('aria-current', 'page'); $('stages').append(a); }
   let goLabel = 'Alleen spelen', net = { status: 'off', code: '', peers: [], isHost: true, message: '', running: false }, wantJoin = false, busy = false;
   // Invitation links: the room code sits behind the # of the address. Not inside Claude, where the address belongs to the page around us.
   const fromHash = () => (!window.claude && /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '');
@@ -81,7 +83,7 @@ export function createHud() {
     }
     if (was !== v && s === 'menu') { $('panel').scrollTop = 0; if (was && !body.classList.contains('touch')) (v === 'join' ? $('mk') : v === 'invited' ? $('invGo') : go).focus({ preventScroll: true }); }
   }
-  const link = () => location.origin + location.pathname + '#' + (net.code || '');
+  const link = () => location.origin + location.pathname + (STAGE === STAGES[0] ? '' : '?deel=' + STAGE.id) + '#' + (net.code || '');
   let linkShown = false, inviteFor = '';
   function inviteText() {
     const mode = net.mode || 'none', site = /^https:\/\//.test(window.PUBLIC_URL || '') ? window.PUBLIC_URL : '';
