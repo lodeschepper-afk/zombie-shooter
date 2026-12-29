@@ -24,8 +24,13 @@ import { TRAPS, packTraps, unpackTraps } from './traps.js';
 
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
-const BOSSES = ['De Sloper', 'De Voorman', 'Betonbeul', 'De Pletter', 'IJzervreter', 'De Hamer'];
-export const bossName = (wave, i) => BOSSES[(Math.floor(wave / 5) + i) % BOSSES.length];
+const BOSSES = ['De Sloper', 'De Maaier', 'De Raketman', 'Boss Baby'];
+export const bossName = kind => BOSSES[kind] || BOSSES[0];
+/** Which bosses come in a boss wave, by kind: 0 stones, 1 minigun, 2 rockets, 3 the Boss Baby. One at wave 5, from wave 10 two. */
+const PAIRS = [[3, 1], [2, 0], [3, 2], [1, 0], [2, 1]];
+export const bossKinds = w => (!isBossWave(w) ? [] : w < 10 ? [0] : PAIRS[(w / 5 - 2) % PAIRS.length]);
+/** The easy first waves are skipped: wave 1 is about what wave 3 used to be, and from there it climbs faster. */
+const old = w => (w < 1 ? 0 : 2 + w * 1.2);
 /** What it brings to take out another player, and how hard weapons hit players compared with zombies. */
 export const FRAG = 250, PVP = 0.5;
 export const MOST_TRAPS = 24;
@@ -36,17 +41,17 @@ const num = (v, lo, hi, d = 0) => isNum(v) ? Math.max(lo, Math.min(hi, v)) : d;
 
 // ---- how hard a wave is. Everything here only ever goes up with the wave number.
 const SQUAD = 3, most = 96, BOSS_HP = 5200, BRUTE_HP = 480;
-export const difficultyOf = w => 1.7 * (1 - Math.exp(-Math.max(0, w - 1) / 9)); // speed, reactions and part of the damage
-export const toughOf = w => 1 + Math.max(0, w - 5) * 0.05; // health
-export const angerOf = w => 1 + Math.max(0, w - 8) * 0.035; // damage
-const bossesIn = w => (isBossWave(w) ? (w >= 20 ? 2 : 1) : 0), bossHp = w => BOSS_HP * (0.55 + 0.45 * (w / 5 - 1)) * (w >= 20 ? 0.68 : 1);
+export const difficultyOf = w => 1.7 * (1 - Math.exp(-Math.max(0, old(w) - 1) / 9)); // speed, reactions and part of the damage
+export const toughOf = w => 1 + Math.max(0, old(w) - 5) * 0.05; // health
+export const angerOf = w => 1 + Math.max(0, old(w) - 8) * 0.035; // damage
+const bossesIn = w => bossKinds(w).length, bossHp = w => BOSS_HP * (0.5 + 0.3 * (w / 5 - 1)) * (w >= 10 ? 0.68 : 1);
 const plans = [null];
 /** What comes in wave w for one player: { count, brutes, bosses, hp of one boss, total health of them all }. After a boss wave extra brutes make up for the boss. */
 export function planOf(w, team = 1) {
   for (let i = plans.length; i <= w; i++) {
-    const bosses = bossesIn(i), squads = i + 1 + Math.max(0, Math.min(8, i - 2)) * 0.25, count = SQUAD * Math.max(1, Math.round(squads * (bosses ? 0.6 : 1))), k = (1 + 0.5 * difficultyOf(i)) * toughOf(i);
+    const bosses = bossesIn(i), squads = 3.4 + i * 0.75, count = SQUAD * Math.max(1, Math.round(squads * (bosses ? 0.55 : 1))), k = (1 + 0.5 * difficultyOf(i)) * toughOf(i);
     const base = count * 98 * k + bosses * bossHp(i), before = plans[i - 1]?.total || 0, gain = (BRUTE_HP - 98) * k;
-    let brutes = i >= 4 ? Math.round(count * Math.min(0.12, 0.03 + i * 0.006)) : 0; brutes = Math.min(count / SQUAD, Math.max(brutes, Math.ceil((before * 1.04 - base) / gain)));
+    let brutes = i >= 2 ? Math.round(count * Math.min(0.12, 0.03 + i * 0.01)) : 0; brutes = Math.min(count / SQUAD, Math.max(brutes, Math.ceil((before * 1.04 - base) / gain)));
     plans.push({ count, brutes, bosses, hp: bossHp(i), total: base + brutes * gain });
   }
   const p = plans[w], count = Math.min(most, SQUAD * Math.round(p.count * team / SQUAD)); return { count, brutes: Math.min(count / SQUAD, Math.round(p.brutes * team)), bosses: p.bosses, hp: p.hp * team, total: p.total * team };
@@ -78,7 +83,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   const players = [], slots = Array.from({ length: MAX_PLAYERS }, () => ({ id: '', pos: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, alive: true, wait: false, safe: false, climb: false, ride: false, remote: false }));
   const zArgs = { players, doors, time: 0 };
   const UP = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), rate = new Map(), pending = new Map(), wounds = new Map(); // victim -> last player who hit them
-  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, stalkers = 0, stalkIn = 0, carIn = 0, packIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
+  let sendIn = 0, wasHost = true, emptyFor = 0, lastWorldAt = 0, clock = 0, deceiverWait = 0, gunners = 0, bossIn = 0, brutes = 0, stalkers = 0, stalkIn = 0, pace = 1, carIn = 0, packIn = 0, leftAt = -9; // gunners, brutes: still to come in this wave
 
   const online = () => net.status === 'joined';
   const host = () => !online() || net.isHost;
@@ -140,25 +145,28 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
 
   const difficulty = () => difficultyOf(s.wave), crew = () => 1 + (teamSize() - 1) * 0.6;
   /** Only so many zombies fit in a wave: what a big team misses in numbers, each one gets as health. */
-  const tough = () => { const p = planOf(Math.max(1, s.wave)); return toughOf(s.wave) * Math.max(1, p.count * crew() / most) ** 0.7; };
+  const tough = () => { const p = planOf(Math.max(1, s.wave)); return toughOf(s.wave) * Math.max(1, p.count * crew() / room()) ** 0.7; };
+  /** So many can come within a minute: what is on the field at once and what a team shoots meanwhile. More than that become tougher instead. */
+  const room = () => Math.min(most, SQUAD * Math.floor((waveCap() + 8 * teamSize()) / SQUAD));
   function startWave() {
-    s.wave = Math.min(99, s.wave + 1); s.inWave = true; s.between = 0; s.nextSquad = 0; deceiverWait = 4 + Math.random() * 10;
+    s.wave = Math.min(99, s.wave + 1); s.inWave = true; s.between = 0; s.nextSquad = 0; deceiverWait = 4 + Math.random() * 8;
     const plan = planOf(s.wave, crew()); zArgs.tough = tough();
-    s.toSpawn = plan.count; brutes = plan.brutes; s.bosses.length = 0; s.bossQueue = plan.bosses; bossIn = 2; stalkers = s.wave < 3 ? 0 : s.wave < 8 ? 1 : 2; stalkIn = 9 + Math.random() * 16;
+    s.toSpawn = Math.min(plan.count, room()); brutes = Math.min(plan.brutes, s.toSpawn / SQUAD); pace = Math.min(5, 46 / (s.toSpawn / SQUAD)); s.bosses.length = 0; s.bossQueue = plan.bosses; bossIn = 2; stalkers = s.wave < 2 ? 0 : s.wave < 6 ? 1 : 2; stalkIn = 6 + Math.random() * 16;
     for (const c of s.cars) c.hp = 100; carIn = 3.5; packIn = 7; // everything repaired, and maybe a new car on its way
     s.left = s.total = s.toSpawn + s.bossQueue; gunners = Math.max(1, Math.round(s.toSpawn * gunShare()));
   }
+  const plannedBosses = () => bossKinds(s.wave).length, baby = () => zombies.list.some(z => z.alive && z.type === 'boss' && z.kind === 3);
   function spawnBoss() {
     const hp = Math.min(1e5, Math.round(planOf(s.wave, crew()).hp / 10) * 10);
-    zArgs.difficulty = difficulty(); if (!zombies.spawn('boss', 1, zArgs, hp)) { bossIn = 1; return; }
-    const z = zombies.list[zombies.list.length - 1]; s.bosses.push({ id: z.id, hp, max: hp }); s.bossQueue--; bossIn = 14;
+    zArgs.difficulty = difficulty(); if (!zombies.spawn('boss', 1, zArgs, hp, bossKinds(s.wave)[plannedBosses() - s.bossQueue] || 0)) { bossIn = 1; return; }
+    const z = zombies.list[zombies.list.length - 1]; s.bosses.push({ id: z.id, hp, max: hp }); s.bossQueue--; bossIn = 12;
   }
   /** The boss roars for help. */
-  s.call = () => { if (!host() || s.phase !== PHASE.play || !s.inWave) return; const n = zombies.alive + SQUAD <= Math.min(waveCap(), 9 + teamSize() * 2) ? squad(Math.random() < 0.4 ? 'runner' : 'walker', SQUAD) : 0; s.total = Math.min(99, s.total + n); };
+  s.call = () => { if (!host() || s.phase !== PHASE.play || !s.inWave) return; const n = zombies.alive + SQUAD <= Math.min(waveCap(), 9 + teamSize() * 2) ? baby() ? zombies.spawn('bomber', SQUAD, zArgs) || 0 : squad(Math.random() < 0.4 ? 'runner' : 'walker', SQUAD) : 0; s.total = Math.min(99, s.total + n); };
   const waveCap = () => (online() ? Math.min(16, zombies.cap) : zombies.cap); // a low-tier client can show 17
   /** For tests: starts wave n at once. */
   function debugWave(n) { if (!host() || s.phase !== PHASE.play) return false; for (const z of [...zombies.list]) if (z.alive) z.free(); s.wave = Math.max(0, n - 1); startWave(); return true; }
-  const gunShare = () => Math.min(0.35, 0.11 + s.wave * 0.05), aimers = () => (s.wave <= 3 ? 2 : s.wave <= 7 ? 4 : s.wave <= 12 ? 5 : 6);
+  const gunShare = () => Math.min(0.35, 0.11 + old(s.wave) * 0.05), aimers = () => (s.wave <= 1 ? 2 : s.wave <= 4 ? 4 : s.wave <= 9 ? 5 : 6);
   /** Walks or runs in a group; some of them bring a gun, spread evenly over the wave. */
   function squad(type, size) {
     let g = 0; for (let i = 0; i < size; i++) if (Math.random() < (gunners - g) / Math.max(1, s.toSpawn - i)) g++;
@@ -169,35 +177,36 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   function pickType() {
     const w = s.wave, r = Math.random();
     if (Math.random() < brutes / Math.max(1, Math.ceil(s.toSpawn / SQUAD))) return 'brute';
-    if (w >= 2 && r > 1 - Math.min(0.5, 0.1 + w * 0.05)) return 'runner';
+    if (baby() && r < 0.55) return 'bomber'; // swollen ones that run at you and burst
+    if (r > 1 - Math.min(0.5, 0.1 + old(w) * 0.05)) return 'runner';
     return 'walker';
   }
   function updateWaves(dt) {
     if (!s.inWave) { if ((s.between -= dt) <= 0) startWave(); return; }
-    const cap = waveCap(), bossOn = s.bosses.length > 0 || s.bossQueue > 0, limit = Math.min(cap, bossOn ? 6 + Math.floor(s.wave / 5) + teamSize() * 2 : 6 + s.wave * 2 + (teamSize() - 1) * 3);
+    const cap = waveCap(), bossOn = s.bosses.length > 0 || s.bossQueue > 0, limit = Math.min(cap, bossOn ? 10 + Math.floor(s.wave / 5) + teamSize() * 2 : 99);
     if (s.bossQueue > 0 && (bossIn -= dt) <= 0) spawnBoss();
     if (s.bosses.length) { const n = s.bosses.length; for (let i = n - 1; i >= 0; i--) { const z = zombies.find(s.bosses[i].id); if (z && z.alive) s.bosses[i].hp = z.hp; else s.bosses.splice(i, 1); } }
     s.nextSquad -= dt; deceiverWait -= dt; stalkIn -= dt;
     const alive = zombies.alive;
     if (stalkers > 0 && stalkIn <= 0 && s.toSpawn > 0 && alive < cap && !zombies.list.some(z => z.alive && z.type === 'stalker')) { // the silent one always comes alone
-      zArgs.difficulty = difficulty(); if (zombies.spawn('stalker', 1, zArgs)) { s.toSpawn--; stalkers--; stalkIn = 30 + Math.random() * 20; } else stalkIn = 2;
+      zArgs.difficulty = difficulty(); if (zombies.spawn('stalker', 1, zArgs)) { s.toSpawn--; stalkers--; stalkIn = 14 + Math.random() * 12; } else stalkIn = 2;
     }
     if (s.toSpawn > 0 && s.nextSquad <= 0 && alive + SQUAD <= limit) {
       zArgs.difficulty = difficulty();
       let n = 0;
-      if (s.wave >= 2 && deceiverWait <= 0 && !deceiverAlive()) { n = zombies.spawn('deceiver', 1, zArgs) || 0; deceiverWait = 25; }
+      if (deceiverWait <= 0 && !deceiverAlive()) { n = zombies.spawn('deceiver', 1, zArgs) || 0; deceiverWait = 18; }
       if (!n) { // One leader of a special type, or a plain squad of three.
         const t = pickType(), size = Math.min(s.toSpawn, SQUAD);
-        n = t === 'brute' ? zombies.spawn(t, 1, zArgs) || 0 : squad(t, size); if (t === 'brute' && n) brutes--;
+        n = t === 'brute' ? zombies.spawn(t, 1, zArgs) || 0 : t === 'bomber' ? zombies.spawn(t, size, zArgs) || 0 : squad(t, size); if (t === 'brute' && n) brutes--;
         if (t === 'brute' && size > 1) n += squad('walker', size - 1);
       }
       s.toSpawn = Math.max(0, s.toSpawn - n);
-      s.nextSquad = (bossOn ? Math.max(3.5, 7.5 - s.wave * 0.15) : 0.5 + 4.6 * Math.exp(-s.wave * 0.17)) / (1 + 0.12 * (teamSize() - 1));
+      s.nextSquad = n ? pace : 0.5; // the whole wave is there within a minute
     }
     s.left = s.toSpawn + s.bossQueue + zombies.alive;
     if (s.left === 0) {
       const boss = isBossWave(s.wave), air = boss || (s.wave >= 2 && s.wave % 2 === 0);
-      s.inWave = false; s.between = air ? 45 : 30; for (const p of players) if (!p.wait) earn(p.id, 250 * s.wave * (boss ? 3 : 1)); // for everyone who took part
+      s.inWave = false; s.between = air ? 28 : 18; for (const p of players) if (!p.wait) earn(p.id, 250 * s.wave * (boss ? 3 : 1)); // for everyone who took part
       if (s.drop && s.wave >= s.drop.end) endDrop();
       if (air) callDrop(boss);
       if (boss) { hooks.onReward(s.wave); if (online()) net.send('reward', { w: s.wave }); }
@@ -393,9 +402,9 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (playerId) s.attack(z, playerId, damage);
   };
   /** The boss threw something: everybody sees it fly, the host decides whom it hits. */
-  s.rock = (z, f, p, t, e) => {
-    if (!host()) return; zombies.throwRock(f, p, t, e, z); const cm = v => Math.round(v * 100);
-    if (online()) net.send('rock', { i: z.id, f: f.map(cm), p: p.map(cm), t: cm(t), e: cm(e) });
+  s.rock = (z, f, p, t, e, k = 0) => {
+    if (!host()) return; zombies.throwRock(f, p, t, e, z, k); const cm = v => Math.round(v * 100);
+    if (online()) net.send('rock', { i: z.id, f: f.map(cm), p: p.map(cm), t: cm(t), e: cm(e), k });
   };
   s.doorHit = (z, id, damage) => {
     if (!host()) return;
@@ -496,7 +505,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     else if (type === 'got') { const it = items.list.find(q => q.id === data.i); if (it && pending.delete(it.id)) hooks.onItem(it.kind, typeof data.w === 'string' && Object.hasOwn(weapons, data.w) ? data.w : it.weapon); }
     else if (type === 'rock') {
       const at = a => Array.isArray(a) && a.length === 3 && a.every(isNum) ? a.map((v, i) => num(v, i === 1 ? -500 : -2e4, i === 1 ? 5000 : 2e4) / 100) : null, f = at(data.f), p = at(data.p);
-      if (f && p && allowed('rock', 1, 3)) { const t = num(data.t, 30, 400) / 100; zombies.throwRock(f, p, t, Math.min(t, num(data.e, 5, 400) / 100)); }
+      if (f && p && allowed('rock', 2, 6)) { const t = num(data.t, 30, 400) / 100; zombies.throwRock(f, p, t, Math.min(t, num(data.e, 5, 400) / 100), null, data.k ? 1 : 0); }
     } else if (type === 'share') { if (s.drop && data.n === s.drop.n && pending.delete('drop')) { s.drop.had.add(myId()); hooks.onShare(s.drop.kind); } }
     else if (type === 'reward') { if (allowed('reward', 1, 0.05 * 20) && isBossWave(s.wave) && clock - (s.rewarded ?? -99) > 30) { s.rewarded = clock; hooks.onReward(s.wave); } }
     else if (type === 'gone') { if (pending.delete(data.i)) hooks.onGone(); }
@@ -572,7 +581,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     s.isHost = host();
     if (s.isHost !== wasHost) { // Taking over: the last snapshot becomes the simulation.
       wasHost = s.isHost; pending.clear(); sendIn = 0; lastWorldAt = clock;
-      zombies.setAuthority(s.isHost); for (const b of s.bosses) zombies.setBoss(b.id, b.hp, b.max); bossIn = 3; gunners = Math.round(s.toSpawn * gunShare()); { const p = planOf(Math.max(1, s.wave)); brutes = Math.round(p.brutes * s.toSpawn / p.count); } for (const c of s.cars) c.struck.clear();
+      zombies.setAuthority(s.isHost); for (const b of s.bosses) zombies.setBoss(b.id, b.hp, b.max); bossIn = 3; gunners = Math.round(s.toSpawn * gunShare()); { const p = planOf(Math.max(1, s.wave)); pace = Math.min(5, 46 * SQUAD / Math.min(p.count, room())); brutes = Math.round(p.brutes * s.toSpawn / p.count); } for (const c of s.cars) c.struck.clear();
       hooks.onHost(s.isHost);
     }
     readPlayers();

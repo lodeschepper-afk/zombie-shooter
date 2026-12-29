@@ -11,7 +11,7 @@ import { createSafehouses } from './safehouse.js';
 import { createItems } from './items.js';
 import { gunInDrop, tierOf } from './rarity.js';
 import { createNet } from './net.js';
-import { PVP, createSession, PHASE, isBossWave, bossName } from './session.js';
+import { PVP, createSession, PHASE, isBossWave, bossName, bossKinds } from './session.js';
 import { createAirdrop, DROP } from './airdrop.js';
 import { CARS, KINDS, MOUNTS, createCars, gunnerOf, landed, mountOf, place, sitAt, touches } from './cars.js';
 import { createAudio } from './audio.js';
@@ -20,7 +20,7 @@ import { createInput } from './input.js';
 import { createPost } from './post.js';
 import { createPlayer } from './player.js';
 
-const DEATHS = { walker: 'Zombie', runner: 'Renner', brute: 'Bruut', deceiver: 'Bedrieger', shooter: 'Schutter', boss: 'Baas verslagen', stalker: 'De Stille' };
+const DEATHS = { walker: 'Zombie', runner: 'Renner', brute: 'Bruut', deceiver: 'Bedrieger', shooter: 'Schutter', boss: 'Baas verslagen', stalker: 'De Stille', bomber: 'Knalzombie' };
 const PART_ID = { body: 0, head: 1, limb: 2 };
 const MAX_MEDKITS = 3, MAX_LIVES = 3, MAX_TRAPS = 4, FIRST_TRAPS = [2, 1], MEDKIT_HEAL = 60, MEDKIT_TIME = 1.2, RESPAWN_AFTER = 4, LOCKER_MAX = 8;
 const store = {
@@ -103,10 +103,14 @@ async function boot() {
       onKill: (z, head, by) => session.killed(z, head, by),
       onSound: (kind, pos) => { if (state.mode !== 'menu') audio.zombie(kind, pos); },
       onCall: z => session.call(z),
-      onThrow: (z, from, to, t, end) => session.rock(z, from, to, t, end),
+      onThrow: (z, from, to, t, end, k) => session.rock(z, from, to, t, end, k),
+      onLaunch: p => { if (state.mode !== 'menu') audio.remoteShot('rpg', p); },
+      onTrail: (p, d) => { if (state.mode !== 'menu') effects.trail(p, d); },
+      onPop: p => { if (state.mode === 'menu') return; effects.explosion(p); audio.explosion(p); jolt(p, 0.9); },
+      onSpray: bossSpray,
       onSlam: (z, p) => { if (state.mode === 'menu') return; effects.shock(p, SLAM.reach, SLAM.speed); audio.slam(p); jolt(p, 1); },
       onCrash: z => { if (state.mode === 'menu') return; end.set(z.pos.x + Math.sin(z.yaw), z.pos.y + 1.2, z.pos.z + Math.cos(z.yaw)); effects.burst(end, 1); audio.thud(end); jolt(end, 0.6); },
-      onImpact: p => { if (state.mode === 'menu') return; effects.burst(p, 1); audio.rock(p); jolt(p, 0.7); },
+      onImpact: (p, k) => { if (state.mode === 'menu') return; if (k) { effects.explosion(p); audio.explosion(p); jolt(p, 1.1); return; } effects.burst(p, 1); audio.rock(p); jolt(p, 0.7); },
     },
   });
   const items = await createItems({ scene, world, safehouses, quality, weaponModel });
@@ -457,6 +461,14 @@ async function boot() {
   }
 
   /** A shot by a zombie, decided by the host: flash, tracer, dust where it lands and a crack when it passes close by. */
+  /** One round out of a boss's minigun, as everybody sees it. */
+  let sprayed = 0;
+  function bossSpray(z, from, d, far, w) {
+    if (state.mode === 'menu') return; sprayed++; end.copy(from).addScaledVector(d, far); z.kick = 0.5;
+    if (sprayed % 2) audio.remoteShot('minigun', from); effects.enemyFlash(from, d); effects.tracer(from, end, true);
+    if (w && sprayed % 2) { effects.impact(w.point, w.normal, w.surface); audio.impact(w.surface, w.point); }
+    const along = tmp.subVectors(player.eye, from).dot(d); if (along > 1 && along < far && tmp.addScaledVector(d, -along).lengthSq() < 3) audio.whizz();
+  }
   function zombieShot(z, to, onBody) {
     if (state.mode === 'menu') return;
     z.kick = 1; z.muzzle(muzzle); end.copy(to); dir.subVectors(end, muzzle);
@@ -816,7 +828,7 @@ async function boot() {
     if (state.mode === 'playing') followSession(dt);
     else if (state.wantsIn && session.phase === PHASE.play) enterGame();
 
-    if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 6 || session.cars.some(c => c.kind !== 'tomos') ? 2 : session.wave >= 2 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['tomos']); } }
+    if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 3 || session.cars.some(c => c.kind !== 'tomos') ? 2 : session.wave >= 1 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['tomos']); } }
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') { airdrop.update(dt, t, session.drop, session.hadDrop()); packdrop.update(dt, t, session.pack, false); mount.heat = Math.max(0, mount.heat - dt * MOUNTS.turret.cool); if (mount.heat < 0.3) mount.hot = false; }
@@ -1033,8 +1045,8 @@ async function boot() {
     const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
     if (newWave) {
       audio.wave();
-      if (isBossWave(session.wave)) hud.banner(session.bossQueue + session.bosses.length > 1 ? 'Twee bazen' : 'De baas komt eraan', 'Spring over zijn schokgolf, stap opzij als hij stormt');
-      else hud.banner(`Golf ${session.wave}`, session.wave === 1 ? 'Pas op, er zijn schutters bij' : session.wave === 2 ? 'Vertrouw niemand die om hulp roept' : session.wave === 3 ? 'Kijk af en toe achter je' : `${session.total} zombies`);
+      if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' en '), B.includes(3) ? 'Schiet de groene zombies op afstand kapot, ze ontploffen' : B.includes(2) ? 'Blijf bewegen, zijn raketten slaan in waar je loopt' : 'Spring over zijn schokgolf, stap opzij als hij stormt'); }
+      else hud.banner(`Golf ${session.wave}`, session.wave === 1 ? 'Vertrouw niemand die om hulp roept' : session.wave === 2 ? 'Kijk af en toe achter je' : `${session.total} zombies`);
       state.seenWave = session.wave;
     } else if (over) { if (isBossWave(session.wave)) hud.banner('Baas verslagen', 'Alles aangevuld en een extra leven'); else hud.banner(`Golf ${session.wave} overleefd`, 'Zoek voorraad en sluit de deuren'); }
     if (over) moreTraps();
@@ -1047,7 +1059,7 @@ async function boot() {
     }
     if (session.inWave) hud.setWave(Math.max(1, session.wave), session.left); else hud.setWave(session.wave, 0, Math.max(1, Math.ceil(session.between)));
     if (coop()) hud.setScore(session.tally.get(net.myId)?.points || 0, session.score); else hud.setScore(session.score);
-    bars.length = 0; for (const b of session.bosses) bars.push({ name: bossName(session.wave, b.id), hp: b.hp, max: b.max }); hud.setBosses(bars);
+    bars.length = 0; for (const b of session.bosses) bars.push({ name: bossName(zombies.find(b.id)?.kind || 0), hp: b.hp, max: b.max }); hud.setBosses(bars);
   }
 
   const specAt = new THREE.Vector3(); let specOn = false;
