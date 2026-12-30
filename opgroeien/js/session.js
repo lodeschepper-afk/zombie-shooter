@@ -29,7 +29,7 @@ import { STUCK, createFlagRules } from './flags.js';
 
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
-const BOSSES = ['De Sloper', 'De Maaier', 'De Raketman', 'Boss Baby'];
+const BOSSES = ['The Wrecker', 'The Reaper', 'The Rocketeer', 'Baby Boom'];
 export const bossName = kind => bossTitle(kind, BOSSES[kind] || BOSSES[0]);
 /** Which bosses come in a boss wave, by kind: 0 stones, 1 minigun, 2 rockets, 3 the Boss Baby. One at 5, 10 (the ice-cream man) and 15 (the Boss Baby), from 20 two. */
 const PAIRS = [[0], [3], [2, 0], [3, 2], [1, 0], [2, 1]];
@@ -100,7 +100,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     if (online()) for (const p of net.peers()) {
       let o = remote.get(p.id);
       if (!o) remote.set(p.id, o = { id: p.id, valid: false });
-      const held = o.weapon; o.valid = readPlayer(p.state, o); if (held !== o.weapon) o.before = held; o.name = (p.name !== 'Speler' && p.name) || o.nick || 'Speler'; o.face = cleanFace(p.state?.z); o.color = p.color; o.age = p.age || 0;
+      const held = o.weapon; o.valid = readPlayer(p.state, o); if (held !== o.weapon) o.before = held; o.name = (p.name !== 'Player' && p.name) || o.nick || 'Player'; o.face = cleanFace(p.state?.z); o.color = p.color; o.age = p.age || 0;
       o.playing = o.valid && s.g > 0 && o.g === s.g;
       { const t = s.tally.get(p.id); if (t && o.valid) t.name = o.name; } s.mates.push(o);
     }
@@ -113,7 +113,7 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
     for (const m of s.mates) if (m.playing) add(m.id, m.yaw, m.x, m.y + (m.crouch ? 1.12 : 1.68) * grow.s, m.z, m.vx, m.vz, m.alive, m.safe, !!m.climb, true, m.wait);
   }
   // ---- points: every player has their own, the score is all of them together ----
-  const nameOf = id => (id === myId() ? local.name : remote.get(id)?.name) || s.tally.get(id)?.name || 'Speler';
+  const nameOf = id => (id === myId() ? local.name : remote.get(id)?.name) || s.tally.get(id)?.name || 'Player';
   function tally(id) { let t = s.tally.get(id); if (!t) s.tally.set(id, t = { kills: 0, points: 0, frags: 0, name: '' }); t.name = nameOf(id); return t; }
   function earn(id, points) { tally(id).points += points; s.score += points; }
   /** Everybody in this game, most points first: [{ id, name, me, kills, points, frags }]. */

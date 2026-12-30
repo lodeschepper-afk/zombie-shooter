@@ -32,7 +32,7 @@ function crateTexture(up) {
   for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,20,10' : '190,185,140'},${Math.random() * 0.09})`; g.fillRect(Math.random() * 256, Math.random() * 128, 1 + Math.random() * 26, 1 + Math.random() * 2); }
   g.strokeStyle = up ? '#d9602a' : '#2e301e'; g.lineWidth = 9; g.strokeRect(4, 4, 248, 120); g.lineWidth = 5; g.beginPath(); g.moveTo(66, 0); g.lineTo(66, 128); g.moveTo(190, 0); g.lineTo(190, 128); g.stroke();
   g.fillStyle = '#efe6cf'; if (up) { g.beginPath(); for (const [x, y] of [[128, 14], [164, 52], [142, 52], [142, 86], [114, 86], [114, 52], [92, 52]]) g.lineTo(x, y); g.fill(); } else { g.fillRect(116, 24, 24, 60); g.fillRect(98, 42, 60, 24); }
-  g.font = '700 20px "Barlow Condensed","Arial Narrow",sans-serif'; g.textAlign = 'center'; g.fillText(up ? 'UPGRADE' : 'VOORRAAD', 128, 110);
+  g.font = '700 20px "Barlow Condensed","Arial Narrow",sans-serif'; g.textAlign = 'center'; g.fillText(up ? 'UPGRADE' : 'SUPPLIES', 128, 110);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 

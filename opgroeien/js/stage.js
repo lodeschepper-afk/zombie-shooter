@@ -1,12 +1,12 @@
 // The places where one grows up. Every place is its own page load (?deel=park), so that a phone only holds one map in memory. What a
 // player carries travels along in sessionStorage; players of one room find each other again under the same code.
 export const STAGES = [
-  { id: 'ziekenhuis', from: 1, to: 5, name: 'Het ziekenhuis', load: 'Ziekenhuis laden', out: false, kit: [] },
-  { id: 'park', from: 6, to: 14, name: 'Het park', load: 'Park laden', out: true, go: 'Op naar het park', sub: 'Je bent te groot voor het ziekenhuis', kit: ['rifle', 'shotgun'] },
-  { id: 'stad', from: 15, to: 999, name: 'De basis', load: 'Terrein laden', out: true, go: 'De wijde wereld in', sub: 'Je bent te oud voor de speeltuin', kit: ['heavy', 'shotgun'] },
+  { id: 'ziekenhuis', from: 1, to: 5, name: 'The hospital', load: 'Loading hospital', out: false, kit: [] },
+  { id: 'park', from: 6, to: 14, name: 'The park', load: 'Loading park', out: true, go: 'Off to the park', sub: "You're too big for the hospital", kit: ['rifle', 'shotgun'] },
+  { id: 'stad', from: 15, to: 999, name: 'The base', load: 'Loading terrain', out: true, go: 'Out into the wide world', sub: "You're too old for the playground", kit: ['heavy', 'shotgun'] },
 ];
 /** The other game on the grown-ups' map: every man for himself, see flags.js. Not a place one grows into. */
-export const FLAGS = { id: 'stad', key: 'vlag', from: 18, to: 18, name: 'Vlaggenroof', load: 'Terrein laden', out: true, kit: ['rifle', 'shotgun'] };
+export const FLAGS = { id: 'stad', key: 'vlag', from: 18, to: 18, name: 'Flag Heist', load: 'Loading terrain', out: true, kit: ['rifle', 'shotgun'] };
 export const keyOf = (s) => s.key || s.id;
 const q = new URLSearchParams(location.search).get('deel');
 export const STAGE = q === FLAGS.key ? FLAGS : STAGES.find((s) => s.id === q) || STAGES[0], FLAG = STAGE === FLAGS;

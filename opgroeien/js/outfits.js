@@ -14,7 +14,7 @@ const PLACES = {
     runner: [{ top: '#dfe8ea', ink: '#6f9bb8', pants: '#dfe8ea', pat: 2, bare: 0.62 }, { top: '#e2e6d6', ink: '#8fa86a', pants: '#e2e6d6', pat: 2, bare: 0.62 }, { top: '#e9dfe2', ink: '#b57f90', pants: '#e9dfe2', pat: 2, bare: 0.62 }],
     brute: [{ top: WHITE, ink: '#6fae9f', pants: '#7fb9ad', shirt: '#7fb9ad', pat: 9, cap: MINT }, { top: WHITE, ink: '#6d8fb4', pants: '#7d9cc0', shirt: '#7d9cc0', pat: 9, mask: '#dfe9ec' }, { top: WHITE, ink: '#6fae9f', pants: '#7fb9ad', shirt: '#7fb9ad', pat: 9 }],
     jacket: [{ top: WHITE, ink: '#4f9a98', pants: WHITE, pat: 7 }, { top: MINT, ink: '#e9ebe6', pants: MINT, pat: 7 }, { top: '#b7c9e2', ink: '#e9ebe6', pants: '#b7c9e2', pat: 7 }],
-    boss: [{ top: WHITE, ink: '#41536b', pants: TEAL, shirt: WHITE, long: 1, coat: 0.3, cap: TEAL, mask: '#9ccfd2' }], names: ['De Hoofdarts'], hats: { boss0: 'mirror' },
+    boss: [{ top: WHITE, ink: '#41536b', pants: TEAL, shirt: WHITE, long: 1, coat: 0.3, cap: TEAL, mask: '#9ccfd2' }], names: ['The Head Surgeon'], hats: { boss0: 'mirror' },
   },
   park: {
     shirt: [{ top: '#e8842c', ink: '#f4f1d8', pants: '#3f5a3a', pat: 3 }, { top: '#c9d63c', ink: '#f4f1d8', pants: '#3f5a3a', pat: 3 }, { top: '#c65f4f', ink: '#f0dfc4', pants: '#a08a62', pat: 5, bare: 0.52 }],
@@ -23,7 +23,7 @@ const PLACES = {
     runner: [{ top: '#d9e021', ink: '#1f2430', pants: '#20242e', pat: 8, bare: 0.60, band: '#e23d6d' }, { top: '#ff5f8a', ink: '#f7f2ee', pants: '#2b2f45', pat: 8, bare: 0.60, band: '#f7f2ee' }, { top: '#37b7e8', ink: '#f7f2ee', pants: '#20242e', pat: 8, bare: 0.60, band: '#ffd23c' }],
     brute: [{ top: '#3f6b3a', pants: '#3f6b3a', shirt: '#b8402f', check: 1 }, { top: '#6b5a34', pants: '#6b5a34', shirt: '#d9d2bd' }, { top: '#3d5f7c', pants: '#3d5f7c', shirt: '#c98a35', check: 1 }],
     jacket: [{ top: '#d9a8c8', pants: '#8fb7d8' }, { top: '#e8d27a', pants: '#7a9ac0' }, { top: '#a7d3a0', pants: '#d7c39c' }],
-    boss: [{ top: '#f6f1ea', ink: '#f08fb0', pants: '#f6f1ea', shirt: '#fbf8f2', pat: 6 }], names: ['De IJscoman'], hats: { boss0: 'icecream', brute: 'straw' }, rock: 'scoop',
+    boss: [{ top: '#f6f1ea', ink: '#f08fb0', pants: '#f6f1ea', shirt: '#fbf8f2', pat: 6 }], names: ['The Ice Cream Man'], hats: { boss0: 'icecream', brute: 'straw' }, rock: 'scoop',
   },
 };
 export const LOOK = PLACES[STAGE.id] || null;

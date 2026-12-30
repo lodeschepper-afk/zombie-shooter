@@ -3,8 +3,8 @@ import { store0 } from './grow.js';
 export const SKINS = ['#ffffff', '#f3dfd4', '#dfc3b0', '#c4a18c', '#a17e6a', '#7c5c4b', '#5a4236', '#402d26'];
 export const HAIRS = ['#1c1512', '#3b2517', '#5e3a20', '#8a5a2e', '#c08d4a', '#e2c27e', '#a8431c', '#c96a33', '#3f6fb5', '#b8488c'];
 export const EYES = ['#5a88b4', '#4c7a52', '#6b4526', '#3a2618', '#7a7f86', '#8a6a34'];
-export const STYLES = ['Kort', 'Lok opzij', 'Gemillimeterd', 'Bob', 'Lang', 'Staart', 'Vlecht', 'Afro'], FACES = 8;
-export const SLIDERS = ['Hoofd', 'Neus', 'Ogen', 'Mond', 'Kin', 'Oren'], STEPS = 8;
+export const STYLES = ['Short', 'Side sweep', 'Buzz cut', 'Bob', 'Long', 'Ponytail', 'Braid', 'Afro'], FACES = 8;
+export const SLIDERS = ['Head', 'Nose', 'Eyes', 'Mouth', 'Chin', 'Ears'], STEPS = 8;
 const N = 36, LIM = [FACES, SKINS.length, STYLES.length, HAIRS.length, EYES.length, ...SLIDERS.map(() => STEPS + 1)];
 /** Reads a code, also one that comes from somebody else: whatever is wrong becomes something ordinary. */
 export function readFace(code) { const s = typeof code === 'string' ? code.slice(0, LIM.length) : '', a = LIM.map((m, i) => { const v = parseInt(s[i], N); return v >= 0 && v < m ? v : i > 4 ? STEPS / 2 : [0, 0, 0, 1, 0][i]; }); return { type: a[0], skin: a[1], style: a[2], hair: a[3], eyes: a[4], s: a.slice(5) }; }

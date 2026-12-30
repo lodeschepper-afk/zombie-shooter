@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { box, between, mtx, rr } from './world-kit.js';
 
 export const SHELTERS = [
-  { id: 'zuid', name: 'Safehouse Zuid', x: -13.5, z: 36.5, dir: 1, wall: 'conc', lining: 'plaster' },
-  { id: 'noord', name: 'Safehouse Noord', x: 22.5, z: -33.5, dir: -1, wall: 'brick', lining: 'conc' },
+  { id: 'zuid', name: 'Safehouse South', x: -13.5, z: 36.5, dir: 1, wall: 'conc', lining: 'plaster' },
+  { id: 'noord', name: 'Safehouse North', x: 22.5, z: -33.5, dir: -1, wall: 'brick', lining: 'conc' },
   { id: 'west', name: 'Safehouse West', x: -60, z: -2, dir: 1, wall: 'plaster', lining: 'conc' },
 ];
 export const DIM = { U: 3.5, V: 2.8, T: 0.3, H: 2.7, F: 0.1, doorW: 1.5, doorH: 2.2 }; // half extents, wall, room height, floor, doorway

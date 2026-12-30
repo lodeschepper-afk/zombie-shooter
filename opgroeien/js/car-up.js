@@ -5,7 +5,7 @@ import * as THREE from 'three';
 /** Guns on vehicles, written like the weapons in weapon-*.js. heat: share of the limit per shot, cool: per second. */
 export const MOUNTS = {
   turret: { id: 'turret', name: 'Turret', damage: { body: 44, head: 92, limb: 32 }, pellets: 1, interval: 0.085, range: 170, falloff: [50, 130, 0.55], penetrate: 1, spread: 0.009, heat: 0.03, cool: 0.2, sound: 'heavy', attacks: null },
-  launcher: { id: 'launcher', name: 'Raketwerper', damage: { body: 450, head: 450, limb: 450 }, pellets: 1, interval: 2.2, range: 220, falloff: [200, 220, 1], penetrate: 0, spread: 0.003, blast: { radius: 6.5, damage: 520, speed: 52, targets: 24 }, sound: 'rpg', attacks: null },
+  launcher: { id: 'launcher', name: 'Rocket launcher', damage: { body: 450, head: 450, limb: 450 }, pellets: 1, interval: 2.2, range: 220, falloff: [200, 220, 1], penetrate: 0, spread: 0.003, blast: { radius: 6.5, damage: 520, speed: 52, targets: 24 }, sound: 'rpg', attacks: null },
 };
 
 const M = THREE.MeshStandardMaterial;

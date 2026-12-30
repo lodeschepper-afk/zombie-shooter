@@ -1,9 +1,9 @@
 // How good every weapon is, best first, and how often it turns up because of that.
 export const TIERS = {
-  legendary: { name: 'Legendarisch', color: '#ffb03b' },
-  epic: { name: 'Episch', color: '#c58bff' },
-  rare: { name: 'Zeldzaam', color: '#6cb6ff' },
-  common: { name: 'Normaal', color: '#d9d4c8' },
+  legendary: { name: 'Legendary', color: '#ffb03b' },
+  epic: { name: 'Epic', color: '#c58bff' },
+  rare: { name: 'Rare', color: '#6cb6ff' },
+  common: { name: 'Common', color: '#d9d4c8' },
 };
 export const RANKING = ['rpg', 'minigun', 'lightning', 'heavy', 'shotgun', 'rifle', 'bayonet', 'drum', 'axe', 'knife'];
 const TIER_OF = { rpg: 'legendary', minigun: 'legendary', lightning: 'epic', heavy: 'epic', shotgun: 'rare', rifle: 'rare', bayonet: 'common', drum: 'common', axe: 'common', knife: 'common' };

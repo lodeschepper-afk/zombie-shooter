@@ -15,7 +15,7 @@ function boltTexture(THREE) {
 
 const lightning = {
   // arc: the shock takes the zombie nearest to the line of fire within `cone` radians and jumps on to `jumps` others within `radius` metres; every jump keeps `keep` of the force
-  def: { id: 'lightning', name: 'Bliksemgeweer', damage: { body: 210, head: 320, limb: 210 }, pellets: 1, interval: 0.46, auto: true, magSize: 14, reserveMax: 70, reserveStart: 28, range: 48, falloff: [26, 48, 0.6], reloadTime: 2.7, sound: 'lightning', adsFov: 0.75,
+  def: { id: 'lightning', name: 'Lightning gun', damage: { body: 210, head: 320, limb: 210 }, pellets: 1, interval: 0.46, auto: true, magSize: 14, reserveMax: 70, reserveStart: 28, range: 48, falloff: [26, 48, 0.6], reloadTime: 2.7, sound: 'lightning', adsFov: 0.75,
     melee: false, ammoless: false, penetrate: 0, moveFactor: 0.92, arc: { cone: 0.075, jumps: 4, radius: 6.5, keep: 0.8 },
     spread: [0.020, 0.010, 0.006, 0.004, 0.012, 0.006], bloom: 0.3, kick: [2.2, 4.2, 4.0, 9], cam: [0.013, 0, 0.014], flash: 1.1, cool: true },
   view: { hip: [0.190, -0.238, -0.310], rot: [0.035, 0.110, -0.070], eye: 0.30, aimSpeed: 11, swap: 1.2 },

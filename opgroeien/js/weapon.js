@@ -103,7 +103,7 @@ function makeMaterial({ mapA, mapB, hands, heat }) {
 function markingTexture() { // small engraved receiver markings
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const x = c.getContext('2d');
   x.fillStyle = '#d8d2c4'; x.textBaseline = 'top';
-  x.font = '700 74px "Arial Narrow", Arial, sans-serif'; x.fillText('LS-7  SCHETS', 16, 14);
+  x.font = '700 74px "Arial Narrow", Arial, sans-serif'; x.fillText('LS-7  SKETCH', 16, 14);
   x.font = '500 40px "Courier New", monospace'; x.fillText('CAL 6.5 mm   SER 271226-J', 18, 104);
   x.font = '500 34px "Courier New", monospace'; x.fillText('MADE FROM A DRAWING', 18, 158);
   x.lineWidth = 7; x.strokeStyle = '#d8d2c4'; x.beginPath(); x.arc(930, 74, 52, 0, 7); x.moveTo(930, 74); x.lineTo(930, 22); x.moveTo(930, 74); x.lineTo(885, 100); x.moveTo(930, 74); x.lineTo(975, 100); x.stroke();
@@ -120,7 +120,7 @@ const ease = (a, b, t) => smoothstep(t, a, b);
    def.adsFov: at full aim the camera fov should be baseFov * adsFov (blend with api.aim). spread values are radians.
    auto:false weapons keep firing while the trigger is held, but slower (semi: interval * holdRate). */
 const RIFLE = {
-  def: { id: 'rifle', name: 'Geweer LS-7', damage: { body: 34, head: 100, limb: 22 }, pellets: 1, interval: 0.092, auto: true, magSize: 40, reserveMax: 320, reserveStart: 200, range: 260, falloff: [60, 160, 0.6], reloadTime: 2.35, sound: 'rifle', adsFov: 0.5,
+  def: { id: 'rifle', name: 'LS-7 rifle', damage: { body: 34, head: 100, limb: 22 }, pellets: 1, interval: 0.092, auto: true, magSize: 40, reserveMax: 320, reserveStart: 200, range: 260, falloff: [60, 160, 0.6], reloadTime: 2.35, sound: 'rifle', adsFov: 0.5,
     melee: false, ammoless: false, penetrate: 0, moveFactor: 1, spread: [0.017, 0.018, 0.0012, 0.003, 0.016, 0.004], bloom: 0.16, kick: [2.3, 5.2, 3.4, 9], cam: [0.0098, 0.0006, 0.0085], flash: 1 },
   view: { hip: [0.135, -0.158, -0.235], rot: [0.028, 0.085, -0.10] },
   file: 'weapon.json', parts: ['trigger', 'bolt', 'mag'], handL: 'handL', magAt: 0.68, scope: null, cases: 16,
@@ -143,7 +143,7 @@ const RIFLE = {
 };
 const SPECS = { rifle: RIFLE, ...WEAPONS_A, ...WEAPONS_B, ...WEAPONS_C, ...WEAPONS_D, ...WEAPONS_E };
 export const DEFS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => [id, s.def]));
-const NONE = { id: null, name: 'Geen wapen', damage: { body: 0, head: 0, limb: 0 }, pellets: 0, interval: 1, auto: false, magSize: 0, reserveMax: 0, reserveStart: 0, range: 0, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 0.8, melee: false, ammoless: true, penetrate: 0, moveFactor: 1, spread: [0.02, 0, 0.02, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 1 };
+const NONE = { id: null, name: 'No weapon', damage: { body: 0, head: 0, limb: 0 }, pellets: 0, interval: 1, auto: false, magSize: 0, reserveMax: 0, reserveStart: 0, range: 0, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 0.8, melee: false, ammoless: true, penetrate: 0, moveFactor: 1, spread: [0.02, 0, 0.02, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 1 };
 const START = ['knife', null, null];
 const SWAP_OUT = 0.2, SWAP_IN = 0.3;
 

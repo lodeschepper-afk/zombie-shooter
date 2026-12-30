@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Opgroeien met zombies</title>
-<meta name="claude:search" content="Een 3D zombie-shooter in de browser, alleen of samen online. Je begint als baby in een verlaten ziekenhuis en wordt elke golf een jaar ouder.">
+<title>Growing Up With Zombies</title>
+<meta name="claude:search" content="A 3D zombie shooter in your browser, solo or online with friends. You start as a baby in an abandoned hospital and grow a year older every wave.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#17130f">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,11 +12,11 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="./style.css?v=b69114014a">
 <script>window.PUBLIC_URL = 'https://lodeschepper-afk.github.io/zombie-shooter/opgroeien/'; // address of the public website, shown where playing together needs a Claude account</script>
-<script>window.ASSET_V = 'b176285e39';</script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/","./js/airdrop-in.js":"./js/airdrop-in.js?v=6f76eff6a6","./js/airdrop-sky.js":"./js/airdrop-sky.js?v=3545a14c99","./js/airdrop.js":"./js/airdrop.js?v=b9b6b9778e","./js/audio.js":"./js/audio.js?v=4489925a63","./js/avatars.js":"./js/avatars.js?v=a2e44c8b21","./js/bin.js":"./js/bin.js?v=8f108b12f6","./js/car-models.js":"./js/car-models.js?v=897f57ce3f","./js/car-up.js":"./js/car-up.js?v=bc1f7b7f21","./js/cars.js":"./js/cars.js?v=7f10943dd9","./js/charts.js":"./js/charts.js?v=055a28b9e9","./js/effects.js":"./js/effects.js?v=80ca0efdb8","./js/enemies.js":"./js/enemies.js?v=d471c73ecc","./js/face.js":"./js/face.js?v=4c46ffc482","./js/facemaker.js":"./js/facemaker.js?v=984d871669","./js/flags.js":"./js/flags.js?v=bf86b20ca5","./js/grow.js":"./js/grow.js?v=ba2bd69101","./js/hands.js":"./js/hands.js?v=39512cc05a","./js/hospital-fx.js":"./js/hospital-fx.js?v=ccaff47446","./js/hospital-mat.js":"./js/hospital-mat.js?v=25d2dc9cab","./js/hud.js":"./js/hud.js?v=c3723eb5ca","./js/input.js":"./js/input.js?v=e93d3d337a","./js/item-models.js":"./js/item-models.js?v=ab493851c0","./js/items.js":"./js/items.js?v=9da26ecc6d","./js/kid.js":"./js/kid.js?v=fc9cb20b0e","./js/kit.js":"./js/kit.js?v=c917cda593","./js/map.js":"./js/map.js?v=4534e3e65b","./js/net-p2p.js":"./js/net-p2p.js?v=f28d27575f","./js/net.js":"./js/net.js?v=59d9fec8d0","./js/outfits.js":"./js/outfits.js?v=00bd33a292","./js/park-ground.js":"./js/park-ground.js?v=123cfa22cb","./js/park-map.js":"./js/park-map.js?v=1c210b4d3d","./js/park-trees.js":"./js/park-trees.js?v=5708463a0d","./js/park.js":"./js/park.js?v=723f50cc1c","./js/party.js":"./js/party.js?v=e55bd15fe4","./js/place.js":"./js/place.js?v=2442c15b17","./js/player.js":"./js/player.js?v=28f830fb20","./js/post.js":"./js/post.js?v=3504234980","./js/rarity.js":"./js/rarity.js?v=950ac9c2d1","./js/rockets.js":"./js/rockets.js?v=e9aa1f17a9","./js/safehouse.js":"./js/safehouse.js?v=7542ca623f","./js/session.js":"./js/session.js?v=4a3663faa5","./js/solid.js":"./js/solid.js?v=9473afc9e4","./js/stad-place.js":"./js/stad-place.js?v=51dc4c94bf","./js/stad.js":"./js/stad.js?v=b6e71c3333","./js/stage.js":"./js/stage.js?v=925abcb4f6","./js/traps.js":"./js/traps.js?v=19b768d35b","./js/weapon-a.js":"./js/weapon-a.js?v=9454f01411","./js/weapon-b.js":"./js/weapon-b.js?v=1f10a4491b","./js/weapon-c.js":"./js/weapon-c.js?v=243f469d24","./js/weapon-d.js":"./js/weapon-d.js?v=82e074c7fe","./js/weapon-e.js":"./js/weapon-e.js?v=df65aeeb77","./js/weapon.js":"./js/weapon.js?v=f4b2f7f368","./js/world-climb.js":"./js/world-climb.js?v=308c860661","./js/world-house.js":"./js/world-house.js?v=98acb51a9a","./js/world-kit.js":"./js/world-kit.js?v=c566e1b8e1","./js/world-mat.js":"./js/world-mat.js?v=485bc3dab9","./js/world-props.js":"./js/world-props.js?v=058cb1f875","./js/world-shelter.js":"./js/world-shelter.js?v=4c9b6524aa","./js/world-terrain.js":"./js/world-terrain.js?v=caa4787058","./js/world-zones.js":"./js/world-zones.js?v=eebf12d93b","./js/world.js":"./js/world.js?v=a0e448f4a8","./js/zombies.js":"./js/zombies.js?v=5b762176f5"}}</script>
+<script>window.ASSET_V = '3f1456880a';</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/","./js/airdrop-in.js":"./js/airdrop-in.js?v=92588453ea","./js/airdrop-sky.js":"./js/airdrop-sky.js?v=36ef44ecdb","./js/airdrop.js":"./js/airdrop.js?v=b9b6b9778e","./js/audio.js":"./js/audio.js?v=4489925a63","./js/avatars.js":"./js/avatars.js?v=e71e959f7c","./js/bin.js":"./js/bin.js?v=8f108b12f6","./js/car-models.js":"./js/car-models.js?v=11b3008373","./js/car-up.js":"./js/car-up.js?v=763ec69a18","./js/cars.js":"./js/cars.js?v=21eddb422f","./js/charts.js":"./js/charts.js?v=055a28b9e9","./js/effects.js":"./js/effects.js?v=80ca0efdb8","./js/enemies.js":"./js/enemies.js?v=d471c73ecc","./js/face.js":"./js/face.js?v=b26c8da393","./js/facemaker.js":"./js/facemaker.js?v=93ac5ceacb","./js/flags.js":"./js/flags.js?v=9d9b382559","./js/grow.js":"./js/grow.js?v=d920fbcead","./js/hands.js":"./js/hands.js?v=39512cc05a","./js/hospital-fx.js":"./js/hospital-fx.js?v=ccaff47446","./js/hospital-mat.js":"./js/hospital-mat.js?v=25d2dc9cab","./js/hud.js":"./js/hud.js?v=331aff4296","./js/input.js":"./js/input.js?v=e93d3d337a","./js/item-models.js":"./js/item-models.js?v=1fbb25e4f0","./js/items.js":"./js/items.js?v=6082ca9caa","./js/kid.js":"./js/kid.js?v=fc9cb20b0e","./js/kit.js":"./js/kit.js?v=c917cda593","./js/map.js":"./js/map.js?v=39e6450dd3","./js/net-p2p.js":"./js/net-p2p.js?v=f28d27575f","./js/net.js":"./js/net.js?v=ddc1556c4a","./js/outfits.js":"./js/outfits.js?v=a288334563","./js/park-ground.js":"./js/park-ground.js?v=123cfa22cb","./js/park-map.js":"./js/park-map.js?v=2e98394b80","./js/park-trees.js":"./js/park-trees.js?v=5708463a0d","./js/park.js":"./js/park.js?v=723f50cc1c","./js/party.js":"./js/party.js?v=e55bd15fe4","./js/place.js":"./js/place.js?v=2442c15b17","./js/player.js":"./js/player.js?v=28f830fb20","./js/post.js":"./js/post.js?v=3504234980","./js/rarity.js":"./js/rarity.js?v=5cc540e8bf","./js/rockets.js":"./js/rockets.js?v=e9aa1f17a9","./js/safehouse.js":"./js/safehouse.js?v=7542ca623f","./js/session.js":"./js/session.js?v=adea487748","./js/solid.js":"./js/solid.js?v=9473afc9e4","./js/stad-place.js":"./js/stad-place.js?v=51dc4c94bf","./js/stad.js":"./js/stad.js?v=b6e71c3333","./js/stage.js":"./js/stage.js?v=d82e81fe1d","./js/traps.js":"./js/traps.js?v=04e67c1b51","./js/weapon-a.js":"./js/weapon-a.js?v=9296aef8f8","./js/weapon-b.js":"./js/weapon-b.js?v=87790b8994","./js/weapon-c.js":"./js/weapon-c.js?v=243f469d24","./js/weapon-d.js":"./js/weapon-d.js?v=18fa848f90","./js/weapon-e.js":"./js/weapon-e.js?v=09c43d73b4","./js/weapon.js":"./js/weapon.js?v=08934717ba","./js/world-climb.js":"./js/world-climb.js?v=308c860661","./js/world-house.js":"./js/world-house.js?v=316a302f7e","./js/world-kit.js":"./js/world-kit.js?v=c566e1b8e1","./js/world-mat.js":"./js/world-mat.js?v=485bc3dab9","./js/world-props.js":"./js/world-props.js?v=058cb1f875","./js/world-shelter.js":"./js/world-shelter.js?v=1943036138","./js/world-terrain.js":"./js/world-terrain.js?v=caa4787058","./js/world-zones.js":"./js/world-zones.js?v=eebf12d93b","./js/world.js":"./js/world.js?v=a0e448f4a8","./js/zombies.js":"./js/zombies.js?v=f928bde6a2"}}</script>
 </head>
 <body data-state="loading">
-<canvas id="game" aria-label="Speelveld"></canvas>
+<canvas id="game" aria-label="Game view"></canvas>
 
 <div id="hud" aria-hidden="true">
   <div id="vignette"></div><div id="flash"></div><div id="dark"></div>
@@ -30,122 +30,122 @@
   <div id="hit"><i></i><i></i><i></i><i></i></div>
   <div id="dirs"></div>
   <div id="banner"><b></b><span></span></div>
-  <div id="stolen" role="alert"><b>Je vlag is gestolen!</b><span></span></div>
+  <div id="stolen" role="alert"><b>Your flag was stolen!</b><span></span></div>
   <div id="spec"></div>
-  <div id="heal"><span>Verband aanleggen</span><div class="bar"><i id="healBar"></i></div></div>
+  <div id="heal"><span>Bandaging</span><div class="bar"><i id="healBar"></i></div></div>
   <div id="prompt"><kbd>E</kbd><span id="promptT"></span><i id="promptR"></i></div>
   <div id="carry"><span id="medN"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M9 6V3.5h6V6M12 10v6M9 13h6"/></svg><b>0</b></span><span id="lifeN"><svg viewBox="0 0 24 24"><path d="M12 20C5 15 3 11.5 3 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 9 1.5C21 11.5 19 15 12 20z"/></svg><b>0</b></span><span id="bearN"><svg viewBox="0 0 24 24"><path d="M3 17c0-6 4-10 9-10s9 4 9 10M3 17h18M5.5 12l2 2M9 8.5l1 2.6M15 8.5l-1 2.6M18.5 12l-2 2M9 20h6"/></svg><kbd>G</kbd><b>0</b></span><span id="spikeN"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 20L6.5 8 9 20M9.500 20L12 5l2.500 15M15 20l2.500-12L20 20"/></svg><kbd>B</kbd><b>0</b></span><span id="fakeN"><svg viewBox="0 0 24 24"><path d="M6 21V3M6 4h12l-3 4 3 4H6M3.500 21h5"/></svg><kbd>N</kbd><b>1</b></span></div>
   <div id="slots"></div>
-  <div id="car"><b id="kmhN">0</b><span>km/u</span><div class="bar"><i id="carBar"></i></div><em id="carT">Auto</em><div id="arm"><span id="armT"></span><div class="bar"><i id="armBar"></i></div></div></div>
+  <div id="car"><b id="kmhN">0</b><span>km/h</span><div class="bar"><i id="carBar"></i></div><em id="carT">Car</em><div id="arm"><span id="armT"></span><div class="bar"><i id="armBar"></i></div></div></div>
   <div id="health"><b id="hpN">100</b><div class="bar"><i id="hpBar"></i></div></div>
   <div id="ammo"><b id="magN">40</b><span id="resN">0</span><em id="ammoMsg"></em></div>
 </div>
 
 <div id="touch" aria-hidden="true">
   <div id="stick"><i></i></div>
-  <button type="button" class="tb" id="tPause" data-act="pause" aria-label="Pauze"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-  <button type="button" class="tb" id="tFire" data-act="fire" aria-label="Schieten"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.5-7 3-9 1.5 2 3 5 3 9v9zM9 17h6"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 21V6M12 6h-4M12 6h4M8 2.5C4.5 4 4.5 10 8 11.5zM16 2.5c3.5 1.5 3.5 7.5 0 9zM10 21h4"/></svg></button>
-  <button type="button" class="tb" id="tFire2" data-act="fire" aria-label="Schieten met links"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.5-7 3-9 1.5 2 3 5 3 9v9zM9 17h6"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 21V6M12 6h-4M12 6h4M8 2.5C4.5 4 4.5 10 8 11.5zM16 2.5c3.5 1.5 3.5 7.5 0 9zM10 21h4"/></svg></button>
-  <button type="button" class="tb" id="tAds" data-act="ads" aria-label="Richten"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v7M12 15v7M2 12h7M15 12h7"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 3v13M6.5 11l5.5 6 5.5-6M5 21h14"/></svg></button>
-  <button type="button" class="tb" id="tMelee" data-act="melee" aria-label="Steken met de bajonet" hidden><svg viewBox="0 0 24 24"><path d="M3 21l4-4M5.5 14.5l4 4M8 17L20 3l1 1L9.5 18z"/></svg></button>
-  <button type="button" class="tb" id="tReload" data-act="reload" aria-label="Herladen"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M17.5 2.5V7.5H12.5"/></svg></button>
-  <button type="button" class="tb" id="tJump" data-act="jump" aria-label="Springen"><svg viewBox="0 0 24 24"><path d="M6 13l6-6 6 6M6 19l6-6 6 6"/></svg></button>
-  <button type="button" class="tb" id="tSwap" data-act="next" aria-label="Ander wapen"><svg viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg></button>
-  <button type="button" class="tb" id="tMed" data-act="medkit" aria-label="Medkit gebruiken"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><b id="tMedN">0</b></button>
+  <button type="button" class="tb" id="tPause" data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button type="button" class="tb" id="tFire" data-act="fire" aria-label="Shoot"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.5-7 3-9 1.5 2 3 5 3 9v9zM9 17h6"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 21V6M12 6h-4M12 6h4M8 2.5C4.5 4 4.5 10 8 11.5zM16 2.5c3.5 1.5 3.5 7.5 0 9zM10 21h4"/></svg></button>
+  <button type="button" class="tb" id="tFire2" data-act="fire" aria-label="Shoot with left hand"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.5-7 3-9 1.5 2 3 5 3 9v9zM9 17h6"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 21V6M12 6h-4M12 6h4M8 2.5C4.5 4 4.5 10 8 11.5zM16 2.5c3.5 1.5 3.5 7.5 0 9zM10 21h4"/></svg></button>
+  <button type="button" class="tb" id="tAds" data-act="ads" aria-label="Aim"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v7M12 15v7M2 12h7M15 12h7"/></svg><svg class="ax" viewBox="0 0 24 24"><path d="M12 3v13M6.5 11l5.5 6 5.5-6M5 21h14"/></svg></button>
+  <button type="button" class="tb" id="tMelee" data-act="melee" aria-label="Stab with bayonet" hidden><svg viewBox="0 0 24 24"><path d="M3 21l4-4M5.5 14.5l4 4M8 17L20 3l1 1L9.5 18z"/></svg></button>
+  <button type="button" class="tb" id="tReload" data-act="reload" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M17.5 2.5V7.5H12.5"/></svg></button>
+  <button type="button" class="tb" id="tJump" data-act="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M6 13l6-6 6 6M6 19l6-6 6 6"/></svg></button>
+  <button type="button" class="tb" id="tSwap" data-act="next" aria-label="Switch weapon"><svg viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg></button>
+  <button type="button" class="tb" id="tMed" data-act="medkit" aria-label="Use medkit"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><b id="tMedN">0</b></button>
   <button type="button" class="tb" id="tBoost" data-act="boost" aria-label="Boost"><svg viewBox="0 0 24 24"><path d="M12 2.5c1 4 6 6 6 11.5a6 6 0 0 1-12 0c0-2.5 1.5-4 2.5-5.5.5 1.5 1 2 1.5 2.5C10.5 8.5 10.5 5.5 12 2.5z"/></svg></button>
-  <button type="button" class="tb trap" id="tBear" data-act="bear" aria-label="Berenval neerzetten"><svg viewBox="0 0 24 24"><path d="M3 17c0-6 4-10 9-10s9 4 9 10M3 17h18M5.5 12l2 2M9 8.5l1 2.6M15 8.5l-1 2.6M18.5 12l-2 2M9 20h6"/></svg><b id="tBearN">0</b></button>
-  <button type="button" class="tb trap" id="tSpike" data-act="spike" aria-label="Spike trap neerzetten"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 20L6.5 8 9 20M9.500 20L12 5l2.500 15M15 20l2.500-12L20 20"/></svg><b id="tSpikeN">0</b></button>
-  <button type="button" class="tb trap" id="tFake" data-act="fake" aria-label="Nepvlag neerzetten"><svg viewBox="0 0 24 24"><path d="M6 21V3M6 4h12l-3 4 3 4H6M3.500 21h5"/></svg><b id="tFakeN">1</b></button>
+  <button type="button" class="tb trap" id="tBear" data-act="bear" aria-label="Place bear trap"><svg viewBox="0 0 24 24"><path d="M3 17c0-6 4-10 9-10s9 4 9 10M3 17h18M5.5 12l2 2M9 8.5l1 2.6M15 8.5l-1 2.6M18.5 12l-2 2M9 20h6"/></svg><b id="tBearN">0</b></button>
+  <button type="button" class="tb trap" id="tSpike" data-act="spike" aria-label="Place spike trap"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 20L6.5 8 9 20M9.500 20L12 5l2.500 15M15 20l2.500-12L20 20"/></svg><b id="tSpikeN">0</b></button>
+  <button type="button" class="tb trap" id="tFake" data-act="fake" aria-label="Place fake flag"><svg viewBox="0 0 24 24"><path d="M6 21V3M6 4h12l-3 4 3 4H6M3.500 21h5"/></svg><b id="tFakeN">1</b></button>
   <button type="button" id="tUse" data-act="use" hidden><span id="tUseT"></span><i id="tUseR"></i></button>
-  <button type="button" class="tb" id="tCrouch" data-act="crouch" aria-label="Hurken"><svg viewBox="0 0 24 24"><path d="M6 8l6 6 6-6M5 19h14"/></svg></button>
+  <button type="button" class="tb" id="tCrouch" data-act="crouch" aria-label="Crouch"><svg viewBox="0 0 24 24"><path d="M6 8l6 6 6-6M5 19h14"/></svg></button>
 </div>
 
-<button type="button" id="friendly" aria-pressed="true" hidden><kbd>T</kbd><span>Friendly fire <b id="friendlyT">aan</b></span></button>
+<button type="button" id="friendly" aria-pressed="true" hidden><kbd>T</kbd><span>Friendly fire <b id="friendlyT">on</b></span></button>
 
 <main id="panel">
   <div class="inner">
-    <h1 id="title">Opgroeien met zombies</h1>
-    <nav id="modes" aria-label="Kies het spel"></nav>
-    <p id="lead">Je begint als baby in een verlaten ziekenhuis vol zombies. Elke golf die je overleeft, word je een jaar ouder. Alleen of met vrienden.</p>
+    <h1 id="title">Growing Up With Zombies</h1>
+    <nav id="modes" aria-label="Choose a game"></nav>
+    <p id="lead">You start as a baby in an abandoned hospital full of zombies. Every wave you survive makes you a year older. Play solo or with friends.</p>
 
-    <div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Laden"><div class="bar"><i id="loadBar"></i></div><span id="loadT">Laden</span></div>
+    <div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Loading"><div class="bar"><i id="loadBar"></i></div><span id="loadT">Loading</span></div>
 
     <dl id="stats"></dl>
 
-    <label id="who" for="nick"><span>Je naam</span><input type="text" id="nick" maxlength="14" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Speler"></label>
+    <label id="who" for="nick"><span>Your name</span><input type="text" id="nick" maxlength="14" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Player"></label>
 
-    <section id="join" aria-label="Samen spelen">
-      <button type="button" id="mk">Nieuwe kamer maken</button>
-      <form id="codeF"><label for="code">Of vul de code van een vriend in</label><div><input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Code"><button type="submit" id="codeGo">Meedoen</button></div></form>
+    <section id="join" aria-label="Play together">
+      <button type="button" id="mk">Create a new room</button>
+      <form id="codeF"><label for="code">Or enter a friend's code</label><div><input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Code"><button type="submit" id="codeGo">Join</button></div></form>
     </section>
-    <section id="inv" aria-label="Uitnodiging">
-      <p>Je vrienden zitten in kamer <b id="invO"></b>.</p>
-      <button type="button" id="invGo">Meedoen</button>
+    <section id="inv" aria-label="Invitation">
+      <p>Your friends are in room <b id="invO"></b>.</p>
+      <button type="button" id="invGo">Join</button>
     </section>
-    <section id="room" aria-label="Kamer">
-      <p>Code van deze kamer</p>
-      <div id="codeRow"><output id="codeO"></output><button type="button" id="copy" class="quiet">Kopieer</button></div>
-      <button type="button" id="share" hidden>Kopieer uitnodigingslink</button>
+    <section id="room" aria-label="Room">
+      <p>Code for this room</p>
+      <div id="codeRow"><output id="codeO"></output><button type="button" id="copy" class="quiet">Copy</button></div>
+      <button type="button" id="share" hidden>Copy invite link</button>
       <output id="linkO" hidden></output>
       <ul id="roster"></ul>
     </section>
-    <p id="ff">Met de knop Friendly fire kies je zelf of jullie elkaar kunnen raken. Dat kan alleen als jullie het allebei aan hebben. Wie de meeste punten haalt, wint.</p>
+    <p id="ff">The Friendly fire button lets you choose whether you can hurt each other. It only works when both of you have it on. Whoever scores the most points wins.</p>
     <p id="netMsg" role="status"></p>
-    <p id="invite">Tot negen spelers. Vrienden hebben een Claude-account nodig en een uitnodiging van de eigenaar van deze pagina, via Delen.</p>
+    <p id="invite">Up to nine players. Friends need a Claude account and an invitation from the owner of this page, via Share.</p>
 
-    <button type="button" id="faceGo">Maak je eigen gezicht</button>
-    <nav id="stages" aria-label="Begin bij"></nav>
+    <button type="button" id="faceGo">Create your own face</button>
+    <nav id="stages" aria-label="Start at"></nav>
 
     <div id="acts">
       <button type="button" id="goon" hidden></button>
-      <button type="button" id="go">Alleen spelen</button>
-      <button type="button" id="coop">Samen spelen</button>
-      <button type="button" id="again" class="quiet">Opnieuw beginnen</button>
-      <button type="button" id="quit" class="quiet">Terug</button>
+      <button type="button" id="go">Play solo</button>
+      <button type="button" id="coop">Play together</button>
+      <button type="button" id="again" class="quiet">Restart</button>
+      <button type="button" id="quit" class="quiet">Back</button>
     </div>
     <p id="best"></p>
 
     <div id="help">
       <ul class="kb">
-        <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Lopen</li>
-        <li><span><kbd>Shift</kbd></span>Rennen</li>
-        <li><span><kbd>Klik</kbd></span>Schieten of slaan</li>
-        <li><span><kbd>Rechtsklik</kbd></span>Richten, of hard slaan</li>
-        <li><span><kbd>V</kbd></span>Steken met de bajonet</li>
-        <li><span><kbd>R</kbd></span>Herladen</li>
-        <li><span><kbd>Spatie</kbd></span>Springen</li>
-        <li><span><kbd>C</kbd></span>Hurken</li>
-        <li><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>Wapen kiezen</li>
-        <li><span><kbd>E</kbd></span>Deur, kist, oppakken, in- en uitstappen</li>
+        <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Move</li>
+        <li><span><kbd>Shift</kbd></span>Sprint</li>
+        <li><span><kbd>Click</kbd></span>Shoot or swing</li>
+        <li><span><kbd>Right click</kbd></span>Aim, or swing hard</li>
+        <li><span><kbd>V</kbd></span>Stab with the bayonet</li>
+        <li><span><kbd>R</kbd></span>Reload</li>
+        <li><span><kbd>Space</kbd></span>Jump</li>
+        <li><span><kbd>C</kbd></span>Crouch</li>
+        <li><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>Choose weapon</li>
+        <li><span><kbd>E</kbd></span>Door, crate, pick up, get in and out</li>
         <li><span><kbd>H</kbd></span>Medkit</li>
-        <li><span><kbd>G</kbd></span>Berenval neerzetten</li>
-        <li><span><kbd>B</kbd></span>Spike trap neerzetten</li>
-        <li class="fk"><span><kbd>N</kbd></span>Nepvlag neerzetten</li>
-        <li><span><kbd>T</kbd></span>Friendly fire aan of uit</li>
-        <li><span><kbd>Esc</kbd></span>Pauze</li>
-        <li class="w">Tomossen vanaf 3 jaar, pick-up vanaf 5 jaar, RS6 vanaf 7 jaar: rijden met WASD, spatie is de handrem. Een jaar later valt de upgrade: boost met Shift, schieten met klik</li>
+        <li><span><kbd>G</kbd></span>Place bear trap</li>
+        <li><span><kbd>B</kbd></span>Place spike trap</li>
+        <li class="fk"><span><kbd>N</kbd></span>Place fake flag</li>
+        <li><span><kbd>T</kbd></span>Friendly fire on or off</li>
+        <li><span><kbd>Esc</kbd></span>Pause</li>
+        <li class="w">Knetter 50 mopeds from age 3, pickup from age 5, Plofkraker RS from age 7: drive with WASD, space is the handbrake. A year later the upgrade drops: boost with Shift, shoot with a click</li>
       </ul>
       <ul class="tc">
-        <li><span>Linkerduim</span>Lopen, ver naar voren is rennen</li>
-        <li><span>Rechterduim</span>Rondkijken</li>
-        <li><span>Kogelknop</span>Schieten of slaan, slepen richt mee</li>
-        <li><span>Vizierknop</span>Richten, met de bijl hard slaan</li>
-        <li><span>Mesknop</span>Steken met de bajonet</li>
-        <li><span>Pijlenknop</span>Ander wapen</li>
-        <li><span>Plusknop</span>Medkit gebruiken</li>
-        <li><span>Valknoppen</span>Berenval of spike trap neerzetten</li>
-        <li><span>Tomos, auto</span>Vanaf 3, 5 en 7 jaar. Linkerduim is gas en stuur, springen is handrem. Een jaar later valt de upgrade, met een knop voor boost of wapen</li>
+        <li><span>Left thumb</span>Move, push all the way to sprint</li>
+        <li><span>Right thumb</span>Look around</li>
+        <li><span>Bullet button</span>Shoot or swing, drag to aim</li>
+        <li><span>Scope button</span>Aim, or swing hard with the axe</li>
+        <li><span>Knife button</span>Stab with the bayonet</li>
+        <li><span>Arrows button</span>Switch weapon</li>
+        <li><span>Plus button</span>Use medkit</li>
+        <li><span>Trap buttons</span>Place a bear trap or spike trap</li>
+        <li><span>Moped, cars</span>From age 3, 5 and 7. Left thumb is gas and steering, jump is the handbrake. A year later the upgrade drops, with a button for boost or weapon</li>
       </ul>
-      <p id="rotate">Draai je telefoon voor een breder beeld.</p>
+      <p id="rotate">Rotate your phone for a wider view.</p>
     </div>
 
-    <details id="settings"><summary>Instellingen</summary>
-      <fieldset><legend>Beeldkwaliteit</legend>
-        <div class="seg" id="qual"><label><input type="radio" name="q" value="low" id="qLow"><span>Laag</span></label><label><input type="radio" name="q" value="medium" id="qMed"><span>Middel</span></label><label><input type="radio" name="q" value="high" id="qHigh"><span>Hoog</span></label></div>
+    <details id="settings"><summary>Settings</summary>
+      <fieldset><legend>Graphics quality</legend>
+        <div class="seg" id="qual"><label><input type="radio" name="q" value="low" id="qLow"><span>Low</span></label><label><input type="radio" name="q" value="medium" id="qMed"><span>Medium</span></label><label><input type="radio" name="q" value="high" id="qHigh"><span>High</span></label></div>
       </fieldset>
-      <div class="row"><label for="sens">Gevoeligheid</label><input type="range" id="sens" min="0.2" max="3" step="0.1" value="1"><output id="sensO" for="sens">1,0</output></div>
-      <label class="row" for="snd"><span>Geluid</span><input type="checkbox" id="snd" class="sw" checked></label>
-      <p id="credits">Spullen in het ziekenhuis: Amiel Goco, Blender3D, Bohdan Lvov, Connor Wassall, Daniel Zhabotinsky, Ellie, Ikki_3d, Kidney_02, Larry3d, Leandro Andrade, LincolnLabs, Loïc, Maxence Rouillet, Mountrise, NicolasVB, NotAnotherApocalypticCo., Odlab, Oliver Triplett, Phillip Stephens, PorscheAaron, Shedmon, TooManyDemons, andree, brodys_arts, chanmagomed, gorzi, japan3d, laanita, loxfear, matousekfoto, neverfollow81, plasmaernst, re1monsen, tboiston, thethieme, tris.blend, vinrax, yezzyx (<a href="./CREDITS.txt" target="_blank" rel="noopener">lijst met links</a>). Spullen in het park: 3dhdscan, Alex Gimson, amt16, Batuhan13, Berk Gedik, bez_glaza, Bijay, BojanBabic, Caboose3d, Deshan, Ed Gonzalez-Tennant, Elasta Kristya, Emm (Scenario), Flighty Dreams, grafi, Hene, kand8998, Kyle Burton, Led_Astray, paethon, Pooi Woon Hoh, randombug, RBG_illustrations, sergeilihandristov, TooManyDemons, tylerlherring, vaedskalw, wolfgar74, ZareShadows, zvanstone. Voertuigen: <a href="https://sketchfab.com/3d-models/bb7549d851784b238b917ade58dad1c5" target="_blank" rel="noopener">Moped</a> van kird3rf, <a href="https://sketchfab.com/3d-models/e56f674a5a754db1a54548d3b75848f5" target="_blank" rel="noopener">Audi RS 6</a> van AWMehmet52 en <a href="https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3" target="_blank" rel="noopener">Lightbody Pickup '85</a> van Daniel Zhabotinsky, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, aangepast.</p>
+      <div class="row"><label for="sens">Sensitivity</label><input type="range" id="sens" min="0.2" max="3" step="0.1" value="1"><output id="sensO" for="sens">1.0</output></div>
+      <label class="row" for="snd"><span>Sound</span><input type="checkbox" id="snd" class="sw" checked></label>
+      <p id="credits">Hospital props: Amiel Goco, Blender3D, Bohdan Lvov, Connor Wassall, Daniel Zhabotinsky, Ellie, Ikki_3d, Kidney_02, Larry3d, Leandro Andrade, LincolnLabs, Loïc, Maxence Rouillet, Mountrise, NicolasVB, NotAnotherApocalypticCo., Odlab, Oliver Triplett, Phillip Stephens, PorscheAaron, Shedmon, TooManyDemons, andree, brodys_arts, chanmagomed, gorzi, japan3d, laanita, loxfear, matousekfoto, neverfollow81, plasmaernst, re1monsen, tboiston, thethieme, tris.blend, vinrax, yezzyx (<a href="./CREDITS.txt" target="_blank" rel="noopener">list with links</a>). Park props: 3dhdscan, Alex Gimson, amt16, Batuhan13, Berk Gedik, bez_glaza, Bijay, BojanBabic, Caboose3d, Deshan, Ed Gonzalez-Tennant, Elasta Kristya, Emm (Scenario), Flighty Dreams, grafi, Hene, kand8998, Kyle Burton, Led_Astray, paethon, Pooi Woon Hoh, randombug, RBG_illustrations, sergeilihandristov, TooManyDemons, tylerlherring, vaedskalw, wolfgar74, ZareShadows, zvanstone. Vehicles, based on: <a href="https://sketchfab.com/3d-models/bb7549d851784b238b917ade58dad1c5" target="_blank" rel="noopener">Moped</a> by kird3rf, <a href="https://sketchfab.com/3d-models/e56f674a5a754db1a54548d3b75848f5" target="_blank" rel="noopener">Audi RS 6</a> by AWMehmet52 and <a href="https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3" target="_blank" rel="noopener">Lightbody Pickup '85</a> by Daniel Zhabotinsky, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified.</p>
     </details>
   </div>
 </main>
@@ -153,23 +153,23 @@
 <div id="face" role="dialog" aria-labelledby="faceT" hidden>
   <div id="faceTurn" aria-hidden="true"></div>
   <div class="fbox">
-    <h2 id="faceT">Jouw gezicht</h2>
+    <h2 id="faceT">Your face</h2>
     <div id="faceRows"></div>
-    <div class="fr"><label for="faceAge">Bekijk jezelf als</label><input type="range" id="faceAge" min="1" max="40" step="1"><output id="faceAgeO" for="faceAge"></output></div>
-    <div class="fb"><button type="button" id="faceAny" class="quiet">Verras me</button><button type="button" id="faceOk">Klaar</button></div>
+    <div class="fr"><label for="faceAge">See yourself at</label><input type="range" id="faceAge" min="1" max="40" step="1"><output id="faceAgeO" for="faceAge"></output></div>
+    <div class="fb"><button type="button" id="faceAny" class="quiet">Surprise me</button><button type="button" id="faceOk">Done</button></div>
   </div>
 </div>
 
 <div id="locker" role="dialog" aria-labelledby="lockT" hidden>
   <div class="box">
-    <h2 id="lockT">Wapenkist</h2>
-    <div class="cols"><section><h3>In de kist</h3><ul id="lockS"></ul></section><section><h3>Bij je</h3><ul id="lockC"></ul></section></div>
-    <button type="button" id="lockX">Sluiten</button>
+    <h2 id="lockT">Weapon crate</h2>
+    <div class="cols"><section><h3>In the crate</h3><ul id="lockS"></ul></section><section><h3>On you</h3><ul id="lockC"></ul></section></div>
+    <button type="button" id="lockX">Close</button>
   </div>
 </div>
 
-<div id="error" role="alert" hidden><p></p><button type="button" id="reloadPage">Opnieuw laden</button></div>
-<noscript>Zet JavaScript aan om te spelen.</noscript>
-<script type="module" src="./js/main.js?v=301b01deb5"></script>
+<div id="error" role="alert" hidden><p></p><button type="button" id="reloadPage">Reload page</button></div>
+<noscript>Turn on JavaScript to play.</noscript>
+<script type="module" src="./js/main.js?v=b3277f22fa"></script>
 </body>
 </html>

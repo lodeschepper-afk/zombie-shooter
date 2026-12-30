@@ -12,7 +12,7 @@ export const AT = { none: 0, home: 1, carried: 2, lying: 3 };
 /** Why somebody is out. */
 export const WHY = { in: 0, beaten: 1, flag: 2, gone: 3 };
 const GRAB = 2.3, HOME = 2.6, LOST = 6, STAGES = ['hide', 'fight', 'end'];
-const BOTS = [['bot1', 'Oefenvlag A'], ['bot2', 'Oefenvlag B'], ['bot3', 'Oefenvlag C']];
+const BOTS = [['bot1', 'Practice flag A'], ['bot2', 'Practice flag B'], ['bot3', 'Practice flag C']];
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v), num = (v, lo, hi) => (isNum(v) ? Math.max(lo, Math.min(hi, v)) : 0), int = (v, lo, hi) => Math.round(num(v, lo, hi));
 const random = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 

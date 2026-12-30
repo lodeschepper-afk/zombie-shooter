@@ -29,14 +29,14 @@ const CLAV = [7, 15], UPARM = [8, 16], FOARM = [9, 17], HAND = [10, 18], FING = 
 
 export const TYPES = {
   walker: { hp: 100, points: 100, name: 'Zombie', speed: [0.95, 1.55], dmg: 13, door: 8, reach: 1.3, atk: 1.15, models: ['shirt', 'tee', 'suit'] },
-  runner: { hp: 75, points: 150, name: 'Renner', speed: [4.6, 5.5], dmg: 10, door: 9, reach: 1.3, atk: 0.8, models: ['runner'] },
-  brute: { hp: 480, points: 400, name: 'Bruut', speed: [1.5, 2.1], dmg: 30, door: 42, reach: 1.75, atk: 1.5, models: ['brute'] },
-  deceiver: { hp: 160, points: 300, name: 'Bedrieger', speed: [8, 8.4], dmg: 20, door: 12, reach: 1.35, atk: 0.75, models: ['jacket'] },
-  shooter: { hp: 90, points: 200, name: 'Schutter', speed: [1.35, 1.9], dmg: 11, door: 8, reach: 1.3, atk: 1.15, models: ['shirt', 'tee', 'suit'], shot: [7, 10] },
-  stalker: { hp: 170, points: 500, name: 'De Stille', speed: [7.2, 7.8], dmg: 24, door: 12, reach: 1.7, atk: 0.62, models: ['stalker'] },
-  boss: { hp: 5200, points: 2500, name: 'Baas', speed: [2.1, 2.3], dmg: 26, door: 95, reach: 2.5, atk: 1.35, models: ['brute'] },
+  runner: { hp: 75, points: 150, name: 'Runner', speed: [4.6, 5.5], dmg: 10, door: 9, reach: 1.3, atk: 0.8, models: ['runner'] },
+  brute: { hp: 480, points: 400, name: 'Brute', speed: [1.5, 2.1], dmg: 30, door: 42, reach: 1.75, atk: 1.5, models: ['brute'] },
+  deceiver: { hp: 160, points: 300, name: 'Deceiver', speed: [8, 8.4], dmg: 20, door: 12, reach: 1.35, atk: 0.75, models: ['jacket'] },
+  shooter: { hp: 90, points: 200, name: 'Shooter', speed: [1.35, 1.9], dmg: 11, door: 8, reach: 1.3, atk: 1.15, models: ['shirt', 'tee', 'suit'], shot: [7, 10] },
+  stalker: { hp: 170, points: 500, name: 'The Silent One', speed: [7.2, 7.8], dmg: 24, door: 12, reach: 1.7, atk: 0.62, models: ['stalker'] },
+  boss: { hp: 5200, points: 2500, name: 'Boss', speed: [2.1, 2.3], dmg: 26, door: 95, reach: 2.5, atk: 1.35, models: ['brute'] },
 };
-TYPES.bomber = { hp: 95, points: 200, name: 'Knalzombie', speed: [4.7, 5.5], dmg: 46, door: 20, reach: 2.1, atk: 1.5, models: ['tee'] };
+TYPES.bomber = { hp: 95, points: 200, name: 'Burster', speed: [4.7, 5.5], dmg: 46, door: 20, reach: 2.1, atk: 1.5, models: ['tee'] };
 const TYPE_LIST = ['walker', 'runner', 'brute', 'deceiver', 'shooter', 'boss', 'stalker', 'bomber'];
 /** The bosses, by kind: 0 throws concrete, 1 sprays with a minigun, 2 fires rockets, 3 is the Boss Baby. */
 const KINDS = [{ model: 'brute', scale: 1.62, girth: 1.9, speed: 1 }, { model: 'brute', scale: 1.55, girth: 1.8, speed: 1.15, gun: 'minigun', big: 1.45 }, { model: 'brute', scale: 1.58, girth: 1.8, speed: 1.05, gun: 'rpg', big: 1.35 }, { model: 'baby', scale: 2.05, girth: 1.8, speed: 1.75, gun: 'rpg', big: 1.45 }];

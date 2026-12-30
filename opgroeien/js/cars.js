@@ -14,15 +14,15 @@ export const KINDS = ['tomos', 'pickup', 'rs6'];
  *  open: nothing around the riders, so they are seen and hit; two: a bike, which leans; mass: how hard it hits, compared with a car; count: how many are dropped.
  *  up: what the upgrade package brings, two waves later. boost: top speed with the rocket bottles; mount: the gun, turning round `at`, its muzzle `reach` metres away; nose: how far the ram sticks out. */
 export const CARS = {
-  tomos: { name: 'Tomos', title: 'Tomos', many: 'Drie Tomossen', wave: 3, count: 3, top: 15, reverse: 2.5, power: 8, brake: 14, grip: 7, lateral: 10, base: 1.24, half: [0.36, 0.95], ride: 0, seats: [[0, 0.02, 0.24], [0, 0.0, 0.66]], open: true, two: true, mass: 0.75,
-    boxes: [{ x: 0, z: 0, hx: 0.2, hz: 0.88, y0: 0.1, y1: 0.95 }], eye: [4.4, 1.9], sound: 'tomos', words: ['Opstappen: Tomos', 'Achterop de Tomos', 'Afstappen', 'Naar voren schuiven'],
-    up: { wave: 4, title: 'Raketflessen voor de Tomos', boost: 27 } },
-  pickup: { name: 'pick-up', title: 'Pick-up', wave: 5, top: 17, reverse: 7, power: 6.5, brake: 15, grip: 6, lateral: 9, base: 2.88, half: [0.9, 2.42], ride: 0.034, cab: [-0.38, 0.74, 0.02], seats: [[-0.38, -0.4, -0.35], [-0.38, 0.66, 0.95], [0.38, 0.66, 0.95], [0, 0.66, 1.75]],
+  tomos: { name: 'Knetter 50', title: 'Knetter 50', many: 'Three Knetters', wave: 3, count: 3, top: 15, reverse: 2.5, power: 8, brake: 14, grip: 7, lateral: 10, base: 1.24, half: [0.36, 0.95], ride: 0, seats: [[0, 0.02, 0.24], [0, 0.0, 0.66]], open: true, two: true, mass: 0.75,
+    boxes: [{ x: 0, z: 0, hx: 0.2, hz: 0.88, y0: 0.1, y1: 0.95 }], eye: [4.4, 1.9], sound: 'tomos', words: ['Get on: Knetter 50', 'Ride on the back of the Knetter', 'Get off', 'Slide forward'],
+    up: { wave: 4, title: 'Rocket bottles for the Knetter', boost: 27 } },
+  pickup: { name: 'pickup', title: 'Pickup', wave: 5, top: 17, reverse: 7, power: 6.5, brake: 15, grip: 6, lateral: 9, base: 2.88, half: [0.9, 2.42], ride: 0.034, cab: [-0.38, 0.74, 0.02], seats: [[-0.38, -0.4, -0.35], [-0.38, 0.66, 0.95], [0.38, 0.66, 0.95], [0, 0.66, 1.75]],
     boxes: [{ x: 0, z: 0, hx: 0.88, hz: 2.4, y0: 0.35, y1: 1.12 }, { x: 0, z: -0.25, hx: 0.74, hz: 0.85, y0: 1, y1: 1.72 }], eye: [6.6, 2.5], sound: 'pickup',
-    up: { wave: 6, title: 'Turret op de pick-up', mount: 'turret', at: [0, 2.09, 1.45], reach: 1.15, back: 0.82, seats: { 2: [-0.58, 0.66, 0.95], 3: [0.58, 0.66, 0.95] } } },
-  rs6: { name: 'Audi RS6', title: 'Audi RS6', wave: 7, top: 29, reverse: 9, power: 12.5, brake: 24, grip: 8, lateral: 15, base: 2.93, half: [0.98, 2.5], ride: 0.02, seats: [[-0.38, -0.55, -0.1], [0.34, 0.36, 0.02], [-0.34, 0.36, 0.62], [0.34, 0.36, 0.72]],
+    up: { wave: 6, title: 'Turret for the pickup', mount: 'turret', at: [0, 2.09, 1.45], reach: 1.15, back: 0.82, seats: { 2: [-0.58, 0.66, 0.95], 3: [0.58, 0.66, 0.95] } } },
+  rs6: { name: 'Plofkraker RS', title: 'Plofkraker RS', wave: 7, top: 29, reverse: 9, power: 12.5, brake: 24, grip: 8, lateral: 15, base: 2.93, half: [0.98, 2.5], ride: 0.02, seats: [[-0.38, -0.55, -0.1], [0.34, 0.36, 0.02], [-0.34, 0.36, 0.62], [0.34, 0.36, 0.72]],
     boxes: [{ x: 0, z: 0, hx: 0.95, hz: 2.45, y0: 0.2, y1: 1.0 }, { x: 0, z: 0.45, hx: 0.68, hz: 1.35, y0: 0.9, y1: 1.44 }], eye: [6.4, 2.05], sound: 'rs6',
-    up: { wave: 8, title: 'Spikebumper en raketwerper op de RS6', mount: 'launcher', at: [0, 1.8, 1.28], reach: 0.75, nose: 0.68 } },
+    up: { wave: 8, title: 'Spiked ram and rocket launcher for the Plofkraker RS', mount: 'launcher', at: [0, 1.8, 1.28], reach: 0.75, nose: 0.68 } },
 };
 export const landed = (c) => c.t >= DROP.land;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), ease = (k, dt) => 1 - Math.exp(-k * dt);

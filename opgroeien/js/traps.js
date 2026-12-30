@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const TRAPS = [
-  { id: 'bear', name: 'Berenval', reach: 0.46, damage: 30, hold: 18 },
+  { id: 'bear', name: 'Bear trap', reach: 0.46, damage: 30, hold: 18 },
   { id: 'spike', name: 'Spike trap', reach: 0.72, damage: 75, uses: 16 },
 ];
 const CODE = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_', SIZE = 11;

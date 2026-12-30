@@ -3,7 +3,7 @@
 const shotgun = {
   // shells: loaded one at a time, [reaching for the first, each shell, back to the pump, the same with a pump stroke when it was empty] in seconds.
   // pump: the stroke after a shot, [start, end] in seconds.
-  def: { id: 'shotgun', name: 'Pompgeweer', damage: { body: 17, head: 30, limb: 12 }, pellets: 10, interval: 0.86, auto: false, magSize: 5, reserveMax: 60, reserveStart: 25, range: 70, falloff: [7, 26, 0.2], reloadTime: 3.4, sound: 'shotgun', adsFov: 0.78,
+  def: { id: 'shotgun', name: 'Pump shotgun', damage: { body: 17, head: 30, limb: 12 }, pellets: 10, interval: 0.86, auto: false, magSize: 5, reserveMax: 60, reserveStart: 25, range: 70, falloff: [7, 26, 0.2], reloadTime: 3.4, sound: 'shotgun', adsFov: 0.78,
     melee: false, ammoless: false, penetrate: 0, moveFactor: 1, shells: [0.30, 0.46, 0.26, 0.66], pump: [0.20, 0.66],
     spread: [0.044, 0.010, 0.036, 0.004, 0.012, 0.006], bloom: 0.5, kick: [5.6, 12, 5.0, 16], cam: [0.040, 0, 0.018], flash: 1.35 },
   view: { hip: [0.150, -0.162, -0.250], rot: [0.030, 0.090, -0.085], eye: 0.17, aimSpeed: 13 },

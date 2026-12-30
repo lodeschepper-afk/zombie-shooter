@@ -10,8 +10,8 @@ export function setAge(age, now = false) { age = Math.max(1, age | 0); const was
 export function stepGrow(dt) { const t = sizeAt(grow.age); grow.s += (t - grow.s) * (1 - Math.exp(-1.6 * dt)); if (Math.abs(t - grow.s) < 5e-4) grow.s = t; }
 /** What the birthday says. */
 export const NEW = {
-  2: 'Je kunt al een beetje lopen', 3: 'Je mag op de Tomos, zonder zijwieltjes', 4: 'Je past niet meer in je wiegje', 5: 'Je kunt je eigen veters strikken', 6: 'Je mag naar groep 3', 7: 'Je hebt een tand gewisseld', 8: 'Je mag eindelijk voorin zitten', 9: 'Je mag laat opblijven', 10: 'Eindelijk dubbele cijfers',
-  11: 'Laatste jaar basisschool', 12: 'Naar de brugklas', 13: 'Je bent een puber', 14: 'Je kamer is een puinhoop', 15: 'Je hebt een bijbaantje', 16: 'Je mag officieel op de scooter', 17: 'Bijna volwassen', 18: 'Volwassen. Vanaf nu kunnen jullie elkaar raken', 19: 'Op kamers', 20: 'Een twintiger', 21: 'Klaar om te gaan werken', 22: 'Je eerste grijze haar', 25: 'Je slapen worden grijs', 30: 'Al aardig grijs', 35: 'Helemaal grijs, en nog steeds hier',
+  2: 'You can almost walk', 3: 'You can ride the Knetter, no training wheels', 4: 'You no longer fit in your crib', 5: 'You can tie your own shoes', 6: 'Off to first grade', 7: 'You lost a baby tooth', 8: 'You finally get to sit up front', 9: 'You get to stay up late', 10: 'Double digits at last',
+  11: 'Last year of elementary school', 12: 'Off to middle school', 13: 'You are officially a teenager', 14: 'Your room is a mess', 15: 'You got your first job', 16: 'Now you may legally ride that moped', 17: 'Almost an adult', 18: 'All grown up. From now on you can hurt each other', 19: 'You moved out', 20: 'Welcome to your twenties', 21: 'Ready for a real job', 22: 'Your first gray hair', 25: 'Your temples are going gray', 30: 'Getting pretty gray', 35: 'Completely gray, and still standing',
 };
 /** Small settings of this browser; private mode simply forgets them. */
 export const store0 = { get(k) { try { return localStorage.getItem('groei.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('groei.' + k, v); } catch { /* not kept */ } } };

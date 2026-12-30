@@ -36,6 +36,22 @@ function cables(m, turn) {
   m.customProgramCacheKey = () => 'moped cable'; return m;
 }
 
+/** The face of the Plofkraker RS, our own design in front of the honeycomb of the model: a bar in body colour with the burst on it, a slot above and upright teeth below; the same burst and the name on the tail. */
+function ownFace(body, mats) {
+  const half = (y) => (y < 0.46 ? 0.43 + (y - 0.3) * 0.62 : y < 0.6 ? 0.53 + (y - 0.46) * 0.2 : 0.558 - (y - 0.6) * 0.85), front = (x, y) => -2.448 + (y - 0.3) * 0.2 + x * x * 0.3; // half the width of the opening, and how far forward its surface lies
+  const add = (g, m) => { g.computeVertexNormals(); const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; body.add(o); return o; };
+  /** A slab that follows the nose, from x = a to b (1 is the edge of the opening) between two heights. */
+  const slab = (a, b, y0, y1, out, thick, m, n = 14, wide = half) => { const g = new THREE.BoxGeometry(1, 1, 1, n, 2, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = y0 + (p.getY(i) + 0.5) * (y1 - y0), x = (a + (p.getX(i) + 0.5) * (b - a)) * wide(y); p.setXYZ(i, x, y, front(x, y) - out + (p.getZ(i) + 0.5) * thick); } return add(g, m); };
+  const flat = () => 1; slab(-0.99, 0.99, 0.3, 0.705, 0.012, 0.01, mats.black);
+  slab(-1.01, 1.01, 0.525, 0.612, 0.046, 0.05, mats.paint, 24); slab(-0.42, 0.42, 0.655, 0.667, 0.03, 0.02, mats.carbon, 14, flat);
+  for (const s of [-1, 1]) { slab(s < 0 ? -1.01 : 0.76, s < 0 ? -0.76 : 1.01, 0.3, 0.53, 0.04, 0.045, mats.paint, 6); for (let i = 0; i < 5; i++) { const x = s * (0.04 + i * 0.076); slab(x - 0.011, x + 0.011, 0.305, 0.527, 0.032, 0.025, mats.chrome, 1, flat); } }
+  const star = (r, n) => { const h = new THREE.Shape(); for (let i = 0; i < n * 2; i++) { const a = i * Math.PI / n, q = i % 2 ? r * 0.6 : r * (i % 4 ? 0.86 : 1); h[i ? 'lineTo' : 'moveTo'](Math.sin(a) * q, Math.cos(a) * q); } h.closePath(); return new THREE.ExtrudeGeometry(h, { depth: 0.008, bevelEnabled: false }); };
+  const hot = new M({ color: 0xe0620c, roughness: 0.35, metalness: 0.2 }), sun = new M({ color: 0xffc53a, roughness: 0.35, metalness: 0.2 });
+  for (const [z, y, k, ry] of [[-2.452, 0.568, 1, Math.PI], [2.386, 0.955, 0.8, 0]]) for (const [r, n, m, d] of [[0.066, 10, mats.gloss, 0], [0.054, 10, hot, 0.004], [0.03, 8, sun, 0.008]]) { const o = add(star(r * k, n), m); o.rotation.y = ry; o.position.set(0, y, z + (ry ? -d : d)); }
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64; const x = c.getContext('2d'); x.font = 'italic 700 54px "Barlow Condensed", "Arial Narrow", Arial, sans-serif'; x.textBaseline = 'middle'; x.fillStyle = '#101113'; x.fillText('PLOFKRAKER', 6, 34, 380); x.fillStyle = '#c8210f'; x.fillText('RS', 412, 34, 90);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const name = add(new THREE.PlaneGeometry(0.4, 0.05), new M({ map: t, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); name.castShadow = false; name.position.set(-0.42, 0.737, 2.362); name.rotation.y = -0.17;
+}
+
 const PAINTS = [0xb0160c, 0x1c4f8c, 0xc9820e]; // red, blue and orange-yellow, so that three mopeds are told apart
 function materials(kind, tex, slot) {
   if (kind === 'rs6') return {
@@ -91,6 +107,7 @@ export async function loadCar(kind, low, anisotropy = 4, slot = 0) {
     const g = geo.get(q.group + q.mat) || unpack(geometry(buf, at, q), q), m = q.group === 'cable' ? mats.cable : mats[q.mat], add = (to) => { const o = new THREE.Mesh(g, m); o.castShadow = !m.transparent; o.receiveShadow = true; if (m.transparent) o.renderOrder = 2; to.add(o); }; geo.set(q.group + q.mat, g);
     if (two) add(two.to[q.group]); else if (q.group === 'body') add(body); else for (const w of wheels) add(q.group === 'hub' ? w.side : w.spin);
   }
+  if (kind === 'rs6') ownFace(body, mats);
   await Promise.all(wait);
   return { kind, group, body, wheels, size: h.size, axle: h.axle, red: mats.red || null, mats, turn: two?.turn, fork: two?.to.steer };
 }

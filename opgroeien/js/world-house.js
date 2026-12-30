@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { box, between, mtx, rr } from './world-kit.js';
 
-export const HOUSE = { id: 'huis', name: 'Het huis', x: 14.6, z: 38, U: 6.8, V: 5.4, T: 0.26, H: 2.9, F: 0.1, W: 1.15, doorH: 2.2, y: 0.1 };
+export const HOUSE = { id: 'huis', name: 'The house', x: 14.6, z: 38, U: 6.8, V: 5.4, T: 0.26, H: 2.9, F: 0.1, W: 1.15, doorH: 2.2, y: 0.1 };
 /** Doorways with a leaf. axis: direction of the normal. s: side of the wall the leaf hangs on. h: jamb with the hinge. */
 export const HOUSE_DOORS = [
   { id: 'huis-voor', axis: 'u', at: -6.67, c: 0, w: 1.5, s: 1, h: 1, col: 0x4c5f52 },

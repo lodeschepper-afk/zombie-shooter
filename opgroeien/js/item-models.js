@@ -30,16 +30,16 @@ function drawAtlas() {
   const txt = (s, px, y, size, col, w) => { x.fillStyle = col; x.font = `700 ${size}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s, px, y, w); };
   cell('cross', () => { x.fillStyle = '#e9e7df'; x.beginPath(); x.arc(128, 128, 116, 0, 7); x.fill(); x.fillStyle = '#1d7a45'; x.fillRect(100, 44, 56, 168); x.fillRect(44, 100, 168, 56); });
   cell('heart', () => { x.fillStyle = '#f2efe6'; x.beginPath(); x.moveTo(128, 222); x.bezierCurveTo(-20, 120, 40, 20, 128, 82); x.bezierCurveTo(216, 20, 276, 120, 128, 222); x.fill(); x.fillStyle = '#b3541e'; x.beginPath(); for (const [i, p] of [[140, 70], [92, 140], [124, 140], [110, 196], [166, 118], [132, 118]].entries()) i ? x.lineTo(...p) : x.moveTo(...p); x.fill(); });
-  cell('ammo', () => { txt('MUNITIE', 128, 84, 72, '#d8cfa6', 240); txt('GEMENGD  480', 128, 150, 38, '#d8cfa6', 236); x.fillStyle = '#d8cfa6'; for (let i = 0; i < 5; i++) { x.fillRect(68 + i * 26, 200, 14, 30); x.beginPath(); x.arc(75 + i * 26, 200, 7, Math.PI, 0); x.fill(); } });
+  cell('ammo', () => { txt('AMMO', 128, 84, 72, '#d8cfa6', 240); txt('MIXED  480', 128, 150, 38, '#d8cfa6', 236); x.fillStyle = '#d8cfa6'; for (let i = 0; i < 5; i++) { x.fillRect(68 + i * 26, 200, 14, 30); x.beginPath(); x.arc(75 + i * 26, 200, 7, Math.PI, 0); x.fill(); } });
   cell('warn', () => { for (let i = -4; i < 12; i++) { x.fillStyle = i % 2 ? '#c99a1c' : '#1d1b18'; x.beginPath(); x.moveTo(i * 40, 256); x.lineTo(i * 40 + 40, 256); x.lineTo(i * 40 + 168, 0); x.lineTo(i * 40 + 128, 0); x.fill(); } });
-  for (const [k, s] of [['zuid', 'ZUID'], ['noord', 'NOORD'], ['west', STAGE.id === 'park' ? 'OOST' : 'WEST']]) cell(k, () => { // sprayed stencil
+  for (const [k, s] of [['zuid', 'SOUTH'], ['noord', 'NORTH'], ['west', STAGE.id === 'park' ? 'EAST' : 'WEST']]) cell(k, () => { // sprayed stencil
     x.fillStyle = '#e4dcc4'; x.fillRect(24, 40, 14, 176); x.fillRect(986, 40, 14, 176); txt('SAFEHOUSE ' + s, 512, 134, 190, '#e4dcc4', 900);
     x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 9; i++) x.fillRect(90 + i * 101, 30, 7, 200);
     let q = 7; const r = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 1500; i++) { x.globalAlpha = r() * 0.8; x.beginPath(); x.arc(r() * 1024, r() * 256, r() * r() * 9, 0, 7); x.fill(); } });
-  cell('rules', () => { x.fillStyle = '#d9d2bd'; x.fillRect(20, 6, 216, 244); txt('HUISREGELS', 128, 40, 40, '#28231c', 200); ['Deur altijd dicht.', 'Wapens in de kast.', 'Neem 1 medkit mee.', 'Niemand is gewoon', 'aan het zwaaien.'].forEach((s, i) => txt(s, 128, 86 + i * 34, 27, '#28231c', 200)); });
+  cell('rules', () => { x.fillStyle = '#d9d2bd'; x.fillRect(20, 6, 216, 244); txt('HOUSE RULES', 128, 40, 40, '#28231c', 200); ['Keep the door shut.', 'Guns in the locker.', 'Take one medkit.', 'Nobody out there', 'is just waving.'].forEach((s, i) => txt(s, 128, 86 + i * 34, 27, '#28231c', 200)); });
   cell('scr', () => { let q = 99; const r = () => (q = (q * 16807) % 2147483647) / 2147483647; x.lineCap = 'round';
     for (let i = 0; i < 22; i++) { const a = r() * 200 + 10, b = r() * 170 + 10; for (let k = 0; k < 4; k++) { x.strokeStyle = `rgba(${150 + r() * 70 | 0},${140 + r() * 60 | 0},${125 + r() * 50 | 0},${0.35 + r() * 0.5})`; x.lineWidth = 1 + r() * 2; x.beginPath(); x.moveTo(a + k * 7, b + r() * 8); x.quadraticCurveTo(a + k * 7 + 8, b + 25, a + k * 7 + r() * 18 - 4, b + 40 + r() * 40); x.stroke(); } } });
-  cell('hint', () => { x.fillStyle = '#2c4634'; x.fillRect(6, 60, 500, 136); txt('EHBO', 256, 130, 116, '#e9e7df', 460); });
+  cell('hint', () => { x.fillStyle = '#2c4634'; x.fillRect(6, 60, 500, 136); txt('FIRST AID', 256, 130, 116, '#e9e7df', 460); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 let atlas = null;

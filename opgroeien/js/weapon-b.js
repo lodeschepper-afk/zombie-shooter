@@ -3,7 +3,7 @@
 const D_Y = -0.2360, D_A = 0.092, BIPOD_Y = -0.048, BIPOD_A = 0.445;
 
 const drum = {
-  def: { id: 'drum', name: 'Trommelpistool', damage: { body: 26, head: 70, limb: 18 }, pellets: 1, interval: 0.07, auto: true, magSize: 75, reserveMax: 450, reserveStart: 150, range: 110, falloff: [18, 55, 0.45], reloadTime: 2.6, sound: 'drum', adsFov: 0.75,
+  def: { id: 'drum', name: 'Drum gun', damage: { body: 26, head: 70, limb: 18 }, pellets: 1, interval: 0.07, auto: true, magSize: 75, reserveMax: 450, reserveStart: 150, range: 110, falloff: [18, 55, 0.45], reloadTime: 2.6, sound: 'drum', adsFov: 0.75,
     melee: false, ammoless: false, penetrate: 0, moveFactor: 1,
     spread: [0.026, 0.018, 0.0075, 0.006, 0.030, 0.014], bloom: 0.13, kick: [1.25, 4.6, 3.4, 9], cam: [0.0072, 0.0005, 0.0090], flash: 0.85 },
   view: { hip: [0.105, -0.032, -0.345], rot: [0.060, 0.150, -0.340], eye: 0.38, aimSpeed: 17, sprint: { p: [-0.015, -0.020, 0.07], r: [0.40, 0.32, 0.12] } },
@@ -37,7 +37,7 @@ const drum = {
 };
 
 const heavy = {
-  def: { id: 'heavy', name: 'Zwaar geweer', damage: { body: 95, head: 260, limb: 60 }, pellets: 1, interval: 0.16, auto: true, magSize: 20, reserveMax: 120, reserveStart: 40, range: 320, falloff: [120, 300, 0.75], reloadTime: 3.2, sound: 'heavy', adsFov: 0.28,
+  def: { id: 'heavy', name: 'Heavy rifle', damage: { body: 95, head: 260, limb: 60 }, pellets: 1, interval: 0.16, auto: true, magSize: 20, reserveMax: 120, reserveStart: 40, range: 320, falloff: [120, 300, 0.75], reloadTime: 3.2, sound: 'heavy', adsFov: 0.28,
     melee: false, ammoless: false, penetrate: 2, moveFactor: 0.82, crouchRecoil: 0.45,
     spread: [0.036, 0.030, 0.0006, 0.0050, 0.026, 0.0045], bloom: 0.26, kick: [3.2, 6.2, 3.2, 9], cam: [0.0175, 0.0007, 0.0085], flash: 0.28 },
   view: { hip: [0.150, -0.172, -0.255], rot: [0.030, 0.085, -0.085], eye: 0.09, aimSpeed: 9, swap: 1.6, sprint: { p: [-0.02, -0.045, 0.03], r: [0.16, 0.62, 0.26] } },

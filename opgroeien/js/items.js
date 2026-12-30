@@ -4,8 +4,8 @@ import { createKit, itemGeometry } from './item-models.js';
 import { SPOTS, PLACES } from './place.js';
 import { RANKING, tierOf, weaponsForWave } from './rarity.js';
 
-const NAMES = { rifle: 'geweer', bayonet: 'bajonetgeweer', axe: 'strijdbijl', knife: 'mes', drum: 'trommelpistool', heavy: 'zwaar geweer', minigun: 'minigun', rpg: 'RPG', shotgun: 'pompgeweer', lightning: 'bliksemgeweer' };
-const LABEL = { medkit: 'Medkit pakken', life: 'Extra leven pakken', ammo: 'Munitie pakken' };
+const NAMES = { rifle: 'rifle', bayonet: 'bayonet rifle', axe: 'battle axe', knife: 'knife', drum: 'drum gun', heavy: 'heavy rifle', minigun: 'minigun', rpg: 'RPG', shotgun: 'pump shotgun', lightning: 'lightning gun' };
+const LABEL = { medkit: 'Take medkit', life: 'Take extra life', ammo: 'Take ammo' };
 // [kind, x, z, yaw, -, up]. Things lie on the highest support that is less than 1.6 m above the ground, or below `up` when given.
 const GUNS = 36, CODE = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'; // most guns lying around at once; alphabet of the network state
 // inside the safehouses, in local (u, v): on the crate next to the cot
@@ -44,7 +44,7 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
   /** Makes entry i the gun and the place that the code says; every machine works from the same rounded numbers. */
   function put(i, code) {
     if (i.code === code) return; i.code = code; const weapon = RANKING[CODE.indexOf(code[0])], x = from2(code, 1) / 4095 * 240 - 120, y = from2(code, 3) / 4095 * 40 - 5, z = from2(code, 5) / 4095 * 240 - 120;
-    if (i.weapon !== weapon) { if (i.weapon) i.models.get(i.weapon).visible = false; let m = i.models.get(weapon); if (!m) { i.models.set(weapon, m = lie(weapon)); i.object.add(m); } m.visible = true; i.weapon = weapon; i.tier = tierOf(weapon); i.label = `${NAMES[weapon][0].toUpperCase() + NAMES[weapon].slice(1)} pakken`; }
+    if (i.weapon !== weapon) { if (i.weapon) i.models.get(i.weapon).visible = false; let m = i.models.get(weapon); if (!m) { i.models.set(weapon, m = lie(weapon)); i.object.add(m); } m.visible = true; i.weapon = weapon; i.tier = tierOf(weapon); i.label = `Take ${NAMES[weapon]}`; }
     i.object.position.set(x, y, z); i.object.rotation.y = (x * 7.3 + z * 3.1) % (Math.PI * 2); i.pos.set(x, y + 0.12, z);
   }
 
@@ -103,9 +103,9 @@ export function createItems({ scene, world, safehouses, quality, weaponModel }) 
         const k = l + (1 - c) * 3 + bias; if (k < best && (type !== 'item' || l < 0.8 || world.lineOfSight(eye, p))) { best = k; hit.type = type; hit.ref = ref; hit.label = label; }
       };
       for (const i of list) if (i.active) look(i.pos, 2.5, 0.72, 'item', i, i.label);
-      for (const o of safehouses?.doors || []) look(o.pos, 2.7, 0.55, 'door', o, o.broken ? 'Deur is kapot' : o.open ? 'Deur sluiten' : 'Deur openen', 0.4);
+      for (const o of safehouses?.doors || []) look(o.pos, 2.7, 0.55, 'door', o, o.broken ? 'Door is broken' : o.open ? 'Close door' : 'Open door', 0.4);
       for (const h of safehouses?.list || []) {
-        look(h.lockerPos, 2.2, 0.6, 'locker', h, 'Wapenkast openen'); look(h.station, 2.0, 0.7, 'station', h, 'Verbandkast gebruiken');
+        look(h.lockerPos, 2.2, 0.6, 'locker', h, 'Open weapon locker'); look(h.station, 2.0, 0.7, 'station', h, 'Use first aid station');
       }
       return hit.ref ? hit : null;
     },

@@ -15,7 +15,7 @@ const EVENT_MAX = 900, QUEUE_MAX = 600;
 export const MAX_PLAYERS = 9;
 const SEND_MS = 40, BEAT_MS = 1000, STALE_MS = 5000, GONE_MS = 1500, LAPSE_MS = 10000;
 // The number is the version of the game: raise it whenever old and new pages must not share a room.
-const PREFIX = 'groei5-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+const PREFIX = 'groei6-', LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 export const PLAYER_COLORS = ['#ffb347', '#6fc3ff', '#9be36b', '#ff8fa3', '#c9a2ff', '#ffe45c', '#5fe0cf', '#ff7a4a', '#d9dde2'];
 
 // ---- compact numbers: each value takes a fixed number of URL-safe base64 characters (6 bits each) ----
@@ -55,11 +55,11 @@ const token = () => { const a = crypto.getRandomValues(new Uint8Array(8)); let s
 const now = () => performance.now();
 
 const TEXT = {
-  noRoom: 'Samen spelen werkt hier niet.',
-  noClaude: 'Het codeveld is op slot: samen spelen werkt hier alleen als je bij Claude bent ingelogd en de eigenaar je persoonlijk heeft uitgenodigd. Een openbare link is niet genoeg.',
-  noServer: 'Geen verbinding om samen te spelen. Controleer je internet en probeer het opnieuw.',
-  notFound: 'Geen spel gevonden met deze code. Ververs allebei de pagina en probeer het opnieuw.', full: 'Dit spel is vol. Er kunnen negen spelers meedoen.',
-  badCode: 'Een code heeft vier letters.', failed: 'Verbinden lukte niet. Probeer het opnieuw.', lost: 'De verbinding is weggevallen. Je speelt alleen verder.',
+  noRoom: "Playing together doesn't work here.",
+  noClaude: "The code field is locked: playing together only works here if you're signed in to Claude and the owner invited you personally. A public link isn't enough.",
+  noServer: 'No connection for playing together. Check your internet and try again.',
+  notFound: 'No game found with this code. Both refresh the page and try again.', full: 'This game is full. Nine players is the maximum.',
+  badCode: 'A code has four letters.', failed: "Couldn't connect. Try again.", lost: "The connection was lost. You're playing on solo.",
 };
 
 export function createNet() {
@@ -215,7 +215,7 @@ export function createNet() {
     const others = recs.size, wait = SEND_MS + Math.max(0, others - 3) * 5, LIMIT = room.limit || 3900;
     if (!dirty || t - lastSend < wait) return;
     lastSend = t; dirty = false;
-    const o = { j: session, n: name || 'Speler', t: beat, c: joined ? null : 1, q: asking ? 1 : null, h: joined ? [host.e, host.id, host.j] : null, m: null, s: null, w: null, a: null, e: null };
+    const o = { j: session, n: name || 'Player', t: beat, c: joined ? null : 1, q: asking ? 1 : null, h: joined ? [host.e, host.id, host.j] : null, m: null, s: null, w: null, a: null, e: null };
     if (joined) {
       o.s = myState; o.a = []; for (const r of recs.values()) o.a.push([r.id, r.j, Math.max(0, r.last), r.acked]);
       if (host.id === me) { o.m = members.map((m) => [m.id, m.j, m.seat]); if (myWorld && (!room.sparse || (worldNew && t - worldAt >= 45 + others * 7) || t - worldAt > 500)) { o.w = myWorld; worldAt = t; worldNew = false; } else if (myWorld) { o.u = 1; dirty ||= worldNew; } }
@@ -315,7 +315,7 @@ export function createNet() {
       if (mine !== attempt) { await leaveRoom(r); return false; }
       if (!(await until(() => me !== 'solo', 8000, mine))) throw new Error('no answer');
       const best = () => { let b = null; for (const [id, s] of raw) { if (s.c) continue; const h = readHost(s); if (h && h[1] === id && h[2] === s.j && (!b || h[0] > b.h[0] || (h[0] === b.h[0] && id < b.h[1]))) { const list = readMembers(s.m); if (list) b = { h, list }; } } return b; };
-      if (!(await until(best, transport?.slow ? 8000 : 2500, mine))) { if (!here) { const S = await elsewhere(c); if (S) { found = S; fail(attempt, S === FLAGS ? 'Deze kamer speelt Vlaggenroof, even laden' : STAGE === FLAGS ? 'Deze kamer speelt Opgroeien, even laden' : 'Jullie spelen al verder op een andere plek, even laden'); return false; } fail(attempt, TEXT.notFound); return false; } fail(mine, TEXT.notFound); return false; }
+      if (!(await until(best, transport?.slow ? 8000 : 2500, mine))) { if (!here) { const S = await elsewhere(c); if (S) { found = S; fail(attempt, S === FLAGS ? 'This room is playing Flag Heist, loading' : STAGE === FLAGS ? 'This room is playing Grow Up, loading' : 'Your team has moved on to another place, loading'); return false; } fail(attempt, TEXT.notFound); return false; } fail(mine, TEXT.notFound); return false; }
       const mineIn = (l) => l.some((m) => m.id === me && m.j === session);
       let fullSince = 0;
       await until(() => { const b = best(); if (!b) return false; if (mineIn(b.list)) return true; if (b.list.length >= MAX_PLAYERS) { fullSince ||= now(); return now() - fullSince > (transport?.slow ? 1200 : 400); } fullSince = 0; return false; }, transport?.slow ? 10000 : 6000, mine);
@@ -347,7 +347,7 @@ export function createNet() {
     init, create, join, gather, leave, handover, /** the place where the room of the last join turned out to be */ get found() { return found; },
     setName(n) { n = cleanName(n); if (n !== name) { name = n; dirty = true; } },
     /** Other players. `age` is the number of milliseconds since their last change; the array is new, the states are shared. */
-    peers() { const t = now(), out = []; if (joined) for (const m of members) { const r = recs.get(m.id); if (r) out.push({ id: r.id, name: r.name || 'Speler', color: PLAYER_COLORS[m.seat], state: r.state, age: t - r.at }); } return out; },
+    peers() { const t = now(), out = []; if (joined) for (const m of members) { const r = recs.get(m.id); if (r) out.push({ id: r.id, name: r.name || 'Player', color: PLAYER_COLORS[m.seat], state: r.state, age: t - r.at }); } return out; },
     setMe(o) { if (isObj(o)) { myState = { ...o }; dirty = true; } },
     setWorld(o) { if (isObj(o) && amHost()) { myWorld = { ...o }; dirty = worldNew = true; } },
     /** The seat of a member, -1 for anybody else; and back. Short names for players inside the world state. */

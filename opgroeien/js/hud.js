@@ -8,7 +8,9 @@ const store = {
   set(k, v) { try { localStorage.setItem('schets.' + k, v); } catch { /* private mode */ } }
 };
 const FIGURE = '<svg viewBox="0 0 15 25"><circle cx="8" cy="4" r="3"/><path d="M8 7l-1 9M2 13l6-3 5 3M7 16l-4 8M7 16l5 7"/></svg>';
-const nl = n => Math.round(n).toLocaleString('nl-NL');
+/** 1st, 2nd, 3rd, 4th. */
+const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const nl = n => Math.round(n).toLocaleString('en-US');
 const PX_PER_DEG = 2.6;
 
 export function createHud() {
@@ -20,7 +22,7 @@ export function createHud() {
   const text = (k, el, v) => { if (changed(k, v)) el.textContent = v; };
 
   // compass strip: three turns so that every heading has neighbours on both sides
-  const names = { 0: 'N', 45: 'NO', 90: 'O', 135: 'ZO', 180: 'Z', 225: 'ZW', 270: 'W', 315: 'NW' };
+  const names = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
   let html = '';
   for (let d = -180; d <= 540; d += 15) {
     const h = (d + 360) % 360;
@@ -49,12 +51,12 @@ export function createHud() {
   const COLOR = /^#[0-9a-f]{3,8}$/i;
 
   // ---- menu views: home, join (make or enter a room) and room
-  const GAME = FLAG ? 'Vlaggenroof' : 'Opgroeien met zombies'; body.classList.toggle('flags', FLAG); document.title = GAME;
-  for (const [S, name, sub] of [[STAGES[0], 'Opgroeien', 'Samen tegen de zombies'], [FLAGS, 'Vlaggenroof', 'Ieder voor zich']]) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${name}</b><span>${sub}</span>`; if ((S === FLAGS) === FLAG) { a.setAttribute('aria-current', 'page'); a.addEventListener('click', e => e.preventDefault()); } $('modes').append(a); }
-  if (FLAG) { $('ff').textContent = 'Eerst heeft iedereen een minuut om een vlag te verstoppen. Daarna schakel je de anderen uit, of je jat hun vlag en brengt die naar de plek van je eigen vlag. Word je neergeschoten, dan kom je een keer terug bij je eigen vlag. Bij je vallen zit een nepvlag: wie die pakt, zit 3 tellen vast en is 10 tellen voor iedereen te zien. Wie als laatste overblijft, wint.'; for (const w of document.querySelectorAll('#help li')) { const k = w.querySelector('kbd'); if (w.className === 'w' || k?.textContent === 'T') w.remove(); else if (/^Valknoppen/.test(w.textContent)) w.lastChild.textContent = 'Berenval, spike trap of nepvlag neerzetten'; else if (k?.textContent === 'E') w.lastChild.textContent = 'Vlag, deur, kist, in- en uitstappen'; else if (/^Tomos/.test(w.textContent)) w.lastChild.textContent = 'Linkerduim is gas en stuur, springen is handrem'; } }
-  const LEAD = FLAG ? 'Verstop je vlag, jat die van de anderen en blijf als laatste over. Twee tot negen spelers, zonder zombies.' : { ziekenhuis: 'Je begint als baby in een verlaten ziekenhuis vol zombies. Elke golf die je overleeft, word je een jaar ouder. Alleen of met vrienden.', park: 'Je begint hier als kind van 6 in een verlaten park met een speeltuin, met twee geweren op zak. Elke golf die je overleeft, word je een jaar ouder.', stad: 'Je begint hier als tiener van 15 op de oude basis, met twee geweren op zak. Elke golf die je overleeft, word je een jaar ouder.' }[STAGE.id];
-  if (!FLAG) for (const S of STAGES) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${S.name}</b><span>vanaf ${S.from} jaar</span>`; if (S === STAGE) a.setAttribute('aria-current', 'page'); $('stages').append(a); }
-  let goLabel = 'Alleen spelen', net = { status: 'off', code: '', peers: [], isHost: true, message: '', running: false }, wantJoin = false, busy = false;
+  const GAME = FLAG ? 'Flag Heist' : 'Growing Up With Zombies'; body.classList.toggle('flags', FLAG); document.title = GAME;
+  for (const [S, name, sub] of [[STAGES[0], 'Grow Up', 'Team up vs zombies'], [FLAGS, 'Flag Heist', 'Free for all']]) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${name}</b><span>${sub}</span>`; if ((S === FLAGS) === FLAG) { a.setAttribute('aria-current', 'page'); a.addEventListener('click', e => e.preventDefault()); } $('modes').append(a); }
+  if (FLAG) { $('ff').textContent = 'First, everyone gets one minute to hide a flag. Then take out the others, or steal their flag and carry it to where your own flag stands. If you get shot, you come back once at your own flag. Your traps include a fake flag: whoever grabs it is stuck for 3 seconds and visible to everyone for 10. Last one standing wins.'; for (const w of document.querySelectorAll('#help li')) { const k = w.querySelector('kbd'); if (w.className === 'w' || k?.textContent === 'T') w.remove(); else if (/^Trap buttons/.test(w.textContent)) w.lastChild.textContent = 'Place a bear trap, spike trap or fake flag'; else if (k?.textContent === 'E') w.lastChild.textContent = 'Flag, door, crate, get in and out'; else if (/^Moped, cars/.test(w.textContent)) w.firstChild.textContent = 'Moped', w.lastChild.textContent = 'Left thumb is gas and steering, jump is the handbrake'; } }
+  const LEAD = FLAG ? "Hide your flag, steal everyone else's and be the last one standing. Two to nine players, no zombies." : { ziekenhuis: 'You start as a baby in an abandoned hospital full of zombies. Every wave you survive makes you a year older. Play solo or with friends.', park: 'Here you start as a 6-year-old in an abandoned park with a playground, carrying two guns. Every wave you survive makes you a year older.', stad: 'Here you start as a 15-year-old at the old base, carrying two guns. Every wave you survive makes you a year older.' }[STAGE.id];
+  if (!FLAG) for (const S of STAGES) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${S.name}</b><span>from age ${S.from}</span>`; if (S === STAGE) a.setAttribute('aria-current', 'page'); $('stages').append(a); }
+  let goLabel = 'Play solo', net = { status: 'off', code: '', peers: [], isHost: true, message: '', running: false }, wantJoin = false, busy = false;
   // Invitation links: the room code sits behind the # of the address. Not inside Claude, where the address belongs to the page around us.
   const fromHash = () => (!window.claude && /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '');
   const setHash = c => { try { if (!window.claude && location.hash !== (c && '#' + c)) history.replaceState(null, '', location.pathname + location.search + (c && '#' + c)); } catch { /* the address stays as it is */ } };
@@ -68,22 +70,22 @@ export function createHud() {
     if (inRoom) { busy = false; if (links() && net.code) { invited = net.code; setHash(net.code); } }
     const go = $('go'), waits = inRoom && !net.isHost && (s === 'over' || (s === 'menu' && !net.running));
     const few = FLAG && inRoom && net.isHost && s === 'menu' && !net.running && (net.peers || []).length < 2; go.disabled = waits || few; if (s === 'over') $('goon').hidden = !backTo || (inRoom && !net.isHost); // the host may change while we look at the score
-    go.textContent = few ? 'Wachten op een tweede speler' : waits ? 'Wachten op de host' : s === 'menu' ? (!inRoom ? (FLAG ? 'Alleen oefenen' : 'Alleen spelen') : net.isHost ? (net.running ? 'Terug het spel in' : 'Start het spel') : 'Doe mee met het gevecht') : goLabel;
-    if (s === 'menu') $('title').textContent = v === 'home' ? GAME : v === 'join' ? 'Samen spelen' : v === 'invited' ? 'Je bent uitgenodigd' : FLAG ? 'Kamer Vlaggenroof' : 'Jullie kamer';
-    $('quit').textContent = inRoom ? 'Kamer verlaten' : 'Terug';
+    go.textContent = few ? 'Waiting for a second player' : waits ? 'Waiting for the host' : s === 'menu' ? (!inRoom ? (FLAG ? 'Practice solo' : 'Play solo') : net.isHost ? (net.running ? 'Back to the game' : 'Start the game') : 'Join the fight') : goLabel;
+    if (s === 'menu') $('title').textContent = v === 'home' ? GAME : v === 'join' ? 'Play together' : v === 'invited' ? "You're invited" : FLAG ? 'Flag Heist room' : 'Your room';
+    $('quit').textContent = inRoom ? 'Leave room' : 'Back';
     const off = net.status === 'unavailable', con = net.status === 'connecting' || busy;
-    $('invO').textContent = invited; $('invGo').textContent = con ? 'Verbinden…' : 'Meedoen'; $('invGo').disabled = con;
+    $('invO').textContent = invited; $('invGo').textContent = con ? 'Connecting…' : 'Join'; $('invGo').disabled = con;
     $('share').hidden = !links(); $('linkO').hidden = !linkShown; $('linkO').textContent = link();
     inviteText();
     $('mk').disabled = $('codeGo').disabled = $('code').disabled = off || con;
-    $('netMsg').textContent = net.message || (v === 'join' ? (off ? 'Samen spelen kan hier niet.' : con ? 'Verbinden…' : '') : '');
+    $('netMsg').textContent = net.message || (v === 'join' ? (off ? "Playing together isn't possible here." : con ? 'Connecting…' : '') : '');
     $('codeO').textContent = net.code || '';
     const list = $('roster'); list.replaceChildren();
     const ps = (net.peers || []).slice(0, MAX_PLAYERS), room = Math.min(MAX_PLAYERS, ps.length + 1);
     for (let i = 0; i < room; i++) {
       const li = el('li', ps[i] ? '' : 'free'); li.innerHTML = FIGURE;
       if (ps[i] && COLOR.test(ps[i].color)) li.firstChild.style.color = ps[i].color;
-      li.append(ps[i] ? String(ps[i].name || 'Speler').slice(0, 14) : `Nog ${MAX_PLAYERS - ps.length} ${MAX_PLAYERS - ps.length === 1 ? 'plek' : 'plekken'} vrij`); list.append(li);
+      li.append(ps[i] ? String(ps[i].name || 'Player').slice(0, 14) : `${MAX_PLAYERS - ps.length} ${MAX_PLAYERS - ps.length === 1 ? 'spot' : 'spots'} left`); list.append(li);
     }
     if (was !== v && s === 'menu') { $('panel').scrollTop = 0; if (was && !body.classList.contains('touch')) (v === 'join' ? $('mk') : v === 'invited' ? $('invGo') : go).focus({ preventScroll: true }); }
   }
@@ -93,19 +95,19 @@ export function createHud() {
     const mode = net.mode || 'none', site = /^https:\/\//.test(window.PUBLIC_URL || '') ? window.PUBLIC_URL : '';
     if (inviteFor === mode) return; inviteFor = mode;
     const p = $('invite');
-    if (links()) p.textContent = 'Tot negen spelers. Stuur je vrienden de link, meer hebben ze niet nodig. Jullie computers maken direct verbinding en kunnen daarbij elkaars IP-adres zien.';
-    else if (mode === 'claude') p.textContent = site ? 'Zonder Claude-account samen spelen kan op de openbare website: ' : 'Tot negen spelers. Vrienden hebben een Claude-account nodig en een uitnodiging van de eigenaar van deze pagina, via Delen.';
+    if (links()) p.textContent = "Up to nine players. Send your friends the link, that's all they need. Your devices connect directly and can see each other's IP address.";
+    else if (mode === 'claude') p.textContent = site ? 'To play together without a Claude account, use the public website: ' : 'Up to nine players. Friends need a Claude account and an invitation from the owner of this page, via Share.';
     else p.textContent = '';
     if (mode === 'claude' && site) { const a = el('a', '', site.replace(/^https:\/\/|\/$/g, '')); a.href = site; a.target = '_blank'; a.rel = 'noopener'; p.append(a); }
   }
   const joinInvited = () => { if (busy || net.status === 'connecting' || !invited) return; nick.blur(); busy = true; net.message = ''; view(); emit('join', invited, true); };
   $('invGo').addEventListener('click', joinInvited);
   let shareT = 0;
-  const phone = () => body.classList.contains('touch') && !!navigator.share, shareLabel = () => { $('share').textContent = phone() ? 'Deel uitnodigingslink' : 'Kopieer uitnodigingslink'; };
+  const phone = () => body.classList.contains('touch') && !!navigator.share, shareLabel = () => { $('share').textContent = phone() ? 'Share invite link' : 'Copy invite link'; };
   $('share').addEventListener('click', async () => {
-    if (phone()) try { await navigator.share({ title: GAME, text: FLAG ? 'Doe mee, ieder voor zich. Verstop je vlag goed.' : 'Doe mee, de zombies komen eraan.', url: link() }); return; } catch (e) { if (e?.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(link()); $('share').textContent = 'Link gekopieerd'; }
-    catch { linkShown = true; view(); getSelection()?.selectAllChildren($('linkO')); $('share').textContent = 'Kopieer de link hieronder'; }
+    if (phone()) try { await navigator.share({ title: GAME, text: FLAG ? "Join in, it's every player for themselves. Hide your flag well." : 'Join in, the zombies are coming.', url: link() }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(link()); $('share').textContent = 'Link copied'; }
+    catch { linkShown = true; view(); getSelection()?.selectAllChildren($('linkO')); $('share').textContent = 'Copy the link below'; }
     clearTimeout(shareT); shareT = setTimeout(shareLabel, 2000);
   });
   $('coop').addEventListener('click', () => { wantJoin = true; net.message = ''; view(); });
@@ -115,18 +117,18 @@ export function createHud() {
   code.addEventListener('input', () => { code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); });
   $('codeF').addEventListener('submit', e => {
     e.preventDefault();
-    if (code.value.length < 4) { net.message = 'Een code heeft vier tekens.'; view(); code.focus(); return; }
+    if (code.value.length < 4) { net.message = 'A code has four characters.'; view(); code.focus(); return; }
     code.blur(); busy = true; net.message = ''; view(); emit('join', code.value);
   });
   let copyT = 0;
   $('copy').addEventListener('click', async () => {
     let ok = true;
     try { await navigator.clipboard.writeText(net.code); } catch { ok = false; getSelection()?.selectAllChildren($('codeO')); }
-    $('copy').textContent = ok ? 'Gekopieerd' : 'Geselecteerd'; clearTimeout(copyT); copyT = setTimeout(() => { $('copy').textContent = 'Kopieer'; }, 1600);
+    $('copy').textContent = ok ? 'Copied' : 'Selected'; clearTimeout(copyT); copyT = setTimeout(() => { $('copy').textContent = 'Copy'; }, 1600);
   });
   const nick = $('nick'), clean = v => v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim().slice(0, 14);
   nick.value = clean(store.get('name') || '');
-  nick.addEventListener('input', () => { store.set('name', clean(nick.value)); emit('name', clean(nick.value) || 'Speler'); });
+  nick.addEventListener('input', () => { store.set('name', clean(nick.value)); emit('name', clean(nick.value) || 'Player'); });
   nick.addEventListener('keydown', e => { if (e.key !== 'Enter') return; nick.blur(); if (body.dataset.view === 'invited') joinInvited(); });
 
   // ---- weapon locker
@@ -141,7 +143,7 @@ export function createHud() {
   function fill(ul, items, verb, ev, none) {
     ul.replaceChildren(...(items?.length ? items.map(w => {
       const li = el('li'), b = el('button'); b.type = 'button';
-      b.append(el('b', '', w.name), el('small', '', w.mag == null ? 'Heeft geen munitie nodig' : `${w.mag} in magazijn, ${w.reserve} reserve`), el('em', '', verb));
+      b.append(el('b', '', w.name), el('small', '', w.mag == null ? 'Needs no ammo' : `${w.mag} loaded, ${w.reserve} in reserve`), el('em', '', verb));
       b.addEventListener('click', () => emit(ev, w.id)); li.append(b); return li;
     }) : [(() => { const li = el('li'); li.append(el('p', '', none)); return li; })()]));
   }
@@ -158,7 +160,7 @@ export function createHud() {
   $('qual').addEventListener('change', e => emit('quality', e.target.value));
 
   const sens = $('sens'), snd = $('snd');
-  const showSens = () => { $('sensO').textContent = (+sens.value).toFixed(1).replace('.', ','); };
+  const showSens = () => { $('sensO').textContent = (+sens.value).toFixed(1); };
   const s0 = parseFloat(store.get('sens'));
   if (s0 >= 0.2 && s0 <= 3) sens.value = s0;
   showSens();
@@ -175,35 +177,35 @@ export function createHud() {
       const v = Math.max(0, Math.min(1, p || 0)), pct = Math.round(v * 100);
       $('loadBar').style.transform = `scaleX(${v})`;
       $('load').setAttribute('aria-valuenow', pct);
-      $('loadT').textContent = `${t || 'Laden'}, ${pct}%`;
+      $('loadT').textContent = `${t || 'Loading'}, ${pct}%`;
     },
     showMenu(best, birthday = 0) {
-      $('goon').hidden = !(birthday > STAGES[0].from); $('goon').textContent = `Verder op je ${birthday}e verjaardag`;
-      head(GAME, LEAD, 'Alleen spelen'); net.running = false;
-      $('best').textContent = best > 0 ? `Je beste score: ${nl(best)}` : '';
+      $('goon').hidden = !(birthday > STAGES[0].from); $('goon').textContent = `Continue from your ${nth(birthday)} birthday`;
+      head(GAME, LEAD, 'Play solo'); net.running = false;
+      $('best').textContent = best > 0 ? `Your best score: ${nl(best)}` : '';
       state('menu');
     },
-    showPause({ coop = net.status === 'joined' } = {}) { head('Pauze', FLAG ? (coop ? 'De ronde gaat door. Je bent nog steeds kwetsbaar.' : 'De vlaggen wachten op je.') : coop ? 'Je team vecht door en de zombies ook. Je bent nog steeds kwetsbaar.' : 'De zombies wachten op je.', 'Verder spelen'); $('best').textContent = ''; state('pause'); },
+    showPause({ coop = net.status === 'joined' } = {}) { head('Paused', FLAG ? (coop ? 'The round goes on. You can still get hurt.' : 'The flags are waiting for you.') : coop ? 'Your team keeps fighting and so do the zombies. You can still get hurt.' : 'The zombies are waiting for you.', 'Resume'); $('best').textContent = ''; state('pause'); },
     showGameOver({ score = 0, total = score, ranks = null, wave = 1, kills = 0, accuracy = 0, best = 0, again = 0 } = {}) {
-      backTo = again; $('goon').hidden = !again || (net.status === 'joined' && !net.isHost); $('goon').textContent = `Verder vanaf je ${again}e verjaardag`;
-      head(net.status === 'joined' ? 'Jullie zijn overrompeld' : 'Je bent overrompeld', '', `Opnieuw vanaf ${STAGE.from} jaar`);
+      backTo = again; $('goon').hidden = !again || (net.status === 'joined' && !net.isHost); $('goon').textContent = `Continue from your ${nth(again)} birthday`;
+      head(net.status === 'joined' ? 'Your team was overrun' : 'You were overrun', '', `Restart from age ${STAGE.from}`);
       const acc = accuracy <= 1 ? accuracy * 100 : accuracy;
-      $('stats').innerHTML = [['Score', nl(score)], ['Leeftijd bereikt', nl(wave)], ['Zombies geveld', nl(kills)], ['Trefzekerheid', nl(acc) + '%'], ['Beste score', nl(Math.max(best, score))]]
+      $('stats').innerHTML = [['Score', nl(score)], ['Age reached', nl(wave)], ['Zombies killed', nl(kills)], ['Accuracy', nl(acc) + '%'], ['Best score', nl(Math.max(best, score))]]
         .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
       if (ranks) { // the table of a game together; names come from other people, so only as text
-        $('stats').firstChild.firstChild.textContent = 'Jouw score';
+        $('stats').firstChild.firstChild.textContent = 'Your score';
         const box = el('div', 'ranks'), most = ranks[0].points, draw = ranks.length > 1 && ranks[1].points === most;
-        box.append(el('dt', '', draw ? 'Gelijkspel' : ranks[0].me ? 'Jij hebt gewonnen' : `${ranks[0].name} heeft gewonnen`));
-        for (const [i, r] of ranks.entries()) { const d = el('dd', r.me ? 'me' : ''); d.append(el('i', '', `${i + 1}`), el('span', '', r.name), el('em', '', `${nl(r.kills)} zombies, ${nl(r.frags)} ${r.frags === 1 ? 'speler' : 'spelers'}`), el('b', '', nl(r.points))); box.append(d); }
-        const t = el('dd', 'sum'); t.append(el('i'), el('span', '', 'Samen'), el('em'), el('b', '', nl(total))); box.append(t); $('stats').firstChild.after(box);
+        box.append(el('dt', '', draw ? "It's a tie" : ranks[0].me ? 'You won' : `${ranks[0].name} won`));
+        for (const [i, r] of ranks.entries()) { const d = el('dd', r.me ? 'me' : ''); d.append(el('i', '', `${i + 1}`), el('span', '', r.name), el('em', '', `${nl(r.kills)} ${r.kills === 1 ? 'zombie' : 'zombies'}, ${nl(r.frags)} ${r.frags === 1 ? 'player' : 'players'}`), el('b', '', nl(r.points))); box.append(d); }
+        const t = el('dd', 'sum'); t.append(el('i'), el('span', '', 'Total'), el('em'), el('b', '', nl(total))); box.append(t); $('stats').firstChild.after(box);
       }
-      $('best').textContent = score > 0 && score >= best ? 'Nieuwe beste score!' : '';
+      $('best').textContent = score > 0 && score >= best ? 'New best score!' : '';
       state('over');
     },
     hideOverlays() { state('play'); },
     onFriendly(cb) { cbs.friendly.push(cb); },
     /** The switch for friendly fire: on, off, or null when playing alone. */
-    setFriendly(on) { if (!changed('ff', on)) return; const b = $('friendly'); b.hidden = on === null; b.classList.toggle('off', on === false); b.setAttribute('aria-pressed', String(!!on)); $('friendlyT').textContent = on ? 'aan' : 'uit'; },
+    setFriendly(on) { if (!changed('ff', on)) return; const b = $('friendly'); b.hidden = on === null; b.classList.toggle('off', on === false); b.setAttribute('aria-pressed', String(!!on)); $('friendlyT').textContent = on ? 'on' : 'off'; },
     onContinue(cb) { cbs.goon.push(cb); }, onStart(cb) { cbs.start.push(cb); }, onResume(cb) { cbs.resume.push(cb); }, onRestart(cb) { cbs.restart.push(cb); },
     // these two call back at once with the remembered setting
     onMute(cb) { cbs.mute.push(cb); cb(!snd.checked); },
@@ -217,7 +219,7 @@ export function createHud() {
       if (mag == null) { text('amsg', $('ammoMsg'), ''); return; }
       text('mag', $('magN'), String(mag)); text('res', $('resN'), String(reserve));
       const low = mag <= Math.max(3, size * 0.2); if (changed('low', low)) $('ammo').classList.toggle('low', low);
-      text('amsg', $('ammoMsg'), reloading ? 'Herladen…' : mag === 0 ? (reserve ? 'Herlaad' : 'Munitie op') : '');
+      text('amsg', $('ammoMsg'), reloading ? 'Reloading…' : mag === 0 ? (reserve ? 'Reload' : 'Out of ammo') : '');
     },
     setHealth(v) {
       v = Math.max(0, Math.min(100, v));
@@ -230,13 +232,13 @@ export function createHud() {
       health = r;
     },
     /** total: the points of all players together, left out when playing alone. */
-    setScore(n, total) { if (changed('score', n)) $('scoreN').textContent = nl(n); if (changed('total', total)) $('scoreT').textContent = total === undefined ? '' : `Samen ${nl(total)}`; },
+    setScore(n, total) { if (changed('score', n)) $('scoreN').textContent = nl(n); if (changed('total', total)) $('scoreT').textContent = total === undefined ? '' : `Team ${nl(total)}`; },
     // figures stand for the zombies of this wave, in threes as in the drawing; big waves show a number
     // next: seconds until the next wave, only during a break
     setWave(n, left, next = 0) {
       if (!changed('wave', n + '/' + left + '/' + next)) return;
-      if (next > 0) { $('waveN').textContent = `${n + 1} jaar`; const q = $('squad'); q.classList.add('n'); q.textContent = `Zombies over ${next} s`; waveNo = -1; waveSize = 0; return; }
-      $('waveN').textContent = n > 0 ? `${n} jaar` : '';
+      if (next > 0) { $('waveN').textContent = `Age ${n + 1}`; const q = $('squad'); q.classList.add('n'); q.textContent = `Zombies in ${next}s`; waveNo = -1; waveSize = 0; return; }
+      $('waveN').textContent = n > 0 ? `Age ${n}` : '';
       const total = n !== waveNo ? left : Math.max(waveSize, left);
       const sq = $('squad');
       const many = total > (body.classList.contains('touch') ? 9 : 18);
@@ -250,7 +252,7 @@ export function createHud() {
     /** The other game: what to do now, a line below it, and how many are left. */
     setFlags(title, sub, left, hot) {
       if (changed('flT', title)) $('waveN').textContent = title; if (changed('flS', sub)) { $('squad').classList.add('n'); $('squad').textContent = sub; } if (changed('flH', hot)) $('wave').classList.toggle('hot', hot);
-      if (changed('flL', left)) { $('scoreN').textContent = left; $('scoreT').textContent = 'nog in het spel'; }
+      if (changed('flL', left)) { $('scoreN').textContent = left; $('scoreT').textContent = 'still in the game'; }
     },
     /** How many fake flags are left to put down. */
     setFakes(n) { if (!changed('fakes', n)) return; $('fakeN').lastChild.textContent = $('tFakeN').textContent = n; $('fakeN').classList.toggle('zero', !n); $('tFake').classList.toggle('zero', !n); },
@@ -289,7 +291,7 @@ export function createHud() {
       const arm = c?.arm, kind = arm ? (arm.gun ? 'gun' : 'jet') : ''; if (changed('armOn', kind)) { body.classList.toggle('gun', kind === 'gun'); body.classList.toggle('jet', kind === 'jet'); }
       if (arm) { const l = Math.round(arm.level * 100); if (changed('armL', l)) $('armBar').style.transform = `scaleX(${l / 100})`; text('armT', $('armT'), arm.label); if (changed('armW', !!arm.warn)) $('arm').classList.toggle('warn', !!arm.warn); }
       const on = c ? (c.driver ? 'drive' : 'ride') : ''; if (changed('carOn', on)) { body.classList.toggle('drive', on === 'drive'); body.classList.toggle('ride', on === 'ride'); } if (!c) return;
-      text('kmh', $('kmhN'), String(Math.round(c.kmh))); const h = Math.round(c.hp); if (changed('carHp', c.name + h)) { $('carBar').style.transform = `scaleX(${h / 100})`; $('car').classList.toggle('low', h <= 30); text('carT', $('carT'), h > 0 ? c.name : 'Motor kapot tot je verjaardag'); }
+      text('kmh', $('kmhN'), String(Math.round(c.kmh))); const h = Math.round(c.hp); if (changed('carHp', c.name + h)) { $('carBar').style.transform = `scaleX(${h / 100})`; $('car').classList.toggle('low', h <= 30); text('carT', $('carT'), h > 0 ? c.name : 'Engine dead until your birthday'); }
     },
     /** Marker for the airdrop: angle to the right of where one looks, in radians, and the distance. null hides it. */
     setMark(angle, dist) {
@@ -323,7 +325,7 @@ export function createHud() {
       if (changed('stab', stab)) $('tMelee').hidden = !stab;
       if (changed('axe', axe)) {
         $('touch').classList.toggle('axe', axe);
-        $('tFire').setAttribute('aria-label', axe ? 'Slaan' : 'Schieten'); $('tAds').setAttribute('aria-label', axe ? 'Zware slag' : 'Richten');
+        $('tFire').setAttribute('aria-label', axe ? 'Swing' : 'Shoot'); $('tAds').setAttribute('aria-label', axe ? 'Heavy swing' : 'Aim');
       }
     },
     setSlots(slots) {
@@ -339,11 +341,11 @@ export function createHud() {
         if (!d) { d = el('div'); const b = el('div', 'bar'); b.append(el('i')); d.append(el('span'), el('b'), b); box.append(d); }
         const out = p.alive === false || p.down;
         d.className = (out ? 'down' : '') + (p.me ? ' me' : '') + (p.ff ? ' ff' : ''); d.children[1].textContent = nl(p.points || 0); d.lastChild.style.color = COLOR.test(p.color) ? p.color : '';
-        d.firstChild.textContent = String(p.name || 'Speler').slice(0, 14) + (p.wait ? ', wacht' : out ? ', uit' : '');
+        d.firstChild.textContent = String(p.name || 'Player').slice(0, 14) + (p.wait ? ', waiting' : out ? ', out' : '');
         d.lastChild.firstChild.style.transform = `scaleX(${out ? 0 : Math.max(0, Math.min(1, p.health / 100)) || 0})`;
       });
     },
-    healProgress(v, label = 'Verband aanleggen') {
+    healProgress(v, label = 'Bandaging') {
       if (v != null && changed('healT', label)) $('heal').firstChild.textContent = label;
       const on = v !== null && v !== undefined; if (changed('healOn', on)) $('heal').classList.toggle('on', on);
       if (on) $('healBar').style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`;
@@ -352,11 +354,11 @@ export function createHud() {
     // fields that are left out keep their value; running = the host's game is under way
     setNet(n) { net = { ...net, message: '', ...n }; if (n.status !== 'connecting' && n.status) busy = false; shareLabel(); view(); },
     onCreate(cb) { cbs.create.push(cb); }, onJoin(cb) { cbs.join.push(cb); }, onLeave(cb) { cbs.leave.push(cb); },
-    name: () => clean(nick.value) || 'Speler', onName(cb) { cbs.name.push(cb); },
+    name: () => clean(nick.value) || 'Player', onName(cb) { cbs.name.push(cb); },
     showLocker({ stored = [], carried = [] } = {}, { onStore, onTake, onClose } = {}) {
       cbs.store = onStore ? [onStore] : []; cbs.take = onTake ? [onTake] : []; cbs.close = onClose ? [onClose] : [];
-      fill($('lockS'), stored, 'Pakken', 'take', 'De kist is leeg. Leg er een wapen in voor later.');
-      fill($('lockC'), carried, 'Opbergen', 'store', 'Je hebt geen wapens bij je.');
+      fill($('lockS'), stored, 'Take', 'take', 'The crate is empty. Store a weapon for later.');
+      fill($('lockC'), carried, 'Store', 'store', 'You have no weapons on you.');
       const first = locker.hidden; locker.hidden = false; if (first && !body.classList.contains('touch')) $('lockX').focus({ preventScroll: true });
     },
     hideLocker() { locker.hidden = true; if (locker.contains(document.activeElement)) document.activeElement.blur(); },

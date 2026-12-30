@@ -4,7 +4,7 @@
 const mix = (P, k, x, y, z, rx, ry, rz) => { P.x += (x - P.x) * k; P.y += (y - P.y) * k; P.z += (z - P.z) * k; P.rx += (rx - P.rx) * k; P.ry += (ry - P.ry) * k; P.rz += (rz - P.rz) * k; };
 
 const bayonet = {
-  def: { id: 'bayonet', name: 'Bajonetgeweer', damage: { body: 70, head: 220, limb: 45 }, pellets: 1, interval: 0.24, auto: false, holdRate: 1.5, magSize: 12, reserveMax: 96, reserveStart: 48, range: 320, falloff: [110, 260, 0.75], reloadTime: 2.3, sound: 'bayonet', adsFov: 0.33,
+  def: { id: 'bayonet', name: 'Bayonet rifle', damage: { body: 70, head: 220, limb: 45 }, pellets: 1, interval: 0.24, auto: false, holdRate: 1.5, magSize: 12, reserveMax: 96, reserveStart: 48, range: 320, falloff: [110, 260, 0.75], reloadTime: 2.3, sound: 'bayonet', adsFov: 0.33,
     melee: false, ammoless: false, penetrate: 0, moveFactor: 1, spread: [0.024, 0.026, 0.0004, 0.0022, 0.022, 0.003], bloom: 0.4, kick: [3.4, 7.5, 3.0, 9], cam: [0.021, 0, 0.009], flash: 1.1,
     attacks: { stab: { kind: 'stab', damage: 120, headDamage: 120, range: 2.4, arc: 0.5, maxTargets: 1, duration: 0.55, hitDelay: 0.17, shake: 0.006 } } },
   view: { hip: [0.170, -0.180, -0.290], rot: [0.045, 0.190, -0.15], eye: 0.17, aimSpeed: 13 },
@@ -49,7 +49,7 @@ function aimArm(k, P, off, arm, side) {
 
 const HIP = [0.335, -0.345, -0.500];
 const axe = {
-  def: { id: 'axe', name: 'Strijdbijl', damage: { body: 150, head: 300, limb: 150 }, pellets: 0, interval: 0.62, auto: true, magSize: 0, reserveMax: 0, reserveStart: 0, range: 2.6, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 1,
+  def: { id: 'axe', name: 'Battle axe', damage: { body: 150, head: 300, limb: 150 }, pellets: 0, interval: 0.62, auto: true, magSize: 0, reserveMax: 0, reserveStart: 0, range: 2.6, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 1,
     melee: true, ammoless: true, penetrate: 0, moveFactor: 1, spread: [0.01, 0, 0.01, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 0,
     attacks: {
       light: { kind: 'light', damage: 150, headDamage: 300, range: 2.6, arc: 1.22, maxTargets: 3, duration: 0.62, hitDelay: 0.25, shake: 0.004 },
@@ -84,7 +84,7 @@ const axe = {
 // What everybody starts with. The fist turns with the knife, the sleeve keeps pointing at the shoulder, as with the axe.
 const KNIFE = [0.185, -0.190, -0.380];
 const knife = {
-  def: { id: 'knife', name: 'Mes', damage: { body: 60, head: 120, limb: 60 }, pellets: 0, interval: 0.40, auto: true, magSize: 0, reserveMax: 0, reserveStart: 0, range: 2.1, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 1,
+  def: { id: 'knife', name: 'Knife', damage: { body: 60, head: 120, limb: 60 }, pellets: 0, interval: 0.40, auto: true, magSize: 0, reserveMax: 0, reserveStart: 0, range: 2.1, falloff: [1, 2, 1], reloadTime: 1, sound: 'rifle', adsFov: 1,
     melee: true, ammoless: true, penetrate: 0, moveFactor: 1.05, spread: [0.01, 0, 0.01, 0, 0, 0], bloom: 0, kick: [0, 0, 0, 0], cam: [0, 0, 0], flash: 0,
     attacks: {
       light: { kind: 'light', damage: 60, headDamage: 120, range: 2.1, arc: 0.9, maxTargets: 1, duration: 0.40, hitDelay: 0.14, shake: 0.002 },

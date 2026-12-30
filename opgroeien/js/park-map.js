@@ -1,9 +1,9 @@
 // The park as data: where one grows up from 6 to 14. x to the right (east), z towards the gate (south).
 export const BX = 56, BZ = 60;
 export const SHELTERS = [
-  { id: 'zuid', name: 'Boswachtershut', x: -17, z: 49, dir: 1, wall: 'wood', lining: 'wood' },
-  { id: 'oost', name: 'Theehuis', x: 47, z: 17, dir: -1, wall: 'plaster', lining: 'wood' },
-  { id: 'noord', name: 'Tuinhuis', x: -46, z: -50, dir: 1, wall: 'brick', lining: 'wood' },
+  { id: 'zuid', name: "Ranger's cabin", x: -17, z: 49, dir: 1, wall: 'wood', lining: 'wood' },
+  { id: 'oost', name: 'Tea house', x: 47, z: 17, dir: -1, wall: 'plaster', lining: 'wood' },
+  { id: 'noord', name: 'Garden house', x: -46, z: -50, dir: 1, wall: 'brick', lining: 'wood' },
 ];
 export const DOORS = [];
 export const inHut = (x, z, m = 0) => SHELTERS.some((s) => Math.abs(x - s.x) < 3.5 + m && Math.abs(z - s.z) < 2.8 + m);
