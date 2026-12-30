@@ -454,7 +454,7 @@ async function boot() {
   /** Another player shot, struck or blew up this one. */
   function shotByPlayer(damage, x, z, id, name) {
     if (!bitten(damage, x, z)) return;
-    hud.banner(`Uitgeschakeld door ${name}`, FLAG ? (state.life === 'down' ? 'Je komt zo een keer terug bij je vlag' : 'Je kijkt mee tot de volgende ronde') : state.life === 'down' ? 'Je extra leven brengt je naar een safe house' : !matesStanding() ? '' : session.inWave ? 'Je doet weer mee op je volgende verjaardag' : 'Je bent zo terug');
+    hud.banner(`Uitgeschakeld door ${name}`, FLAG ? (state.life === 'down' ? 'Je komt zo een keer terug bij je vlag' : 'Je kijkt mee tot de volgende ronde') : state.life === 'down' ? 'Je extra leven brengt je terug op een andere plek' : !matesStanding() ? '' : session.inWave ? 'Je doet weer mee op je volgende verjaardag' : 'Je bent zo terug');
     session.slain(id);
   }
   /** The own switch for friendly fire; it can be used at any moment. */
@@ -499,7 +499,7 @@ async function boot() {
     closeLocker();
     hud.setAds(0); hud.setPrompt(null);
     if (FLAG) { if (state.life === 'down') hud.banner('Je bent geraakt', 'Je komt zo een keer terug bij je vlag'); else hud.banner('Je bent af', 'Je kijkt mee tot de volgende ronde'); return; }
-    if (state.life === 'down') hud.banner('Je bent gevallen', 'Je extra leven brengt je naar een safe house');
+    if (state.life === 'down') hud.banner('Je bent gevallen', 'Je extra leven brengt je terug op een andere plek');
     else if (coop() && matesStanding()) hud.banner('Je bent uitgeschakeld', session.inWave ? 'Je doet weer mee op je volgende verjaardag' : 'Je bent zo terug');
   }
   const matesStanding = () => session.mates.some(m => m.playing && !m.wait && (m.alive || m.lives > 0));
@@ -527,12 +527,22 @@ async function boot() {
     }
   }
 
-  /** Back at the nearest safe house. pay: this costs an extra life. */
+  /** Somewhere else every time: far from where one fell, from the places before and above all from the zombies, out of their sight. */
+  const cameBack = []; // the last places, so that they are not used again soon
+  function freshSpot() {
+    const nav = zombies.nav, fell = player.pos, foes = zombies.list.filter(z => z.alive), found = [];
+    const add = (x, y, z) => { let near = 60; for (const q of foes) near = Math.min(near, Math.hypot(q.pos.x - x, q.pos.z - z)); const far = Math.min(60, Math.hypot(fell.x - x, fell.z - z)); let used = 40; for (const q of cameBack) used = Math.min(used, Math.hypot(q.x - x, q.z - z)); found.push({ x, y, z, near, far, score: near * 1.5 + far * 0.7 + used * 0.6 + Math.random() * 14 }); };
+    for (let i = 0, n = 0; i < 3000 && n < 120; i++) { const k = Math.random() * nav.n | 0; if (!nav.free[k]) continue; const x = nav.cx(k), z = nav.cz(k); if (nav.open(x, z)) { n++; add(x, world.heightAt(x, z), z); } }
+    if (!found.length) return null; found.sort((a, b) => b.score - a.score);
+    const hidden = p => foes.every(q => Math.hypot(q.pos.x - p.x, q.pos.z - p.z) > 45 || !world.lineOfSight(end.set(p.x, p.y + 1.2, p.z), chest.set(q.pos.x, q.pos.y + 1.2, q.pos.z)));
+    const best = found.slice(0, 25).find(hidden) || found[0]; cameBack.push({ x: best.x, z: best.z }); if (cameBack.length > 4) cameBack.shift(); return best;
+  }
+  /** Back in the game at a new place. pay: this costs an extra life. */
   function comeBack(pay = false) {
     if (pay) state.lives = Math.max(0, state.lives - 1);
-    let best = null, bd = 1e9;
-    for (const h of safehouses.list) { const d = h.spawn.distanceTo(player.pos); if (d < bd) { bd = d; best = h; } }
-    player.respawn(best ? best.spawn : world.playerStart.pos, best ? best.yaw : world.playerStart.yaw);
+    const at = freshSpot(), start = world.playerStart; let look = 0, open = -1; // looking to where there is most room
+    if (at) { end.set(at.x, at.y + 1.2, at.z); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, w = world.raycast(end, dir.set(-Math.sin(a), 0, -Math.cos(a)), 40, worldHit), d = w ? w.distance : 40; if (d > open) { open = d; look = a; } } }
+    if (at) player.respawn(tmp.set(at.x, at.y, at.z), look); else player.respawn(start.pos, start.yaw);
     state.life = 'alive'; state.waits = false; state.shieldUntil = state.time + 2.5; watching = null; specOn = false;
     if (state.medkits < 1) state.medkits = 1;
     weapon.addAmmo('all');
