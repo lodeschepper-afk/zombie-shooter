@@ -547,6 +547,8 @@ export function createAudio({ context } = {}) {
     plane() { play('plane', { gain: 0.5, send: 0.2, pri: 2 }); },
     rumble() { play('rumble', { gain: 0.85, send: 0.35, pri: 2 }); },
     thud(pos) { play('slam', { gain: 0.6, pos, ref: 14, send: 0.25, pri: 2, rate: 1.35 }); },
+    /** Two tones up and down: somebody grabbed a fake flag. */
+    siren() { if (!ctx || muted || !every('siren', 1)) return; const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime; o.type = 'square'; f.type = 'lowpass'; f.frequency.value = 2600; for (let i = 0; i < 10; i++) o.frequency.setValueAtTime(i & 1 ? 660 : 930, t + i * 0.3); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.17, t + 0.03); g.gain.setValueAtTime(0.17, t + 2.7); g.gain.exponentialRampToValueAtTime(0.0001, t + 3); o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 3.05); },
     wave() { play('wave', { gain: 0.38, send: 0.7, pri: 2 }); },
     gameOver() { play('over', { gain: 0.7, send: 0.4, pri: 2 }); },
     ambience(on) { wantWind = !!on; wind(); }

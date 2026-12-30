@@ -51,7 +51,7 @@ export function createHud() {
   // ---- menu views: home, join (make or enter a room) and room
   const GAME = FLAG ? 'Vlaggenroof' : 'Opgroeien met zombies'; body.classList.toggle('flags', FLAG); document.title = GAME;
   for (const [S, name, sub] of [[STAGES[0], 'Opgroeien', 'Samen tegen de zombies'], [FLAGS, 'Vlaggenroof', 'Ieder voor zich']]) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${name}</b><span>${sub}</span>`; if ((S === FLAGS) === FLAG) { a.setAttribute('aria-current', 'page'); a.addEventListener('click', e => e.preventDefault()); } $('modes').append(a); }
-  if (FLAG) { $('ff').textContent = 'Eerst heeft iedereen een minuut om een vlag te verstoppen. Daarna schakel je de anderen uit, of je jat hun vlag en brengt die naar de plek van je eigen vlag. Wie als laatste overblijft, wint.'; for (const w of document.querySelectorAll('#help li')) { const k = w.querySelector('kbd'); if (w.className === 'w' || k?.textContent === 'T') w.remove(); else if (k?.textContent === 'E') w.lastChild.textContent = 'Vlag, deur, kist, in- en uitstappen'; else if (/^Tomos/.test(w.textContent)) w.lastChild.textContent = 'Linkerduim is gas en stuur, springen is handrem'; } }
+  if (FLAG) { $('ff').textContent = 'Eerst heeft iedereen een minuut om een vlag te verstoppen. Daarna schakel je de anderen uit, of je jat hun vlag en brengt die naar de plek van je eigen vlag. Word je neergeschoten, dan kom je een keer terug bij je eigen vlag. Bij je vallen zit een nepvlag: wie die pakt, zit 3 tellen vast en is 10 tellen voor iedereen te zien. Wie als laatste overblijft, wint.'; for (const w of document.querySelectorAll('#help li')) { const k = w.querySelector('kbd'); if (w.className === 'w' || k?.textContent === 'T') w.remove(); else if (/^Valknoppen/.test(w.textContent)) w.lastChild.textContent = 'Berenval, spike trap of nepvlag neerzetten'; else if (k?.textContent === 'E') w.lastChild.textContent = 'Vlag, deur, kist, in- en uitstappen'; else if (/^Tomos/.test(w.textContent)) w.lastChild.textContent = 'Linkerduim is gas en stuur, springen is handrem'; } }
   const LEAD = FLAG ? 'Verstop je vlag, jat die van de anderen en blijf als laatste over. Twee tot negen spelers, zonder zombies.' : { ziekenhuis: 'Je begint als baby in een verlaten ziekenhuis vol zombies. Elke golf die je overleeft, word je een jaar ouder. Alleen of met vrienden.', park: 'Je begint hier als kind van 6 in een verlaten park met een speeltuin, met twee geweren op zak. Elke golf die je overleeft, word je een jaar ouder.', stad: 'Je begint hier als tiener van 15 op de oude basis, met twee geweren op zak. Elke golf die je overleeft, word je een jaar ouder.' }[STAGE.id];
   if (!FLAG) for (const S of STAGES) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${S.name}</b><span>vanaf ${S.from} jaar</span>`; if (S === STAGE) a.setAttribute('aria-current', 'page'); $('stages').append(a); }
   let goLabel = 'Alleen spelen', net = { status: 'off', code: '', peers: [], isHost: true, message: '', running: false }, wantJoin = false, busy = false;
@@ -245,11 +245,15 @@ export function createHud() {
       sq.classList.toggle('n', many); waveNo = n; waveSize = total;
       [...sq.children].forEach((c, i) => c.classList.toggle('x', i >= left));
     },
+    /** Red letters while somebody runs off with the own flag; sub null hides them, calm makes them smaller. */
+    setStolen(sub, calm = false) { const e = $('stolen'), on = sub != null; if (changed('stOn', on)) e.classList.toggle('on', on); if (!on) return; text('stSub', e.lastChild, sub); if (changed('stCalm', calm)) e.classList.toggle('calm', calm); },
     /** The other game: what to do now, a line below it, and how many are left. */
     setFlags(title, sub, left, hot) {
       if (changed('flT', title)) $('waveN').textContent = title; if (changed('flS', sub)) { $('squad').classList.add('n'); $('squad').textContent = sub; } if (changed('flH', hot)) $('wave').classList.toggle('hot', hot);
       if (changed('flL', left)) { $('scoreN').textContent = left; $('scoreT').textContent = 'nog in het spel'; }
     },
+    /** How many fake flags are left to put down. */
+    setFakes(n) { if (!changed('fakes', n)) return; $('fakeN').lastChild.textContent = $('tFakeN').textContent = n; $('fakeN').classList.toggle('zero', !n); $('tFake').classList.toggle('zero', !n); },
     setSpread(px) { const s = Math.round(Math.max(3, Math.min(90, px)) * 2) / 2; if (changed('spr', s)) cross.style.setProperty('--s', s + 'px'); },
     setAds(a) { const o = Math.round(Math.max(0, 1 - a * 1.8) * 20) / 20; if (changed('ads', o)) cross.style.opacity = o; },
     hitmarker({ head: h = false, kill = false } = {}) {

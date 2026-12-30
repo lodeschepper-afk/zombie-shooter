@@ -25,7 +25,7 @@ import { MAX_PLAYERS } from './net.js';
 import { dropGun } from './rarity.js';
 import { TRAPS, packTraps, unpackTraps } from './traps.js';
 import { FLAG } from './stage.js';
-import { createFlagRules } from './flags.js';
+import { STUCK, createFlagRules } from './flags.js';
 
 export const PHASE = { lobby: 0, play: 1, over: 2 };
 export const isBossWave = w => w > 0 && w % 5 === 0;
@@ -609,13 +609,14 @@ export function createSession({ net, zombies, items, safehouses, world, local, h
   // the other game on this map: hide and steal flags, no zombies
   if (FLAG) s.flag = createFlagRules({
     s, net, world, nav: zombies.nav, players, me: myId, online, riding: id => !!seatOf(id), feet: id => (id === myId() ? local.look.pos : remote.get(id)?.valid ? remote.get(id) : null),
-    begin: () => begin(), start: () => { for (let i = 0; i < 3; i++) callCar('tomos'); }, refill: () => items.hostRefill(3, { nav: zombies.nav, players, team: Math.max(3, teamSize()) }),
+    begin: () => begin(), jaws: (by, x, y, z) => { if (s.traps.length >= MOST_TRAPS) s.traps.shift(); s.traps.push({ n: 1 + Math.floor(Math.random() * 4000), k: 0, x, y, z, yaw: Math.random() * 3, by, m: 1, age: 1, end: clock + STUCK, prey: null, struck: new Map() }); },
+    start: () => { for (let i = 0; i < 3; i++) callCar('tomos'); }, refill: () => items.hostRefill(3, { nav: zombies.nav, players, team: Math.max(3, teamSize()) }),
   });
   /** On the host: whoever steps into the trap of somebody else. */
   function snap(t) {
     for (const p of players) {
       if (!p.alive || p.ride || !hostile(t.by, p.id) || (t.struck.get(p.id) || -9) > clock) continue; const at = p.id === myId() ? local.look.pos : remote.get(p.id); if (!at || Math.abs(at.y - t.y) > 0.6 || Math.hypot(at.x - t.x, at.z - t.z) > TRAPS[t.k].reach + 0.15) continue;
-      t.struck.set(p.id, clock + 0.9); shootPlayer(t.by, p.id, t.k ? 22 : 45, t); if (!t.k) { t.m = 1; t.end = clock + 3; } else if (++t.m >= TRAPS[1].uses / 2) return true; if (!t.k) break;
+      t.struck.set(p.id, clock + 0.9); shootPlayer(t.by, p.id, t.k ? 22 : 35, t); if (!t.k) { t.m = 1; t.end = clock + STUCK; const f = s.flag.of(p.id); if (f) f.held = STUCK; } else if (++t.m >= TRAPS[1].uses / 2) return true; if (!t.k) break;
     }
     return false;
   }

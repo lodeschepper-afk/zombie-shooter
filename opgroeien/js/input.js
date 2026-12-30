@@ -51,6 +51,7 @@ export function createInput(canvas, { sensitivity = 1 } = {}) {
       case 'KeyV': press('melee'); break;
       case 'KeyG': press('bear'); break;
       case 'KeyB': press('spike'); break;
+      case 'KeyN': press('fake'); break;
       case 'KeyT': press('friendly'); break;
       case 'Escape': case 'KeyP': press('pause'); break;
       default: return;
