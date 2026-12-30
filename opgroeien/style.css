@@ -289,3 +289,13 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 .swt{flex:1;display:flex;flex-wrap:wrap;gap:5px;padding:5px 0}.swt button{width:30px;height:30px;padding:0;border:2px solid #efe9dc55;border-radius:50%;touch-action:manipulation}.swt button[aria-checked=true]{border-color:#fff;box-shadow:0 0 0 3px var(--ink)}
 #faceRows{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}.fbox>.fr>:first-child{flex-basis:auto}.fb{display:flex;gap:10px;margin-top:10px}.fb button{flex:1;min-height:50px;border:0;background:var(--paper);color:var(--ink);font:700 21px/1 var(--num);touch-action:manipulation}.fb .quiet{background:#4a443c;color:var(--paper)}
 @media (orientation:portrait){.fbox{top:auto;width:100%;height:56%;padding:14px calc(20px + var(--r)) calc(14px + var(--b)) calc(20px + var(--l))}}
+
+/* choice between growing up and stealing flags */
+#modes{display:none;gap:4px;margin:14px 0 4px;padding:4px;background:#efe9dc1c;border-radius:4px}[data-state=menu][data-view=home] #modes,.flags[data-state=pause]:not([data-view=room]) #modes{display:flex}
+#modes a{flex:1;display:grid;gap:3px;padding:10px 14px;border-radius:3px;color:var(--paper);text-decoration:none;font-size:15px;line-height:1.15;touch-action:manipulation}#modes a b{font:700 23px/1 var(--num)}#modes a span{opacity:.85}#modes a[aria-current]{background:var(--paper);color:#17130f}
+@media(hover:hover){#modes a:not([aria-current]):hover{background:#efe9dc2e}}@media (max-height:460px){#modes{margin:8px 0 2px}#modes a{padding:6px 12px;font-size:13px}#modes a b{font-size:19px}}
+.flags :is(#stages,#lifeN){display:none!important}.flags #squad{font-size:17px;white-space:nowrap}.flags #wave.hot b{color:#ffb27a}
+@media(orientation:landscape) and (max-height:620px){[data-state=menu][data-view=home] #help{grid-row:1/6}[data-state=menu][data-view=home] #settings{grid-row:6/14}#modes{margin:6px 0 0}[data-state=menu][data-view=home] :is(#who,#faceGo){margin-top:8px}}
+@media(orientation:landscape){.touch.flags #team,.touch.flags #team.many{left:calc(22px + var(--l));top:calc(60px + var(--t));width:226px;grid-template-columns:1fr 1fr;gap:2px 12px}.touch.flags #team div{font-size:13px;line-height:1.05}}
+@media(orientation:landscape) and (max-height:460px){#modes a{padding:9px 12px}#modes a span{display:none}[data-state=menu][data-view=home] #faceGo{order:1}[data-state=menu][data-view=home] #stages{order:2}[data-state=menu][data-view=home] #lead{margin-top:8px}.touch.flags #squad{position:fixed;left:50%;transform:translateX(-50%);top:calc(46px + var(--t));margin:0;height:auto;font-size:15px}}
+@media(orientation:landscape) and (max-height:460px){.touch.flags #team,.touch.flags #team.many{top:calc(46px + var(--t))}}

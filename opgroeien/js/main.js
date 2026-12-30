@@ -2,7 +2,8 @@
 import { createParty } from './party.js';
 import { grow, setAge, stepGrow, NEW } from './grow.js';
 import * as THREE from 'three';
-import { STAGE, stageOf, travel, trip } from './stage.js';
+import { FLAG, STAGE, stageOf, travel, trip } from './stage.js';
+import { AT, HIDE, REVEAL, WHY, botColor, createFlagView, startSpots } from './flags.js';
 import { myFace } from './face.js';
 import { createFaceMaker } from './facemaker.js';
 import { createWeapon } from './weapon.js';
@@ -123,7 +124,7 @@ async function boot() {
   const avatars = await createAvatars({ scene, world, quality, weaponModel });
   part.avatars = 1;
   const effects = createEffects({ scene, camera, quality });
-  const party = createParty({ scene, world });
+  const party = createParty({ scene, world }), banners = FLAG ? createFlagView({ scene }) : null;
   const net = createNet(), traps = createTraps({ scene, world, effects, audio });
   const crumbs = new THREE.Vector3(), crumble = (x, y, z) => { if (state.mode === 'menu') return; effects.impact(crumbs.set(x, y, z), crumbDir, 'concrete'); }, crumbDir = new THREE.Vector3(0, -1, 0);
   const airdrop = createAirdrop({
@@ -453,12 +454,12 @@ async function boot() {
   /** Another player shot, struck or blew up this one. */
   function shotByPlayer(damage, x, z, id, name) {
     if (!bitten(damage, x, z)) return;
-    hud.banner(`Uitgeschakeld door ${name}`, state.life === 'down' ? 'Je extra leven brengt je naar een safe house' : !matesStanding() ? '' : session.inWave ? 'Je doet weer mee op je volgende verjaardag' : 'Je bent zo terug');
+    hud.banner(`Uitgeschakeld door ${name}`, FLAG ? 'Je kijkt mee tot de volgende ronde' : state.life === 'down' ? 'Je extra leven brengt je naar een safe house' : !matesStanding() ? '' : session.inWave ? 'Je doet weer mee op je volgende verjaardag' : 'Je bent zo terug');
     session.slain(id);
   }
   /** The own switch for friendly fire; it can be used at any moment. */
   function toggleFriendly() {
-    if (!coop()) return; if (grow.young) { hud.feed('Pas als je 18 bent kun je elkaar raken', 0); return; } state.ff = !state.ff; store.set('ff', state.ff ? 1 : 0); audio.dry(); hud.setFriendly(state.ff);
+    if (!coop() || FLAG) return; if (grow.young) { hud.feed('Pas als je 18 bent kun je elkaar raken', 0); return; } state.ff = !state.ff; store.set('ff', state.ff ? 1 : 0); audio.dry(); hud.setFriendly(state.ff);
     hud.feed(state.ff ? 'Friendly fire staat aan' : 'Friendly fire staat uit', 0);
   }
   hud.onFriendly(toggleFriendly);
@@ -497,6 +498,7 @@ async function boot() {
     state.life = state.lives > 0 ? 'down' : 'out'; state.waits = false; state.deathTimer = 0;
     closeLocker();
     hud.setAds(0); hud.setPrompt(null);
+    if (FLAG) { hud.banner('Je bent af', 'Je kijkt mee tot de volgende ronde'); return; }
     if (state.life === 'down') hud.banner('Je bent gevallen', 'Je extra leven brengt je naar een safe house');
     else if (coop() && matesStanding()) hud.banner('Je bent uitgeschakeld', session.inWave ? 'Je doet weer mee op je volgende verjaardag' : 'Je bent zo terug');
   }
@@ -512,7 +514,7 @@ async function boot() {
     player.applyCamera(0);
   }
   function makeRoom(dt) {
-    if (!coop() || state.life !== 'alive' || player.ladder || ridden) return;
+    if (!coop() || state.life !== 'alive' || player.ladder || ridden || unseen()) return;
     const p = player.pos;
     for (const m of session.mates) {
       if (!m.playing || !m.alive || m.sits || Math.abs(m.y - p.y) > 1.5) continue;
@@ -581,6 +583,7 @@ async function boot() {
       else if (n.ref.kind === 'life' && state.lives >= MAX_LIVES) hud.feed('Je hebt al 3 extra levens', 0);
       else if (pointless(n.ref)) hud.feed(weapon.defs[n.ref.weapon].ammoless ? 'Die heb je al' : 'Je munitie is al vol', 0);
       else session.take(n.ref);
+    } else if (n.type === 'flag') { if (session.flag.act(n.act, n.id)) audio.pickup('locker');
     } else if (n.type === 'drop' || n.type === 'pack') { if (state.opening < 0) { state.opens = n; state.opening = 0; state.healing = -1; } }
     else if (n.type === 'door') session.toggleDoor(n.ref);
     else if (n.type === 'locker') openLocker();
@@ -655,6 +658,7 @@ async function boot() {
 
   // ---- flow ----
   function newGame() {
+    if (FLAG && coop() && session.isHost && !net.peers().length) { netNote = 'Voor Vlaggenroof is nog een speler nodig.'; return; }
     if (session.isHost && session.phase !== PHASE.play && !session.begin(STAGE.from - 1)) return;
     enterGame();
   }
@@ -679,21 +683,24 @@ async function boot() {
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame(came = null) {
     maker.close();
-    setAge(Math.max(1, session.wave + (session.inWave ? 0 : 1)), true);
-    const late = session.wave >= STAGE.from, waits = late && session.inWave && !came; // a running wave is not joined: watch until it is over
+    setAge(FLAG ? STAGE.from : Math.max(1, session.wave + (session.inWave ? 0 : 1)), true);
+    const late = !FLAG && session.wave >= STAGE.from, waits = FLAG ? session.flag.stage !== 'hide' : late && session.inWave && !came; // a running wave is not joined: watch until it is over
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
+    if (FLAG) flagStart();
     if (waits) player.alive = false;
     local.g = session.g; shotsSeen.clear(); swingsSeen.clear(); watching = null; specOn = false;
     if (weapon.object) weapon.object.visible = !waits;
     hud.hideOverlays(); hud.healProgress(null); hud.spectate(null); hud.setAds(0); hud.setPrompt(null);
     if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills); came.again ? hud.banner(`Weer ${session.wave + (session.inWave ? 0 : 1)} jaar`, 'Nieuwe kans, met alles wat je toen had') : hud.banner(STAGE.name, `Vanaf nu ${session.wave + (session.inWave ? 0 : 1)} jaar`); }
+    else if (FLAG) { equip(STAGE.kit.map(id => ({ id })), 0, 2); weapon.select(1); }
     else if (STAGE.kit.length) equip(STAGE.kit.map(id => ({ id })), 2, 2); // who starts here gets what the others found on the way
-    if (came) { /* said above */ }
+    if (FLAG) { if (waits) hud.banner('Er is al een ronde bezig', 'Je doet mee zodra de volgende begint'); else hud.banner('Verstop je vlag', coop() ? 'Niemand kan je nu zien' : 'Zoek daarna de drie oefenvlaggen'); }
+    else if (came) { /* said above */ }
     else if (session.wave < STAGE.from) hud.banner('Maak je klaar', coop() ? 'Blijf bij elkaar' : 'Ze hebben je gehoord');
     else if (waits) hud.banner(`De anderen zijn ${session.wave}`, 'Je doet mee zodra ze jarig zijn');
     else hud.banner(`Leeftijd ${session.wave + 1}`, 'Je doet mee');
@@ -733,7 +740,7 @@ async function boot() {
     audio.ambience(false); hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
     if (weapon.object) weapon.object.visible = true;
     leaveCar(); player.reset(); weapon.reset();
-    hud.showMenu(state.best, kept?.age);
+    hud.showMenu(FLAG ? 0 : state.best, FLAG ? 0 : kept?.age);
     netNote = message || '';
   }
 
@@ -744,7 +751,7 @@ async function boot() {
     audio.gameOver(); audio.ambience(false);
     hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
     const ranks = session.ranking(), own = coop() ? ranks.find(r => r.me)?.points || 0 : session.score;
-    if (own > state.best) { state.best = own; store.set('best', state.best); }
+    if (own > state.best && !FLAG) { state.best = own; store.set('best', state.best); }
     hud.showGameOver({
       score: own, total: session.score, ranks: coop() && ranks.length > 1 ? ranks : null, wave: session.wave, kills: state.kills, best: state.best, accuracy: state.shots ? state.hits / state.shots : 0,
       again: keptHere() && (!coop() || kept.code === net.code) ? kept.age : 0,
@@ -794,7 +801,7 @@ async function boot() {
   net.onStatus(st => {
     if (wasJoined && st !== 'joined') { // Dropped, or left by choice. The session simply goes on without the others.
       wasJoined = false; avatars.reset(); shotsSeen.clear(); swingsSeen.clear();
-      if (!leaving && state.mode === 'playing') { if (state.life === 'out') { session.stop(); toMenu('De verbinding is weggevallen.'); } else hud.banner('Verbinding weg', 'Je speelt alleen verder'); }
+      if (!leaving && state.mode === 'playing') { if (state.life === 'out') { session.stop(); toMenu('De verbinding is weggevallen.'); } else if (FLAG) { session.stop(); toMenu('De verbinding is weggevallen.'); } else hud.banner('Verbinding weg', 'Je speelt alleen verder'); }
     } else if (st === 'joined') wasJoined = true;
   });
   net.onPeerLeft(id => { avatars.remove(id); shotsSeen.delete(id); swingsSeen.delete(id); });
@@ -868,7 +875,7 @@ async function boot() {
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') { airdrop.update(dt, t, session.drop, session.hadDrop()); packdrop.update(dt, t, session.pack, false); mount.heat = Math.max(0, mount.heat - dt * MOUNTS.turret.cool); if (mount.heat < 0.3) mount.hot = false; }
-    if (state.mode !== 'paused') traps.update(dt, session.traps, state.mode === 'menu');
+    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t);
     if (state.mode === 'playing') { stepScare(dt); stepDread(dt); } else endScare();
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
@@ -950,6 +957,7 @@ async function boot() {
   }
   /** The arrow to the airdrop, or to a car nobody has touched yet. */
   function mark() {
+    if (FLAG) { markFlag(); return; }
     let q = null, bd = 1e9; const see = (x, z) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; q = { x, z }; } };
     for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if (!q) { hud.setMark(null); return; }
     const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
@@ -1042,6 +1050,7 @@ async function boot() {
       const u = session.pack, crate = u && u.t >= DROP.land && Math.hypot(u.x - player.pos.x, u.z - player.pos.z) < 2.6 && Math.abs(player.pos.y + 0.6 - packdrop.pos.y) < 2 ? packTarget : by ? dropTarget : null;
       if (crate && !ridden && (!target || target.type !== 'item')) target = crate; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
       if (ridden) { target = ridden.car.seats[0] ? outTarget : wheelTarget; wheelTarget.ref = ridden.car; }
+      if (FLAG) target = flagTarget(target);
       if (state.opening >= 0) {
         if (!crate || crate !== state.opens) { state.opening = -1; hud.healProgress(null); }
         else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); if (crate === packTarget) session.openPack(); else session.openDrop(); }
@@ -1085,7 +1094,8 @@ async function boot() {
   }
   /** After loading: go on where the place before stopped. */
   async function arrive() {
-    let t = journey; if (!t) return; if (t.join) { journey = null; if (await net.join(t.code)) state.wantsIn = true; return; } const from = Math.max(STAGE.from, clampInt(t.age, 99)) - 1, score = clampInt(t.score, 1e8);
+    // t.join: the page has just loaded, so the first try may come too soon
+    let t = journey; if (!t) return; if (t.join) { journey = null; for (let i = 0; i < 4 && state.mode === 'menu'; i++) { if (await net.join(t.code, true)) { state.wantsIn = true; return; } if (net.status === 'unavailable') return; await new Promise(r => setTimeout(r, 900)); } return; } const from = Math.max(STAGE.from, clampInt(t.age, 99)) - 1, score = clampInt(t.score, 1e8);
     if (t.code && /^[A-Z]{4}$/.test(t.code)) {
       netNote = 'De anderen komen eraan…'; if (await net.gather(t.code, t.first, clampInt(t.seat, 9)) && !net.isHost) { state.wantsIn = true; return; }
     }
@@ -1094,13 +1104,14 @@ async function boot() {
   }
   /** Reacts to what the rules (or the host) decided this step. */
   function followSession(dt) {
-    if (session.phase === PHASE.play && session.g === local.g) { const age = Math.max(1, session.wave + (session.inWave ? 0 : 1)); if (age !== grow.age) setAge(age, Math.abs(age - grow.age) > 1); }
+    if (session.phase === PHASE.play && session.g === local.g) { const age = FLAG ? STAGE.from : Math.max(1, session.wave + (session.inWave ? 0 : 1)); if (age !== grow.age) setAge(age, Math.abs(age - grow.age) > 1); }
     world.alarm = session.inWave && (isBossWave(session.wave) || state.time - (state.waveAt || -99) < 14);
     if (session.phase === PHASE.over && local.g === session.g) { if ((state.deathTimer += dt) > 1.6) finish(); return; }
     if (session.phase !== PHASE.play || session.g !== local.g) { // The host started over without us, or stopped.
-      if (session.phase === PHASE.play) { const t = journey, k = !t && kept && kept.code === net.code && kept.age === session.wave + 1 && !session.inWave && kept.age > STAGE.from ? { ...kept, again: true } : null; journey = null; enterGame(t || k); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
+      if (session.phase === PHASE.play) { const t = journey, k = !FLAG && !t && kept && kept.code === net.code && kept.age === session.wave + 1 && !session.inWave && kept.age > STAGE.from ? { ...kept, again: true } : null; journey = null; enterGame(t || k); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('Het spel is gestopt');
       return;
     }
+    if (FLAG) { followFlags(dt); return; }
     const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
     if (newWave) {
       audio.wave();
@@ -1122,13 +1133,93 @@ async function boot() {
     bars.length = 0; for (const b of session.bosses) bars.push({ name: bossName(zombies.find(b.id)?.kind || 0), hp: b.hp, max: b.max }); hud.setBosses(bars);
   }
 
+  // ---- the other game on this map: hide and steal flags (rules in flags.js) ----
+  const myself = () => (coop() ? net.myId : 'me'), unseen = () => FLAG && session.flag.stage === 'hide'; // while hiding nobody sees the others
+  const flagAt = { type: 'flag', act: '', id: '', label: '' }, drawn = [], was = new Map(); let wasStage = '', ticked = -1, stolenAt = -9;
+  const flagName = f => { if (f.id === myself()) return 'jou'; if (f.bot) return f.name; const n = session.mates.find(m => m.id === f.id)?.name; if (n && n !== 'Speler') return (f.name = n); return f.name ||= `Speler ${net.seatIndex(f.id) + 1}`; }; // the name stays known after somebody left
+  const flagColor = f => (f.bot ? botColor(f.id) : f.id === myself() ? (coop() ? net.color : '#ffb347') : session.mates.find(m => m.id === f.id)?.color || '#d9dde2');
+  const myLoot = () => session.flag.list.find(f => f.at === AT.carried && f.by === myself());
+  /** A place of one's own at the start of a round, far away from the others. */
+  function flagStart() {
+    was.clear(); wasStage = ''; ticked = -1; const spots = startSpots(zombies.nav, session.g, 9), [x, z] = spots[coop() ? net.seat : 0] || [world.playerStart.pos.x, world.playerStart.pos.z];
+    player.respawn(tmp.set(x, world.heightAt(x, z), z), Math.atan2(x, z));
+  }
+  /** What E does with flags here; everything else that can be used comes in as other. */
+  function flagTarget(other) {
+    if (other && (other.type === 'locker' || (other.type === 'item' && other.ref.kind === 'life'))) other = null; if (ridden) return other;
+    const F = session.flag, mine = F.of(myself()), p = player.pos; if (!mine || mine.why) return other;
+    if (F.stage === 'hide') {
+      if (other) return other; if (mine.at === AT.none) { if (player.ladder || !player.grounded) return null; flagAt.act = 'put'; flagAt.label = 'Verstop je vlag hier'; return flagAt; }
+      if (Math.hypot(mine.x - p.x, mine.z - p.z) < 1.8 && Math.abs(mine.y - p.y) < 1.5) { flagAt.act = 'up'; flagAt.label = 'Pak je vlag weer op'; return flagAt; } return null;
+    }
+    if (F.stage !== 'fight' || myLoot()) return other;
+    for (const f of F.list) if (f !== mine && !f.why && (f.at === AT.home || f.at === AT.lying) && Math.hypot(f.x - p.x, f.z - p.z) < 2.3 && Math.abs(f.y - p.y) < 2) { flagAt.act = 'grab'; flagAt.id = f.id; flagAt.label = f.bot ? `Jat ${f.name}` : `Jat de vlag van ${flagName(f)}`; return flagAt; }
+    return other;
+  }
+  /** Tells what happened since the last step; every machine works it out from the same list. */
+  function flagNews() {
+    const F = session.flag, me = myself(), left = F.left;
+    for (const f of F.list) {
+      const q = was.get(f.id); if (q && F.stage !== 'hide') {
+        const mine = f.id === me, name = flagName(f), thief = F.of(f.by);
+        if (f.why && !q.why) {
+          if (f.why === WHY.flag) { const by = F.of(f.outBy), own = f.outBy === me; if (mine) hud.banner('Je bent af', `${by ? flagName(by) : 'Iemand'} heeft jouw vlag binnengebracht`); else if (own) { hud.banner(f.bot ? `${f.name} is binnen` : `${name} is af`, left > 1 ? 'Vlag binnengebracht, op naar de volgende' : 'Vlag binnengebracht'); audio.pickup('life'); party.start(player.pos); } else hud.feed(`${by ? flagName(by) : 'Iemand'} bracht de vlag van ${name} binnen`, 0); }
+          else if (!mine) hud.feed(f.why === WHY.gone ? `${name} is weg` : `${name} is af`, 0);
+        } else if (f.at === AT.carried && q.at !== AT.carried) {
+          if (f.by === me) { hud.banner(f.bot ? `Je hebt ${f.name}` : `Je hebt de vlag van ${name}`, 'Breng hem naar de plek van je eigen vlag'); audio.swap(); } else if (mine) { hud.banner('Je vlag is gejat!', `${thief ? flagName(thief) : 'Iemand'} heeft hem, schakel de dief uit`); audio.wave(); stolenAt = state.time; } else hud.feed(`${thief ? flagName(thief) : 'Iemand'} heeft de vlag van ${name}`, 0);
+        } else if (f.at === AT.lying && q.at === AT.carried) { if (mine) hud.banner('Je vlag ligt op de grond', 'Loop eroverheen, dan gaat hij terug'); else hud.feed(`De vlag van ${name} ligt op de grond`, 0); }
+        else if (f.at === AT.home && q.at === AT.lying) { if (mine) { hud.banner('Je vlag staat weer op zijn plek'); audio.pickup('life'); } else hud.feed(`${name} heeft de vlag terug`, 0); }
+      } else if (f.id === me && F.stage === 'hide' && f.at === AT.home && q?.at !== AT.home) hud.banner('Vlag verstopt', 'Je mag hem nog verplaatsen');
+      if (q) { q.at = f.at; q.why = f.why; } else was.set(f.id, { at: f.at, why: f.why });
+    }
+  }
+  const clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  function followFlags(dt) {
+    const F = session.flag, mine = F.of(myself()); world.alarm = F.stage === 'fight' && F.t < 6;
+    flagNews();
+    if (F.stage !== wasStage) {
+      if (F.stage === 'fight' && wasStage) { hud.banner('Zoeken maar!', coop() ? 'Jat vlaggen of schakel de anderen uit' : 'Jat de drie oefenvlaggen'); audio.wave(); }
+      if (F.stage === 'end') { const won = F.winner && F.winner === myself(), w = F.of(F.winner); hud.banner(won ? 'Jij wint!' : w ? `${flagName(w)} wint!` : 'Niemand wint', won ? 'Jij bleef als laatste over' : ''); audio.party(); const p = won ? player.pos : session.mates.find(m => m.id === F.winner); if (p) party.start(chest.set(p.x, p.y ?? 0, p.z)); }
+      wasStage = F.stage; ticked = -1;
+    }
+    if (F.stage === 'fight' && F.t > REVEAL && F.t < REVEAL + 1 && ticked !== -2) { ticked = -2; hud.banner('De vlaggen lichten op', 'Volg de lichtbundels'); audio.wave(); }
+    if (F.stage === 'hide' && F.t < 5.5 && Math.ceil(F.t) !== ticked && session.flag.list.length > 1) { ticked = Math.ceil(F.t); audio.dry(); }
+    if (mine?.why && state.life === 'alive' && !state.waits) { player.health = 0; player.alive = false; player.velocity.set(0, 0, 0); audio.hurt(); state.life = 'out'; state.deathTimer = 0; state.healing = -1; hud.healProgress(null); closeLocker(); }
+    if (state.life !== 'alive') { state.life = 'out'; state.deathTimer += dt; if (state.deathTimer > 1.8) spectate(dt); }
+    const loot = myLoot(), alone = coop() && F.stage === 'hide' && F.list.length < 2, t = Math.max(0, F.t);
+    if (F.stage === 'hide') hud.setFlags(alone ? 'Wacht op een speler' : `Verstop je vlag, ${clockText(Math.ceil(t))}`, alone ? 'De ronde begint zodra er iemand bij is' : mine?.at === AT.home ? 'Je vlag staat. Je mag hem nog verplaatsen' : 'Zoek een plek waar niemand kijkt', F.left, !alone && t < 10);
+    else if (F.stage === 'fight') hud.setFlags(loot ? 'Naar je eigen plek' : mine && !mine.why && mine.at === AT.carried ? 'Je vlag is gejat' : mine && !mine.why && mine.at === AT.lying ? 'Je vlag ligt op de grond' : 'Zoek hun vlaggen', F.t < REVEAL ? `Over ${clockText(Math.ceil(REVEAL - t))} lichten ze op` : 'Volg de lichtbundels', F.left, !!mine && !mine.why && mine.at > AT.home);
+    else hud.setFlags(F.winner === myself() ? 'Jij wint!' : F.winner ? `${flagName(F.of(F.winner) || { id: F.winner })} wint!` : 'Niemand wint', `Nieuwe ronde over ${Math.ceil(t)}`, F.left, false);
+    hud.setBosses([]);
+  }
+  /** The compass: to the own place while carrying a flag, otherwise to the own flag. */
+  function markFlag() {
+    const mine = session.flag.of(myself()); if (!mine || mine.why || !mine.at || session.flag.stage === 'end') { hud.setMark(null); return; } const home = !!myLoot(), x = (home ? mine.hx : mine.x) - player.pos.x, z = (home ? mine.hz : mine.z) - player.pos.z, a = Math.atan2(x, -z) + player.yaw;
+    hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
+  }
+  function showFlags(t) {
+    drawn.length = 0; const F = session.flag; if (state.mode !== 'menu') for (const f of F.list) {
+      if (f.why || !f.at) continue; const mine = f.id === myself(); if (F.stage === 'hide' && !mine) continue;
+      const v = f.view ||= {}; v.id = f.id; v.name = mine && coop() ? local.name : f.name.slice(-1) && f.bot ? f.name.slice(-1) : flagName(f) === 'jou' ? 'J' : flagName(f); v.color = flagColor(f); v.home = true; v.hx = f.hx; v.hy = f.hy; v.hz = f.hz; v.x = f.x; v.y = f.y; v.z = f.z; v.beam = F.shown && F.stage !== 'end' && !mine; v.low = 0; v.how = f.at === AT.home ? 1 : f.at === AT.lying ? 3 : 2;
+      if (f.at === AT.carried) { if (f.by === myself()) { v.how = 0; if (ridden) { v.how = 2; v.x = player.pos.x; v.y = player.pos.y; v.z = player.pos.z; v.yaw = ridden.car.yaw; } } else { const m = session.mates.find(q => q.id === f.by); if (!m) v.how = 0; else { if (avatars.spot(m.id, chest)) { v.x = chest.x; v.y = chest.y; v.z = chest.z; } v.yaw = m.yaw; v.low = m.crouch ? 0.4 : 0; } } }
+      drawn.push(v);
+    }
+    banners.update(t, drawn);
+  }
+  function showFlagStatus() {
+    const F = session.flag, near = nearLoot(); if (player.alive && F.stage === 'fight') for (const f of F.list) if (f.id !== myself() && !f.why && (f.at === AT.home || f.at === AT.lying)) { const x = f.x - player.pos.x, z = f.z - player.pos.z, d = Math.hypot(x, z); if (d < 18) near.push([Math.atan2(x, -z), flagColor(f), d]); } hud.setLoot(near, player.yaw);
+    for (const f of F.list) { const me = f.id === myself(); team.push({ name: me ? local.name : flagName(f), me, points: F.wins.get(f.id) || 0, color: flagColor(f), health: f.why ? 0 : 100, alive: !f.why, down: !!f.why, ff: f.at > AT.home }); }
+    team.sort((a, b) => (a.down ? 1 : 0) - (b.down ? 1 : 0) || b.points - a.points); hud.setTeam(coop() ? team : []); hud.setFriendly(null);
+    if (session.lag > 4) hud.spectate('De verbinding met de host hapert'); else if (state.life !== 'out') hud.spectate(null);
+  }
+
   const specAt = new THREE.Vector3(); let specOn = false;
   let watching = null; // the team mate we look over the shoulder of
   const seat = new THREE.Vector3(), behind = new THREE.Vector3();
   function spectate(dt) {
     if (!watching?.alive || !watching.playing) watching = session.mates.find(q => q.playing && q.alive) || null; const m = watching;
     if (!m) { specOn = false; hud.spectate(null); return; }
-    hud.spectate(state.waits || session.inWave ? `Je kijkt mee met ${m.name}. ${state.waits ? 'Je doet mee op de volgende verjaardag' : 'Je doet weer mee op je volgende verjaardag'}` : '');
+    if (FLAG) hud.spectate(`Je kijkt mee met ${m.name}. Je doet weer mee in de volgende ronde`); else hud.spectate(state.waits || session.inWave ? `Je kijkt mee met ${m.name}. ${state.waits ? 'Je doet mee op de volgende verjaardag' : 'Je doet weer mee op je volgende verjaardag'}` : '');
     seat.set(m.x, m.y + 1.75 * grow.s, m.z);
     behind.set(Math.sin(m.yaw), 0.18, Math.cos(m.yaw)).normalize();
     const w = world.raycast(seat, behind, 3, worldHit), d = w ? Math.max(0.4, w.distance - 0.25) : 2.8;
@@ -1184,7 +1275,7 @@ async function boot() {
   }
   function stepMates(dt) {
     for (const m of session.mates) {
-      if (!m.playing || m.wait) { avatars.remove(m.id); shotsSeen.delete(m.id); swingsSeen.delete(m.id); continue; }
+      if (!m.playing || m.wait || unseen()) { avatars.remove(m.id); shotsSeen.delete(m.id); swingsSeen.delete(m.id); continue; }
       const o = avatarArgs;
       o.name = m.name; o.color = m.color; o.face = m.face; o.x = m.x; o.y = m.y; o.z = m.z; o.yaw = m.yaw; o.pitch = m.pitch; o.crouch = m.crouch; o.climb = m.climb;
       o.vx = m.vx; o.vz = m.vz; o.weapon = weapon.defs[m.weapon] ? m.weapon : 'rifle'; o.ads = m.ads; o.alive = m.alive; o.down = !m.alive;
@@ -1225,7 +1316,7 @@ async function boot() {
   function showStatus() {
     hud.setMedkits(state.medkits); hud.setTraps(state.traps); hud.setLoot(nearLoot(), player.yaw); hud.setLives(state.lives);
     hud.setSlots(weapon.slots.map(id => id ? { id, name: weapon.defs[id].name, active: id === weapon.current } : { id: null, name: '', active: false }));
-    team.length = 0;
+    team.length = 0; if (FLAG) { showFlagStatus(); return; }
     if (coop() && session.mates.some(m => m.playing)) for (const r of session.ranking()) { // everybody here, most points first
       const m = r.me ? null : session.mates.find(q => q.id === r.id && q.playing);
       if (r.me) team.push({ name: r.name, me: true, points: r.points, color: '#ffffff', health: player.health, alive: player.alive, down: !player.alive, wait: state.waits, ff: state.ff });
@@ -1300,7 +1391,7 @@ async function boot() {
   let last = performance.now(), idle = 0;
   step(0.016); render();
   input.setEnabled(false);
-  hud.showMenu(state.best, kept?.age);
+  hud.showMenu(FLAG ? 0 : state.best, FLAG ? 0 : kept?.age);
   net.init().catch(() => {}).then(arrive); // Never holds up solo play.
 
   function frame(now) {
@@ -1334,7 +1425,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = { grow, setAge, birthday,
-    state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    get flags() { return session.flag; }, banners, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

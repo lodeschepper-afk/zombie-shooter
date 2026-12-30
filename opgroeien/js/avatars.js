@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createEnemies } from './enemies.js';
 import { MAX_PLAYERS } from './net.js';
 import { grow } from './grow.js';
+import { FLAG } from './stage.js';
 import { buildKid, loadKids, youngOf } from './kid.js';
 
 const V3 = THREE.Vector3, PI = Math.PI;
@@ -160,6 +161,8 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
       return best;
     },
     has(id) { return list.has(id); },
+    /** Where somebody is drawn right now: the feet. */
+    spot(id, out) { const a = list.get(id); if (!a || !a.buf.length) return false; out.copy(a.body.pos); return true; },
     /** World position of the head, for name lists or spectating. */
     head(id, out) { const a = list.get(id); if (!a) return false; if (a.kid) { a.kid.head(out); return true; } out.copy(a.body.wp[5]); return true; },
     remove(id) {
@@ -231,7 +234,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
   function tagAt(a, x, y, z, camera) {
     const s = a.tag.s; s.visible = true; s.position.set(x, y, z);
     const d = camera ? camera.getWorldPosition(va).distanceTo(s.position) : 8, k = clamp(d * 0.075, 0.28, 3); // about the same size on screen
-    s.scale.set(k * 2.4, k * 0.45, 1); s.material.opacity = d < 1.2 ? 0 : 1;
+    s.scale.set(k * 2.4, k * 0.45, 1); s.material.opacity = d < 1.2 || (FLAG && d > 26) ? 0 : 1; // hide and seek: no names in the distance
   }
   return api;
 }

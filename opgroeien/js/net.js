@@ -1,4 +1,4 @@
-import { STAGE, STAGES } from './stage.js';
+import { FLAGS, STAGE, STAGES, keyOf } from './stage.js';
 import { p2pTransport, BROKERS } from './net-p2p.js';
 
 // Co-op networking over presence only: every peer keeps one small absolute state object that all others see.
@@ -238,7 +238,7 @@ export function createNet() {
   function tick() { if (!room || ticking) return; ticking = true; try { const t = now(); if (joined) upkeep(t); flush(t); } finally { ticking = false; } }
 
   // ------------------------------------------------------------ rooms
-  async function enter(c, ask, where = STAGE.id) {
+  async function enter(c, ask, where = keyOf(STAGE)) {
     const r = await transport.join(PREFIX + where + '-' + c.toLowerCase());
     room = r; session = token(); joined = false; asking = ask; members = []; recs.clear(); raw.clear(); queue.length = 0;
     host = { e: 0, id: '', j: '' }; hostLostAt = refusedAt = offlineAt = 0; world = null; sentKeys = {}; dirty = true; lastSend = 0;
@@ -303,7 +303,7 @@ export function createNet() {
   }
   /** Is this room playing somewhere else? */
   async function elsewhere(c) {
-    for (const S of STAGES) { if (S === STAGE) continue; const mine = await begin(); if (!mine) return null; try { await enter(c, false, S.id); const ok = await until(() => [...raw.values()].some((s) => !s.c && readHost(s)), transport?.slow ? 6000 : 1500, mine); const r = close(); await leaveRoom(r); if (ok) return S; } catch { return null; } if (mine !== attempt) return null; }
+    for (const S of [FLAGS, ...STAGES]) { if (S === STAGE) continue; const mine = await begin(); if (!mine) return null; try { await enter(c, false, keyOf(S)); const ok = await until(() => [...raw.values()].some((s) => !s.c && readHost(s)), transport?.slow ? 6000 : 1500, mine); const r = close(); await leaveRoom(r); if (ok) return S; } catch { return null; } if (mine !== attempt) return null; }
     return null;
   }
   async function join(c, here = false) {
@@ -315,7 +315,7 @@ export function createNet() {
       if (mine !== attempt) { await leaveRoom(r); return false; }
       if (!(await until(() => me !== 'solo', 8000, mine))) throw new Error('no answer');
       const best = () => { let b = null; for (const [id, s] of raw) { if (s.c) continue; const h = readHost(s); if (h && h[1] === id && h[2] === s.j && (!b || h[0] > b.h[0] || (h[0] === b.h[0] && id < b.h[1]))) { const list = readMembers(s.m); if (list) b = { h, list }; } } return b; };
-      if (!(await until(best, transport?.slow ? 8000 : 2500, mine))) { if (!here) { const S = await elsewhere(c); if (S) { found = S; fail(attempt, 'Jullie spelen al verder op een andere plek, even laden'); return false; } fail(attempt, TEXT.notFound); return false; } fail(mine, TEXT.notFound); return false; }
+      if (!(await until(best, transport?.slow ? 8000 : 2500, mine))) { if (!here) { const S = await elsewhere(c); if (S) { found = S; fail(attempt, S === FLAGS ? 'Deze kamer speelt Vlaggenroof, even laden' : STAGE === FLAGS ? 'Deze kamer speelt Opgroeien, even laden' : 'Jullie spelen al verder op een andere plek, even laden'); return false; } fail(attempt, TEXT.notFound); return false; } fail(mine, TEXT.notFound); return false; }
       const mineIn = (l) => l.some((m) => m.id === me && m.j === session);
       let fullSince = 0;
       await until(() => { const b = best(); if (!b) return false; if (mineIn(b.list)) return true; if (b.list.length >= MAX_PLAYERS) { fullSince ||= now(); return now() - fullSince > (transport?.slow ? 1200 : 400); } fullSince = 0; return false; }, transport?.slow ? 10000 : 6000, mine);
