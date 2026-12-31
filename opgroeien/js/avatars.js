@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createEnemies } from './enemies.js';
 import { MAX_PLAYERS } from './net.js';
 import { grow } from './grow.js';
-import { FLAG } from './stage.js';
+import { FFA, HILL } from './stage.js';
 import { buildKid, loadKids, youngOf } from './kid.js';
 
 const V3 = THREE.Vector3, PI = Math.PI;
@@ -196,7 +196,7 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
         e.aimYaw = wrap(e.aimYaw + wrap(yaw - e.aimYaw) * f); e.aimPitch += (pitch - e.aimPitch) * f;
         if (kid) {
           const lad = a.climb ? ladderAt(e.pos) : null; how.x = e.pos.x; how.y = e.pos.y; how.z = e.pos.z; how.yaw = lad ? Math.atan2(lad.nx, lad.nz) : e.aimYaw; how.pitch = e.aimPitch; how.sp = a.down ? 0 : sp; how.back = sp > 0.35 && Math.abs(wrap(Math.atan2(-e.vel.x, -e.vel.z) - e.aimYaw)) > 1.85; how.crouch = e.crouch += (a.crouch - e.crouch) * (1 - Math.exp(-9 * dt)); how.down = a.down; how.climb = !!lad; how.rider = a.seat ? a.rider : null; how.t = a.clock;
-          kid.hold(a.bare ? 'none' : a.weapon, (w) => { try { return weaponModel?.(w); } catch { return null; } }); kid.pose(dt, how); kid.head(va); tagAt(a, va.x, a.hide || a.rider?.cab ? e.pos.y + 2.35 : va.y + 0.2, va.z, camera); if (a.self || (a.mate && (a.hide || a.rider?.driver))) a.tag.s.visible = false; continue;
+          kid.hold(a.bare ? 'none' : a.weapon, (w) => { try { return weaponModel?.(w); } catch { return null; } }); kid.pose(dt, how); if (HILL) tumble(a, kid.root, a.down || a.seat ? 0 : sp, dt); kid.head(va); tagAt(a, va.x, a.hide || a.rider?.cab ? e.pos.y + 2.35 : va.y + 0.2, va.z, camera); if (a.self || (a.mate && (a.hide || a.rider?.driver))) a.tag.s.visible = false; continue;
         }
         const want = a.axe || a.move || a.fireT < 1.2 || a.ads ? 1 : sp > 5.2 ? 0 : 0.85;
         e.aim += (want - e.aim) * (1 - Math.exp(-(want > e.aim ? 12 : 6) * dt)); e.crouch += (a.crouch - e.crouch) * (1 - Math.exp(-9 * dt)); e.kick *= Math.exp(-16 * dt);
@@ -231,10 +231,16 @@ export async function createAvatars({ scene, world, quality, weaponModel, onProg
     e.turn = a.turn; e.shift = a.shift;
     return pose[6];
   }
+  /** Whoever is knocked away rolls head over heels through the air, and always finishes the turn. */
+  const spin = new THREE.Quaternion(), side = new THREE.Vector3(1, 0, 0);
+  function tumble(a, root, sp, dt) {
+    if (!a.flip && sp < 8.5) return; if (a.down) { a.flip = 0; return; } a.flip = (a.flip || 0) + dt * 11; if (a.flip > Math.PI * 2) { if (sp > 8.5) a.flip -= Math.PI * 2; else { a.flip = 0; return; } }
+    spin.setFromAxisAngle(side, a.flip); root.quaternion.multiply(spin); va.set(0, -0.9, 0).applyQuaternion(root.quaternion); root.position.x += va.x; root.position.y += 0.9 + va.y; root.position.z += va.z; root.updateMatrixWorld(true);
+  }
   function tagAt(a, x, y, z, camera) {
     const s = a.tag.s; s.visible = true; s.position.set(x, y, z);
     const d = camera ? camera.getWorldPosition(va).distanceTo(s.position) : 8, k = clamp(d * 0.075, 0.28, 3); // about the same size on screen
-    s.scale.set(k * 2.4, k * 0.45, 1); s.material.opacity = d < 1.2 || (FLAG && d > 26) ? 0 : 1; // hide and seek: no names in the distance
+    s.scale.set(k * 2.4, k * 0.45, 1); s.material.opacity = d < 1.2 || (FFA && d > 26) ? 0 : 1; // hide and seek: no names in the distance
   }
   return api;
 }

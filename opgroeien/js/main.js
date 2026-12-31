@@ -2,7 +2,8 @@
 import { createParty } from './party.js';
 import { grow, setAge, stepGrow, NEW } from './grow.js';
 import * as THREE from 'three';
-import { FLAG, STAGE, stageOf, travel, trip } from './stage.js';
+import { BACK, GOAL, LIMIT, createHillView } from './hill.js';
+import { FFA, FLAG, HILL, STAGE, stageOf, travel, trip } from './stage.js';
 import { AT, HIDE, REVEAL, WHY, botColor, createFlagView, startSpots } from './flags.js';
 import { myFace } from './face.js';
 import { createFaceMaker } from './facemaker.js';
@@ -124,7 +125,7 @@ async function boot() {
   const avatars = await createAvatars({ scene, world, quality, weaponModel });
   part.avatars = 1;
   const effects = createEffects({ scene, camera, quality });
-  const party = createParty({ scene, world }), banners = FLAG ? createFlagView({ scene }) : null;
+  const party = createParty({ scene, world }), banners = FLAG ? createFlagView({ scene }) : null, hillView = HILL ? createHillView({ scene, world }) : null;
   const net = createNet(), traps = createTraps({ scene, world, effects, audio });
   const crumbs = new THREE.Vector3(), crumble = (x, y, z) => { if (state.mode === 'menu') return; effects.impact(crumbs.set(x, y, z), crumbDir, 'concrete'); }, crumbDir = new THREE.Vector3(0, -1, 0);
   const airdrop = createAirdrop({
@@ -406,8 +407,15 @@ async function boot() {
     hud.feed(`${DEATHS[type] || 'Zombie'}${type === 'boss' ? '' : type === 'deceiver' ? ' unmasked' : headshot ? ', headshot' : ''}`, points);
   }
 
+  /** On the hill a blow hurts less and throws further: hard from close by, a shove from afar. x, z: where it came from. */
+  const BACK_SOON = "You're back in a few seconds";
+  function knock(damage, x, z) {
+    if (ridden || isStuck()) return; let dx = player.pos.x - x, dz = player.pos.z - z; const d = Math.hypot(dx, dz); if (d < 0.15) { dx = Math.sin(player.yaw); dz = Math.cos(player.yaw); } // from right under the feet: backwards
+    const k = d < 4.5 ? Math.min(15, 7 + damage * 0.12) : Math.min(11, 2 + damage * 0.15); player.push(dx, dz, k, k > 3 ? 2.6 + k * 0.28 : 0); if (k > 6) audio.whizz();
+  }
   function bitten(damage, x, z) {
     if (state.mode !== 'playing' || !player.alive || state.time < state.shieldUntil) return false;
+    if (HILL) { knock(damage, x, z); damage *= 0.22; }
     const died = player.takeDamage(damage);
     state.healing = -1; hud.healProgress(null);
     audio.hurt();
@@ -454,12 +462,12 @@ async function boot() {
   /** Another player shot, struck or blew up this one. */
   function shotByPlayer(damage, x, z, id, name) {
     if (!bitten(damage, x, z)) return;
-    hud.banner(`Taken out by ${name}`, FLAG ? (state.life === 'down' ? "You'll come back once at your flag" : "You're spectating until the next round") : state.life === 'down' ? 'Your extra life brings you back somewhere else' : !matesStanding() ? '' : session.inWave ? "You're back in on your next birthday" : "You'll be right back");
+    hud.banner(`Taken out by ${HILL ? theirName({ id }) : name}`, HILL ? BACK_SOON : FLAG ? (state.life === 'down' ? "You'll come back once at your flag" : "You're spectating until the next round") : state.life === 'down' ? 'Your extra life brings you back somewhere else' : !matesStanding() ? '' : session.inWave ? "You're back in on your next birthday" : "You'll be right back");
     session.slain(id);
   }
   /** The own switch for friendly fire; it can be used at any moment. */
   function toggleFriendly() {
-    if (!coop() || FLAG) return; if (grow.young) { hud.feed("You can only hurt each other once you're 18", 0); return; } state.ff = !state.ff; store.set('ff', state.ff ? 1 : 0); audio.dry(); hud.setFriendly(state.ff);
+    if (!coop() || FFA) return; if (grow.young) { hud.feed("You can only hurt each other once you're 18", 0); return; } state.ff = !state.ff; store.set('ff', state.ff ? 1 : 0); audio.dry(); hud.setFriendly(state.ff);
     hud.feed(state.ff ? 'Friendly fire is on' : 'Friendly fire is off', 0);
   }
   hud.onFriendly(toggleFriendly);
@@ -498,6 +506,7 @@ async function boot() {
     state.life = state.lives > 0 ? 'down' : 'out'; state.waits = false; state.deathTimer = 0;
     closeLocker();
     hud.setAds(0); hud.setPrompt(null);
+    if (HILL) { state.lives = 1; state.life = 'down'; hud.banner('You got hit', BACK_SOON); return; }
     if (FLAG) { if (state.life === 'down') hud.banner('You got hit', "You'll come back once at your flag"); else hud.banner("You're out", "You're spectating until the next round"); return; }
     if (state.life === 'down') hud.banner("You're down", 'Your extra life brings you back somewhere else');
     else if (coop() && matesStanding()) hud.banner('You were taken out', session.inWave ? "You're back in on your next birthday" : "You'll be right back");
@@ -587,7 +596,7 @@ async function boot() {
     return n.label;
   }
   function useNearest(n) {
-    if (!n || (FLAG && isStuck())) return;
+    if (!n || (FFA && isStuck())) return;
     if (n.type === 'item') {
       if (n.ref.kind === 'medkit' && state.medkits >= MAX_MEDKITS) hud.feed('You already carry 3 medkits', 0);
       else if (n.ref.kind === 'life' && state.lives >= MAX_LIVES) hud.feed('You already have 3 extra lives', 0);
@@ -668,8 +677,8 @@ async function boot() {
 
   // ---- flow ----
   function newGame() {
-    if (FLAG && coop() && session.isHost && !net.peers().length) { netNote = 'Flag Heist needs one more player.'; return; }
-    if (session.isHost && session.phase !== PHASE.play && !session.begin(STAGE.from - 1)) return;
+    if (FFA && coop() && session.isHost && !net.peers().length) { netNote = `${STAGE.name} needs one more player.`; return; }
+    if (session.isHost && session.phase !== PHASE.play && !session.begin(HILL ? 4 : STAGE.from - 1)) return;
     enterGame();
   }
   // Who is beaten does not start all over: every birthday is kept, with everything carried at that moment.
@@ -693,23 +702,24 @@ async function boot() {
   /** Puts this player in the running game: also used by late joiners. */
   function enterGame(came = null) {
     maker.close();
-    setAge(FLAG ? STAGE.from : Math.max(1, session.wave + (session.inWave ? 0 : 1)), true);
-    const late = !FLAG && session.wave >= STAGE.from, waits = FLAG ? session.flag.stage !== 'hide' : late && session.inWave && !came; // a running wave is not joined: watch until it is over
+    setAge(FFA ? STAGE.from : Math.max(1, session.wave + (session.inWave ? 0 : 1)), true);
+    const late = !FFA && session.wave >= STAGE.from, waits = HILL ? false : FLAG ? session.flag.stage !== 'hide' : late && session.inWave && !came; // a running wave is not joined: watch until it is over
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
       lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
-    if (FLAG) flagStart();
+    if (FLAG) flagStart(); if (HILL) hillStart();
     if (waits) player.alive = false;
     local.g = session.g; shotsSeen.clear(); swingsSeen.clear(); watching = null; specOn = false;
     if (weapon.object) weapon.object.visible = !waits;
     hud.hideOverlays(); hud.healProgress(null); hud.spectate(null); hud.setAds(0); hud.setPrompt(null);
     if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills); came.again ? hud.banner(`Age ${session.wave + (session.inWave ? 0 : 1)} again`, 'Another chance, with everything you had back then') : hud.banner(STAGE.name, `Now age ${session.wave + (session.inWave ? 0 : 1)}`); }
-    else if (FLAG) { equip(STAGE.kit.map(id => ({ id })), 1, 2); weapon.select(1); }
+    else if (FFA) { equip(STAGE.kit.map(id => ({ id })), 1, 2); weapon.select(HILL ? 2 : 1); }
     else if (STAGE.kit.length) equip(STAGE.kit.map(id => ({ id })), 2, 2); // who starts here gets what the others found on the way
-    if (FLAG) { if (waits) hud.banner('A round is already in progress', "You'll join when the next one starts"); else hud.banner('Hide your flag', coop() ? 'Nobody can see you right now' : 'Then find the three practice flags'); }
+    if (HILL) hud.banner('King of the Hill', session.hill.stage === 'fight' ? "You're in, follow the arrow to the hill" : coop() ? 'First to 60 points wins' : 'Hold the circle, keep the zombies out');
+    else if (FLAG) { if (waits) hud.banner('A round is already in progress', "You'll join when the next one starts"); else hud.banner('Hide your flag', coop() ? 'Nobody can see you right now' : 'Then find the three practice flags'); }
     else if (came) { /* said above */ }
     else if (session.wave < STAGE.from) hud.banner('Get ready', coop() ? 'Stick together' : 'They heard you');
     else if (waits) hud.banner(`The others are ${session.wave}`, "You'll join on their next birthday");
@@ -750,7 +760,7 @@ async function boot() {
     audio.ambience(false); hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
     if (weapon.object) weapon.object.visible = true;
     leaveCar(); player.reset(); weapon.reset();
-    hud.showMenu(FLAG ? 0 : state.best, FLAG ? 0 : kept?.age);
+    hud.showMenu(FFA ? 0 : state.best, FFA ? 0 : kept?.age);
     netNote = message || '';
   }
 
@@ -761,7 +771,7 @@ async function boot() {
     audio.gameOver(); audio.ambience(false);
     hud.spectate(null); hud.setPrompt(null); hud.healProgress(null);
     const ranks = session.ranking(), own = coop() ? ranks.find(r => r.me)?.points || 0 : session.score;
-    if (own > state.best && !FLAG) { state.best = own; store.set('best', state.best); }
+    if (own > state.best && !FFA) { state.best = own; store.set('best', state.best); }
     hud.showGameOver({
       score: own, total: session.score, ranks: coop() && ranks.length > 1 ? ranks : null, wave: session.wave, kills: state.kills, best: state.best, accuracy: state.shots ? state.hits / state.shots : 0,
       again: keptHere() && (!coop() || kept.code === net.code) ? kept.age : 0,
@@ -811,7 +821,7 @@ async function boot() {
   net.onStatus(st => {
     if (wasJoined && st !== 'joined') { // Dropped, or left by choice. The session simply goes on without the others.
       wasJoined = false; avatars.reset(); shotsSeen.clear(); swingsSeen.clear();
-      if (!leaving && state.mode === 'playing') { if (state.life === 'out') { session.stop(); toMenu('The connection was lost.'); } else if (FLAG) { session.stop(); toMenu('The connection was lost.'); } else hud.banner('Connection lost', "You're playing on solo"); }
+      if (!leaving && state.mode === 'playing') { if (state.life === 'out') { session.stop(); toMenu('The connection was lost.'); } else if (FFA) { session.stop(); toMenu('The connection was lost.'); } else hud.banner('Connection lost', "You're playing on solo"); }
     } else if (st === 'joined') wasJoined = true;
   });
   net.onPeerLeft(id => { avatars.remove(id); shotsSeen.delete(id); swingsSeen.delete(id); });
@@ -885,7 +895,7 @@ async function boot() {
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') { airdrop.update(dt, t, session.drop, session.hadDrop()); packdrop.update(dt, t, session.pack, false); mount.heat = Math.max(0, mount.heat - dt * MOUNTS.turret.cool); if (mount.heat < 0.3) mount.hot = false; }
-    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t);
+    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t); if (HILL) showHill(t);
     if (state.mode === 'playing') { stepScare(dt); stepDread(dt); } else endScare();
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
@@ -967,7 +977,7 @@ async function boot() {
   }
   /** The arrow to the airdrop, or to a car nobody has touched yet. */
   function mark() {
-    if (FLAG) { markFlag(); return; }
+    if (FLAG) { markFlag(); return; } if (HILL) { markHill(); return; }
     let q = null, bd = 1e9; const see = (x, z) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; q = { x, z }; } };
     for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if (!q) { hud.setMark(null); return; }
     const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
@@ -1015,7 +1025,7 @@ async function boot() {
       }
     }
     const healing = state.healing >= 0;
-    const held = FLAG && isStuck(); cmd.x = live && !held ? input.move.x : 0; cmd.y = live && !held ? input.move.y : 0;
+    const held = FFA && isStuck(); cmd.x = live && !held ? input.move.x : 0; cmd.y = live && !held ? input.move.y : 0;
     cmd.jump = live && jump && !held; if (held && !ridden) player.velocity.x = player.velocity.z = 0; cmd.crouch = live && !!input.crouch;
     cmd.ads = live && !gun && !!input.ads && !weapon.def.melee && !weapon.attacking && !weapon.reloading && !weapon.swapping && !healing;
     cmd.factor = weapon.def.moveFactor || 1;
@@ -1060,7 +1070,7 @@ async function boot() {
       const u = session.pack, crate = u && u.t >= DROP.land && Math.hypot(u.x - player.pos.x, u.z - player.pos.z) < 2.6 && Math.abs(player.pos.y + 0.6 - packdrop.pos.y) < 2 ? packTarget : by ? dropTarget : null;
       if (crate && !ridden && (!target || target.type !== 'item')) target = crate; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
       if (ridden) { target = ridden.car.seats[0] ? outTarget : wheelTarget; wheelTarget.ref = ridden.car; }
-      if (FLAG) target = flagTarget(target);
+      if (FLAG) target = flagTarget(target); if (HILL && target && (target.type === 'locker' || (target.type === 'item' && target.ref.kind === 'life'))) target = null;
       if (state.opening >= 0) {
         if (!crate || crate !== state.opens) { state.opening = -1; hud.healProgress(null); }
         else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); if (crate === packTarget) session.openPack(); else session.openDrop(); }
@@ -1114,18 +1124,18 @@ async function boot() {
   }
   /** Reacts to what the rules (or the host) decided this step. */
   function followSession(dt) {
-    if (session.phase === PHASE.play && session.g === local.g) { const age = FLAG ? STAGE.from : Math.max(1, session.wave + (session.inWave ? 0 : 1)); if (age !== grow.age) setAge(age, Math.abs(age - grow.age) > 1); }
+    if (session.phase === PHASE.play && session.g === local.g) { const age = FFA ? STAGE.from : Math.max(1, session.wave + (session.inWave ? 0 : 1)); if (age !== grow.age) setAge(age, Math.abs(age - grow.age) > 1); }
     world.alarm = session.inWave && (isBossWave(session.wave) || state.time - (state.waveAt || -99) < 14);
     if (session.phase === PHASE.over && local.g === session.g) { if ((state.deathTimer += dt) > 1.6) finish(); return; }
     if (session.phase !== PHASE.play || session.g !== local.g) { // The host started over without us, or stopped.
-      if (session.phase === PHASE.play) { const t = journey, k = !FLAG && !t && kept && kept.code === net.code && kept.age === session.wave + 1 && !session.inWave && kept.age > STAGE.from ? { ...kept, again: true } : null; journey = null; enterGame(t || k); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('The game has stopped');
+      if (session.phase === PHASE.play) { const t = journey, k = !FFA && !t && kept && kept.code === net.code && kept.age === session.wave + 1 && !session.inWave && kept.age > STAGE.from ? { ...kept, again: true } : null; journey = null; enterGame(t || k); if (t) pause(); } else if (coop() && session.lag < 1) toMenu('The game has stopped');
       return;
     }
-    if (FLAG) { followFlags(dt); return; }
+    if (FLAG) { followFlags(dt); return; } if (HILL) { followHill(dt); return; }
     const newWave = session.wave !== state.seenWave && session.inWave, over = state.seenIn && !session.inWave;
     if (newWave) {
       audio.wave();
-      if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' en '), B.includes(2) || B.includes(3) ? 'Keep moving, his rockets land where you walk' : 'Jump over his shockwave, sidestep when he charges'); }
+      if (isBossWave(session.wave)) { const B = bossKinds(session.wave); hud.banner(B.map(bossName).join(' & '), B.includes(2) || B.includes(3) ? 'Keep moving, his rockets land where you walk' : 'Jump over his shockwave, sidestep when he charges'); }
       else hud.banner(`Age ${session.wave}`, session.wave === 1 ? "Don't trust anyone calling for help" : session.wave === 2 ? 'Look behind you now and then' : `${session.total} zombies`);
       state.seenWave = session.wave; state.waveAt = state.time; keep();
     } else if (over) { birthday(session.wave + 1); const S = stageOf(session.wave + 1); if (S !== STAGE && !leavingFor) { leavingFor = S; leaveAt = 7.5; ferry = { first: session.isHost, seat: net.seat, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score }; } }
@@ -1195,7 +1205,7 @@ async function boot() {
       if (q) { q.at = f.at; q.why = f.why; q.seen = f.seen; } else was.set(f.id, { at: f.at, why: f.why, seen: f.seen });
     }
   }
-  let stuckTill = 0; const isStuck = () => player.alive && (state.time < stuckTill || (session.flag.of(myself())?.held || 0) > 0);
+  let stuckTill = 0; const isStuck = () => player.alive && (state.time < stuckTill || (session.game.of(myself())?.held || 0) > 0);
   /** The third trap: a flag that looks like the own one. */
   function putFake() {
     const mine = session.flag.of(myself()); if (!player.alive || ridden || player.ladder || !player.grounded || !mine || mine.why || session.flag.stage === 'end') return;
@@ -1245,6 +1255,55 @@ async function boot() {
     for (const f of F.list) { const me = f.id === myself(); team.push({ name: me ? local.name : flagName(f), me, points: F.wins.get(f.id) || 0, color: flagColor(f), health: f.why || f.dead ? 0 : 100, alive: !f.why, down: !!f.why, ff: f.at > AT.home }); }
     team.sort((a, b) => (a.down ? 1 : 0) - (b.down ? 1 : 0) || b.points - a.points); hud.setTeam(coop() ? team : []); hud.setFriendly(null);
     if (session.lag > 4) hud.spectate('Connection to the host is unstable'); else if (state.life !== 'out') hud.spectate(null);
+  }
+
+  // ---- the third game: hold the hill (rules in hill.js) ----
+  const hillAt = new THREE.Vector3(), hillArgs = {}, theirName = f => { if (f.id === myself()) return 'You'; const n = session.mates.find(m => m.id === f.id)?.name; if (n && n !== 'Player') return (f.name = n); return f.name ||= `Player ${net.seatIndex(f.id) + 1}`; }, theirColor = f => (f.id === myself() ? (coop() ? net.color : '#ffb347') : session.mates.find(m => m.id === f.id)?.color || '#d9dde2');
+  let hillNo = 0, hillHeld = '', hillStage = '', hillTick = -1; const nearHill = (x, z) => { const h = session.hill.hill, d = Math.hypot(x - h.x, z - h.z); return d > 24 && d < 58; };
+  function hillStart() {
+    hillNo = session.hill.n; hillHeld = ''; hillStage = ''; hillTick = -1; const h = session.hill.hill, spots = startSpots(zombies.nav, session.g, 9, nearHill), [x, z] = spots[coop() ? net.seat : 0] || spots[0] || [world.playerStart.pos.x, world.playerStart.pos.z];
+    player.respawn(tmp.set(x, world.heightAt(x, z), z), Math.atan2(x - h.x, z - h.z));
+  }
+  /** Back in the game within reach of the hill, away from everybody else. */
+  function backNearHill() {
+    const h = session.hill.hill, foes = [...session.mates.filter(m => m.playing && m.alive).map(m => ({ x: m.x, y: m.y, z: m.z })), ...zombies.list.filter(z => z.alive).map(z => z.pos)]; let best = null, top = -1e9;
+    for (const [x, z] of startSpots(zombies.nav, Math.random() * 1e9 | 0, 24, nearHill)) { const y = world.heightAt(x, z); let near = 45, seen = 0; for (const q of foes) { const d = Math.hypot(q.x - x, q.z - z); near = Math.min(near, d); if (d < 45 && world.lineOfSight(end.set(x, y + 1.5, z), chest.set(q.x, q.y + 1.5, q.z))) seen = 1; } const score = near - seen * 18 + Math.min(20, Math.hypot(player.pos.x - x, player.pos.z - z)) * 0.6 + Math.random() * 8; if (score > top) { top = score; best = { x, y, z }; } }
+    if (best) player.respawn(tmp.set(best.x, best.y, best.z), Math.atan2(best.x - h.x, best.z - h.z)); else player.respawn(world.playerStart.pos, world.playerStart.yaw); input.reset();
+    state.life = 'alive'; state.lives = 1; state.shieldUntil = state.time + 2.5; state.medkits = Math.max(1, state.medkits); state.traps = state.traps.map((n, i) => Math.max(n, FIRST_TRAPS[i] - 1)); weapon.addAmmo('all'); if (weapon.object) weapon.object.visible = true;
+    hud.spectate(null); audio.heal(); hud.banner("You're back", 'Take the hill');
+  }
+  function followHill(dt) {
+    const F = session.hill, me = myself(), mine = F.holder === me, t = Math.max(0, F.t); world.alarm = false;
+    if (F.stage !== hillStage) {
+      if (F.stage === 'fight' && hillStage) { hud.banner('Go!', 'Get to the hill and hold it on your own'); audio.wave(); }
+      if (F.stage === 'end' && hillStage) { const won = F.winner && F.winner === me, w = F.of(F.winner); hud.banner(won ? 'You win!' : w ? `${theirName(w)} wins!` : coop() ? "It's a tie" : "Time's up", won ? 'King of the Hill' : ''); audio.party(); const p = won ? player.pos : session.mates.find(m => m.id === F.winner); if (p) party.start(chest.set(p.x, p.y ?? 0, p.z)); }
+      hillStage = F.stage; hillTick = -1; hillNo = F.n; hillHeld = F.holder;
+    }
+    if (F.stage === 'fight') {
+      if (F.n !== hillNo) { hillNo = F.n; hud.banner('The hill has moved', 'Follow the arrow'); audio.wave(); }
+      if (F.holder !== hillHeld) { if (mine) { audio.pickup('life'); hud.feed('You hold the hill', 0); } else if (F.holder) hud.feed(`${theirName(F.of(F.holder) || { id: F.holder })} took the hill`, 0); hillHeld = F.holder; }
+    }
+    const left = F.stage === 'ready' ? t : F.stage === 'fight' ? F.move : 9; if (left < 3.05 && Math.ceil(left) !== hillTick && left > 0 && !F.waiting) { hillTick = Math.ceil(left); audio.dry(); } else if (left > 3.5) hillTick = -1;
+    if (state.life !== 'alive') { state.deathTimer += dt; if (state.deathTimer > BACK) backNearHill(); }
+    const pts = Math.floor(F.of(me)?.pts || 0), on = F.inside(player.pos) && player.alive, unit = `of ${GOAL} points`;
+    if (F.waiting) hud.setFlags('Waiting for a player', 'Goes on when someone joins', pts, false, unit);
+    else if (F.stage === 'ready') hud.setFlags(`Starts in ${Math.ceil(t)}`, 'Find the hill and get ready', pts, t < 4, unit);
+    else if (F.stage === 'end') hud.setFlags(F.winner === me ? 'You win!' : F.winner ? `${theirName(F.of(F.winner) || { id: F.winner })} wins!` : coop() ? "It's a tie" : "Time's up", `New round in ${Math.ceil(t)}`, pts, false, unit);
+    else hud.setFlags(mine ? 'You hold the hill' : F.busy ? (coop() ? 'Contested!' : 'Clear the zombies') : on && ridden ? 'Get off to score' : F.holder ? `${theirName(F.of(F.holder) || { id: F.holder })} holds it` : 'Take the hill', F.t > LIMIT ? 'Overtime, take the lead' : LIMIT - F.t < 30 ? `Time left ${clockText(Math.ceil(LIMIT - F.t))}` : `Hill moves in ${clockText(Math.ceil(F.move))}`, pts, F.busy || (!!F.holder && !mine), unit);
+    hud.setBosses([]);
+  }
+  function markHill() {
+    const F = session.hill; if (F.stage === 'end' || F.inside(player.pos)) { hud.setMark(null); return; } const x = F.hill.x - player.pos.x, z = F.hill.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
+  }
+  function showHill(t) {
+    const F = session.hill; if (state.mode === 'menu' || !session.g || F.stage === 'end') { hillView.update(t, null); return; } const h = F.of(F.holder), own = F.holder === myself(); hillArgs.color = h ? theirColor(h) : '#ffffff'; hillArgs.busy = F.busy; hillArgs.own = own; hillArgs.head = null; hillArgs.near = F.inside(player.pos);
+    if (h && !own) { const m = session.mates.find(q => q.id === h.id); if (m) hillArgs.head = hillAt.set(m.x, m.y + (m.crouch ? 1.62 : 1.8) * grow.s, m.z); } hillView.update(t, F.hill, hillArgs);
+  }
+  function showHillStatus() {
+    const F = session.hill; hud.setLoot(nearLoot(), player.yaw);
+    for (const f of F.list) { const me = f.id === myself(), m = me ? null : session.mates.find(q => q.id === f.id), alive = me ? player.alive : !!m?.alive; team.push({ name: me ? local.name : theirName(f), me, points: Math.floor(f.pts), color: theirColor(f), health: me ? player.health : m?.health || 0, alive, down: !alive, ff: f.id === F.holder }); }
+    team.sort((a, b) => b.points - a.points || (a.name < b.name ? -1 : 1)); hud.setTeam(coop() ? team : []); hud.setFriendly(null);
+    if (session.lag > 4) hud.spectate('Connection to the host is unstable'); else hud.spectate(null);
   }
 
   const specAt = new THREE.Vector3(); let specOn = false;
@@ -1350,7 +1409,7 @@ async function boot() {
   function showStatus() {
     hud.setMedkits(state.medkits); hud.setTraps(state.traps); hud.setLoot(nearLoot(), player.yaw); hud.setLives(state.lives);
     hud.setSlots(weapon.slots.map(id => id ? { id, name: weapon.defs[id].name, active: id === weapon.current } : { id: null, name: '', active: false }));
-    team.length = 0; if (FLAG) { showFlagStatus(); return; }
+    team.length = 0; if (FLAG) { showFlagStatus(); return; } if (HILL) { showHillStatus(); return; }
     if (coop() && session.mates.some(m => m.playing)) for (const r of session.ranking()) { // everybody here, most points first
       const m = r.me ? null : session.mates.find(q => q.id === r.id && q.playing);
       if (r.me) team.push({ name: r.name, me: true, points: r.points, color: '#ffffff', health: player.health, alive: player.alive, down: !player.alive, wait: state.waits, ff: state.ff });
@@ -1425,7 +1484,7 @@ async function boot() {
   let last = performance.now(), idle = 0;
   step(0.016); render();
   input.setEnabled(false);
-  hud.showMenu(FLAG ? 0 : state.best, FLAG ? 0 : kept?.age);
+  hud.showMenu(FFA ? 0 : state.best, FFA ? 0 : kept?.age);
   net.init().catch(() => {}).then(arrive); // Never holds up solo play.
 
   function frame(now) {
@@ -1459,7 +1518,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = { grow, setAge, birthday,
-    get flags() { return session.flag; }, banners, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    get flags() { return session.flag; }, banners, get hill() { return session.hill; }, hillView, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

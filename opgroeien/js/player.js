@@ -15,7 +15,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide 
     pos: new THREE.Vector3(), velocity: new THREE.Vector3(), eye: new THREE.Vector3(),
     yaw: 0, pitch: 0, health: 100, alive: true, grounded: true, crouch: 0, sprint: false, speed01: 0,
     surface: 'dirt', sinceHit: 99, hurt: 0, ladder: null, // the ladder this player hangs on
-    reset, respawn, update, applyCamera, takeDamage, heal, sit,
+    reset, respawn, update, applyCamera, takeDamage, push, heal, sit,
   };
   let eyeH = STAND, smoothY = 0, dip = 0, dipV = 0, bob = 0, bobAmp = 0, stepAcc = 0, roll = 0, shake = 0, deathT = 0, coyote = 0;
   let rung = 0, ladderWait = 0, ladderSign = 1, latched = false, moveT = -1, moveFor = 0.3, moveTo = null; // climbing
@@ -27,7 +27,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide 
   function respawn(at, yaw = 0) {
     p.pos.copy(at);
     p.pos.y = Math.max(at.y, world.heightAt(at.x, at.z));
-    p.velocity.set(0, 0, 0);
+    p.velocity.set(0, 0, 0); flung = 0;
     p.yaw = yaw; p.pitch = 0;
     p.health = 100; p.alive = true; p.grounded = true; p.crouch = 0; p.sinceHit = 99; p.hurt = 0; p.speed01 = 0; p.sprint = false;
     p.ladder = null; ride = null; moveT = -1; moveTo = null; ladderWait = 0;
@@ -35,11 +35,18 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide 
     applyCamera(0);
   }
 
+  /** Knocked away: flies in a bow and slides on for a moment. dx, dz: which way (any length), speed and lift in metres a second. */
+  let flung = 0;
+  function push(dx, dz, speed, lift) {
+    if (!p.alive) return; if (p.ladder) release(0.5); ride = null; moveT = -1; const l = Math.hypot(dx, dz) || 1, v = p.velocity; v.x += dx / l * speed; v.z += dz / l * speed; const h = Math.hypot(v.x, v.z); if (h > 17) { v.x *= 17 / h; v.z *= 17 / h; }
+    if (lift > 0) { v.y = Math.min(p.grounded ? 8 : 5, Math.max(v.y, 0) * 0.5 + lift); p.grounded = false; coyote = 0; } flung = Math.max(flung, Math.min(0.9, speed * 0.09)); shake = Math.min(1, shake + speed / 14);
+  }
+
   function takeDamage(amount) {
     if (!p.alive) return false;
     p.health = Math.max(0, p.health - amount);
     p.sinceHit = 0; shake = Math.min(1, shake + amount / 25);
-    if (p.health <= 0) { p.alive = false; p.velocity.set(0, 0, 0); return true; }
+    if (p.health <= 0) { p.alive = false; if (!(flung > 0)) p.velocity.set(0, 0, 0); return true; }
     return false;
   }
 
@@ -64,7 +71,8 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide 
     if (!p.alive) {
       deathT += dt; p.ladder = null; ride = null; moveT = -1;
       const f = world.collide(from.copy(p.pos), RADIUS, 1.2).floorY; // whoever falls on a ladder drops to the ground
-      if (p.pos.y > f + 0.01) { p.velocity.y -= GRAVITY * dt; p.pos.y = Math.max(f, p.pos.y + p.velocity.y * dt); }
+      if (flung > 0) { const v = p.velocity, n = Math.max(1, Math.ceil(Math.hypot(v.x, v.z) * dt / 0.2)); for (let i = 0; i < n; i++) { p.pos.x += v.x * dt / n; p.pos.z += v.z * dt / n; world.collide(p.pos, RADIUS, 1.2); } p.pos.y += v.y * dt; v.y -= GRAVITY * dt; const g = world.collide(from.copy(p.pos), RADIUS, 1.2).floorY; if (p.pos.y < g) { p.pos.y = g; v.y = 0; } if (p.pos.y < g + 0.02) { flung -= dt; v.x *= Math.exp(-4 * dt); v.z *= Math.exp(-4 * dt); } if (flung <= 0) v.set(0, 0, 0); } // the last blow throws as well
+      else if (p.pos.y > f + 0.01) { p.velocity.y -= GRAVITY * dt; p.pos.y = Math.max(f, p.pos.y + p.velocity.y * dt); }
       applyCamera(dt); return;
     }
     ladderWait -= dt; rideWait -= dt;
@@ -84,7 +92,7 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide 
       const a = r.pts[0], dx = p.pos.x - a.x, dz = p.pos.z - a.z, f = dx * r.dx + dz * r.dz; if (Math.abs(p.pos.y - a.y) > 0.5 || f < -0.35 || f > 0.8 || Math.abs(dx * r.dz - dz * r.dx) > 0.5 || (wish.x * r.dx + wish.z * r.dz) < 0.4 * max * len) continue;
       ride = r; rideS = Math.max(0, f); rideV = 1.2; onSlide?.(true); slideDown(dt, cmd); return;
     }
-    const k = p.grounded ? (len > 0.01 ? 11 : 14) : 2.2;
+    if (p.grounded) flung -= dt; const k = flung > 0 ? (p.grounded ? 3.2 : 0.35) : p.grounded ? (len > 0.01 ? 11 : 14) : 2.2;
     p.velocity.x = damp(p.velocity.x, wish.x, k, dt);
     p.velocity.z = damp(p.velocity.z, wish.z, k, dt);
 
@@ -99,7 +107,8 @@ export function createPlayer({ camera, world, onStep, onLand, onLadder, onSlide 
     }
     if (p.grounded && world.carry) p.yaw += world.carry(p.pos, dt); // roundabout
     const px = p.pos.x, pz = p.pos.z;
-    p.pos.x += p.velocity.x * dt; p.pos.z += p.velocity.z * dt; p.pos.y += p.velocity.y * dt;
+    { const go = Math.hypot(p.velocity.x, p.velocity.z) * dt, n = Math.ceil(go / 0.2), tall = (p.crouch > 0.5 ? 1.25 : 1.8) * grow.s, t = dt / Math.max(1, n); for (let i = 1; i < n && flung > 0; i++) { p.pos.x += p.velocity.x * t; p.pos.z += p.velocity.z * t; world.collide(p.pos, RADIUS, tall); } // in small steps, so that nobody flies through a wall
+      const last = flung > 0 ? t : dt; p.pos.x += p.velocity.x * last; p.pos.z += p.velocity.z * last; p.pos.y += p.velocity.y * dt; }
     const hit = world.collide(p.pos, RADIUS, (p.crouch > 0.5 ? 1.25 : 1.8) * grow.s);
     p.surface = hit.surface || 'dirt';
     const gap = p.pos.y - hit.floorY;

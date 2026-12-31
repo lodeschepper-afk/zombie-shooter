@@ -308,7 +308,13 @@ output{width:2em;text-align:right;font-variant-numeric:tabular-nums}
 @media(orientation:portrait) and (max-width:700px){#stolen{top:calc(118px + var(--t))!important;white-space:normal;width:min(330px,88vw)}#stolen.calm{width:auto;white-space:nowrap}}
 
 /* the fake flag among the traps */
-body:not(.flags) :is(#fakeN,#tFake,.fk){display:none!important}.touch #carry #fakeN{display:none}
+body:not(.flags) :is(#fakeN,#tFake,.fk){display:none!important}.hill :is(#fakeN,#tFake,.fk,#lifeN){display:none!important}.touch #carry #fakeN{display:none}
 #tFake{left:calc(210px + var(--l));bottom:calc(180px + var(--b))}@media(orientation:portrait) and (max-width:700px){#tFake{left:calc(122px + var(--l));bottom:calc(266px + var(--b))}}
 body:has(#stolen.on:not(.calm)) #banner{top:calc(190px + var(--t))}.touch:has(#stolen.on:not(.calm)) #banner{top:calc(136px + var(--t))}
 @media(orientation:landscape){.touch #stolen span{display:none}.touch #stolen b{font-size:27px}.touch #stolen{padding:6px 14px 7px}}
+
+/* three games to choose from */
+#modes a{padding:10px 11px;align-content:start}#modes a b{font-size:21px}@media(max-width:430px){#modes a{padding:9px 8px}#modes a b{font-size:19px}#modes a span{font-size:13px}}
+.hill #team .ff>span::after{display:none}.hill #team .ff>span{color:#ffc531}
+@media(orientation:portrait) and (max-width:700px){.touch.hill #mark{top:calc(72px + var(--t))}.touch.hill #feed{margin-top:32px}.touch.hill #banner{top:max(25%,calc(150px + var(--t)))}.touch.hill:has(#team.many) #banner{top:calc(272px + var(--t))}}
+@media(orientation:landscape) and (max-height:460px){.touch.flags #squad{width:auto}#modes a{padding:8px 7px}#modes a b{font-size:17px;white-space:nowrap}}

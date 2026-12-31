@@ -1,4 +1,4 @@
-import { FLAG, FLAGS, STAGE, STAGES, keyOf, urlOf } from './stage.js';
+import { FFA, FLAG, FLAGS, HILL, HILLS, STAGE, STAGES, keyOf, urlOf } from './stage.js';
 import { MAX_PLAYERS } from './net.js';
 
 // DOM HUD and menus. Every setter is cheap to call each frame: it only touches the DOM on change.
@@ -51,11 +51,11 @@ export function createHud() {
   const COLOR = /^#[0-9a-f]{3,8}$/i;
 
   // ---- menu views: home, join (make or enter a room) and room
-  const GAME = FLAG ? 'Flag Heist' : 'Growing Up With Zombies'; body.classList.toggle('flags', FLAG); document.title = GAME;
-  for (const [S, name, sub] of [[STAGES[0], 'Grow Up', 'Team up vs zombies'], [FLAGS, 'Flag Heist', 'Free for all']]) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${name}</b><span>${sub}</span>`; if ((S === FLAGS) === FLAG) { a.setAttribute('aria-current', 'page'); a.addEventListener('click', e => e.preventDefault()); } $('modes').append(a); }
-  if (FLAG) { $('ff').textContent = 'First, everyone gets one minute to hide a flag. Then take out the others, or steal their flag and carry it to where your own flag stands. If you get shot, you come back once at your own flag. Your traps include a fake flag: whoever grabs it is stuck for 3 seconds and visible to everyone for 10. Last one standing wins.'; for (const w of document.querySelectorAll('#help li')) { const k = w.querySelector('kbd'); if (w.className === 'w' || k?.textContent === 'T') w.remove(); else if (/^Trap buttons/.test(w.textContent)) w.lastChild.textContent = 'Place a bear trap, spike trap or fake flag'; else if (k?.textContent === 'E') w.lastChild.textContent = 'Flag, door, crate, get in and out'; else if (/^Moped, cars/.test(w.textContent)) w.firstChild.textContent = 'Moped', w.lastChild.textContent = 'Left thumb is gas and steering, jump is the handbrake'; } }
-  const LEAD = FLAG ? "Hide your flag, steal everyone else's and be the last one standing. Two to nine players, no zombies." : { ziekenhuis: 'You start as a baby in an abandoned hospital full of zombies. Every wave you survive makes you a year older. Play solo or with friends.', park: 'Here you start as a 6-year-old in an abandoned park with a playground, carrying two guns. Every wave you survive makes you a year older.', stad: 'Here you start as a 15-year-old at the old base, carrying two guns. Every wave you survive makes you a year older.' }[STAGE.id];
-  if (!FLAG) for (const S of STAGES) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${S.name}</b><span>from age ${S.from}</span>`; if (S === STAGE) a.setAttribute('aria-current', 'page'); $('stages').append(a); }
+  const GAME = FFA ? STAGE.name : 'Growing Up With Zombies'; body.classList.toggle('flags', FFA); body.classList.toggle('hill', HILL); document.title = GAME;
+  for (const [S, name, sub] of [[STAGES[0], 'Grow Up', 'Team up vs zombies'], [FLAGS, 'Flag Heist', 'Hide it, steal it'], [HILLS, 'King of the Hill', 'Knock them off']]) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${name}</b><span>${sub}</span>`; if (S === STAGE || (!FFA && S === STAGES[0])) { a.setAttribute('aria-current', 'page'); a.addEventListener('click', e => e.preventDefault()); } $('modes').append(a); }
+  if (FFA) { $('ff').textContent = HILL ? 'Stand in the glowing circle to score a point every second, but only while you are the only player in it. The hill moves every 45 seconds. Every hit sends you flying, so knock the others off. If you go down, you are back after 4 seconds. First to 60 points wins, or whoever has the most after 6 minutes.' : 'First, everyone gets one minute to hide a flag. Then take out the others, or steal their flag and carry it to where your own flag stands. If you get shot, you come back once at your own flag. Your traps include a fake flag: whoever grabs it is stuck for 3 seconds and visible to everyone for 10. Last one standing wins.'; for (const w of document.querySelectorAll('#help li')) { const k = w.querySelector('kbd'); if (w.className === 'w' || k?.textContent === 'T') w.remove(); else if (/^Trap buttons/.test(w.textContent)) w.lastChild.textContent = HILL ? 'Place a bear trap or spike trap' : 'Place a bear trap, spike trap or fake flag'; else if (k?.textContent === 'E') w.lastChild.textContent = HILL ? 'Door, pick up, get on and off' : 'Flag, door, crate, get in and out'; else if (/^Moped, cars/.test(w.textContent)) w.firstChild.textContent = 'Moped', w.lastChild.textContent = 'Left thumb is gas and steering, jump is the handbrake'; } }
+  const LEAD = HILL ? 'Knock everyone off the hill and stand on it on your own to score. First to 60 points wins. Two to nine players, or practice solo against zombies.' : FLAG ? "Hide your flag, steal everyone else's and be the last one standing. Two to nine players, no zombies." : { ziekenhuis: 'You start as a baby in an abandoned hospital full of zombies. Every wave you survive makes you a year older. Play solo or with friends.', park: 'Here you start as a 6-year-old in an abandoned park with a playground, carrying two guns. Every wave you survive makes you a year older.', stad: 'Here you start as a 15-year-old at the old base, carrying two guns. Every wave you survive makes you a year older.' }[STAGE.id];
+  if (!FFA) for (const S of STAGES) { const a = document.createElement('a'); a.href = urlOf(S); a.innerHTML = `<b>${S.name}</b><span>from age ${S.from}</span>`; if (S === STAGE) a.setAttribute('aria-current', 'page'); $('stages').append(a); }
   let goLabel = 'Play solo', net = { status: 'off', code: '', peers: [], isHost: true, message: '', running: false }, wantJoin = false, busy = false;
   // Invitation links: the room code sits behind the # of the address. Not inside Claude, where the address belongs to the page around us.
   const fromHash = () => (!window.claude && /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '');
@@ -69,9 +69,9 @@ export function createHud() {
     const was = body.dataset.view; body.dataset.view = v;
     if (inRoom) { busy = false; if (links() && net.code) { invited = net.code; setHash(net.code); } }
     const go = $('go'), waits = inRoom && !net.isHost && (s === 'over' || (s === 'menu' && !net.running));
-    const few = FLAG && inRoom && net.isHost && s === 'menu' && !net.running && (net.peers || []).length < 2; go.disabled = waits || few; if (s === 'over') $('goon').hidden = !backTo || (inRoom && !net.isHost); // the host may change while we look at the score
-    go.textContent = few ? 'Waiting for a second player' : waits ? 'Waiting for the host' : s === 'menu' ? (!inRoom ? (FLAG ? 'Practice solo' : 'Play solo') : net.isHost ? (net.running ? 'Back to the game' : 'Start the game') : 'Join the fight') : goLabel;
-    if (s === 'menu') $('title').textContent = v === 'home' ? GAME : v === 'join' ? 'Play together' : v === 'invited' ? "You're invited" : FLAG ? 'Flag Heist room' : 'Your room';
+    const few = FFA && inRoom && net.isHost && s === 'menu' && !net.running && (net.peers || []).length < 2; go.disabled = waits || few; if (s === 'over') $('goon').hidden = !backTo || (inRoom && !net.isHost); // the host may change while we look at the score
+    go.textContent = few ? 'Waiting for a second player' : waits ? 'Waiting for the host' : s === 'menu' ? (!inRoom ? (FFA ? 'Practice solo' : 'Play solo') : net.isHost ? (net.running ? 'Back to the game' : 'Start the game') : 'Join the fight') : goLabel;
+    if (s === 'menu') $('title').textContent = v === 'home' ? GAME : v === 'join' ? 'Play together' : v === 'invited' ? "You're invited" : FFA ? `${STAGE.name} room` : 'Your room';
     $('quit').textContent = inRoom ? 'Leave room' : 'Back';
     const off = net.status === 'unavailable', con = net.status === 'connecting' || busy;
     $('invO').textContent = invited; $('invGo').textContent = con ? 'Connecting…' : 'Join'; $('invGo').disabled = con;
@@ -105,7 +105,7 @@ export function createHud() {
   let shareT = 0;
   const phone = () => body.classList.contains('touch') && !!navigator.share, shareLabel = () => { $('share').textContent = phone() ? 'Share invite link' : 'Copy invite link'; };
   $('share').addEventListener('click', async () => {
-    if (phone()) try { await navigator.share({ title: GAME, text: FLAG ? "Join in, it's every player for themselves. Hide your flag well." : 'Join in, the zombies are coming.', url: link() }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+    if (phone()) try { await navigator.share({ title: GAME, text: HILL ? 'Join in and take the hill. Only one can wear the crown.' : FLAG ? "Join in, it's every player for themselves. Hide your flag well." : 'Join in, the zombies are coming.', url: link() }); return; } catch (e) { if (e?.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(link()); $('share').textContent = 'Link copied'; }
     catch { linkShown = true; view(); getSelection()?.selectAllChildren($('linkO')); $('share').textContent = 'Copy the link below'; }
     clearTimeout(shareT); shareT = setTimeout(shareLabel, 2000);
@@ -185,7 +185,7 @@ export function createHud() {
       $('best').textContent = best > 0 ? `Your best score: ${nl(best)}` : '';
       state('menu');
     },
-    showPause({ coop = net.status === 'joined' } = {}) { head('Paused', FLAG ? (coop ? 'The round goes on. You can still get hurt.' : 'The flags are waiting for you.') : coop ? 'Your team keeps fighting and so do the zombies. You can still get hurt.' : 'The zombies are waiting for you.', 'Resume'); $('best').textContent = ''; state('pause'); },
+    showPause({ coop = net.status === 'joined' } = {}) { head('Paused', FFA ? (coop ? 'The round goes on. You can still get hurt.' : HILL ? 'The hill is waiting for you.' : 'The flags are waiting for you.') : coop ? 'Your team keeps fighting and so do the zombies. You can still get hurt.' : 'The zombies are waiting for you.', 'Resume'); $('best').textContent = ''; state('pause'); },
     showGameOver({ score = 0, total = score, ranks = null, wave = 1, kills = 0, accuracy = 0, best = 0, again = 0 } = {}) {
       backTo = again; $('goon').hidden = !again || (net.status === 'joined' && !net.isHost); $('goon').textContent = `Continue from your ${nth(again)} birthday`;
       head(net.status === 'joined' ? 'Your team was overrun' : 'You were overrun', '', `Restart from age ${STAGE.from}`);
@@ -250,9 +250,9 @@ export function createHud() {
     /** Red letters while somebody runs off with the own flag; sub null hides them, calm makes them smaller. */
     setStolen(sub, calm = false) { const e = $('stolen'), on = sub != null; if (changed('stOn', on)) e.classList.toggle('on', on); if (!on) return; text('stSub', e.lastChild, sub); if (changed('stCalm', calm)) e.classList.toggle('calm', calm); },
     /** The other game: what to do now, a line below it, and how many are left. */
-    setFlags(title, sub, left, hot) {
+    setFlags(title, sub, left, hot, unit = 'still in the game') {
       if (changed('flT', title)) $('waveN').textContent = title; if (changed('flS', sub)) { $('squad').classList.add('n'); $('squad').textContent = sub; } if (changed('flH', hot)) $('wave').classList.toggle('hot', hot);
-      if (changed('flL', left)) { $('scoreN').textContent = left; $('scoreT').textContent = 'still in the game'; }
+      if (changed('flL', left)) { $('scoreN').textContent = left; $('scoreT').textContent = unit; }
     },
     /** How many fake flags are left to put down. */
     setFakes(n) { if (!changed('fakes', n)) return; $('fakeN').lastChild.textContent = $('tFakeN').textContent = n; $('fakeN').classList.toggle('zero', !n); $('tFake').classList.toggle('zero', !n); },
@@ -341,7 +341,7 @@ export function createHud() {
         if (!d) { d = el('div'); const b = el('div', 'bar'); b.append(el('i')); d.append(el('span'), el('b'), b); box.append(d); }
         const out = p.alive === false || p.down;
         d.className = (out ? 'down' : '') + (p.me ? ' me' : '') + (p.ff ? ' ff' : ''); d.children[1].textContent = nl(p.points || 0); d.lastChild.style.color = COLOR.test(p.color) ? p.color : '';
-        d.firstChild.textContent = String(p.name || 'Player').slice(0, 14) + (p.wait ? ', waiting' : out ? ', out' : '');
+        d.firstChild.textContent = String(p.name || 'Player').slice(0, 14) + (p.wait ? ', waiting' : out && !HILL ? ', out' : '');
         d.lastChild.firstChild.style.transform = `scaleX(${out ? 0 : Math.max(0, Math.min(1, p.health / 100)) || 0})`;
       });
     },

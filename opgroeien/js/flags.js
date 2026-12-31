@@ -17,8 +17,8 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v), num = (v, lo, 
 const random = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
 /** Places to start, far apart and all of them connected on foot: the same list on every machine for the same game. */
-export function startSpots(nav, seed, n) {
-  const r = random(seed), all = []; for (let i = 0; i < 6000 && all.length < 160; i++) { const k = (r() * nav.n) | 0; if (nav.free[k] && nav.open(nav.cx(k), nav.cz(k))) all.push([nav.cx(k), nav.cz(k)]); }
+export function startSpots(nav, seed, n, ok = null) {
+  const r = random(seed), all = []; for (let i = 0; i < 6000 && all.length < 160; i++) { const k = (r() * nav.n) | 0; if (nav.free[k] && nav.open(nav.cx(k), nav.cz(k)) && (!ok || ok(nav.cx(k), nav.cz(k)))) all.push([nav.cx(k), nav.cz(k)]); }
   const out = all.splice(0, 1); while (out.length < n && all.length) { let best = 0, bd = -1; all.forEach((p, i) => { let d = 1e9; for (const q of out) d = Math.min(d, Math.hypot(p[0] - q[0], p[1] - q[1])); if (d > bd) { bd = d; best = i; } }); out.push(all.splice(best, 1)[0]); }
   return out;
 }

@@ -7,9 +7,11 @@ export const STAGES = [
 ];
 /** The other game on the grown-ups' map: every man for himself, see flags.js. Not a place one grows into. */
 export const FLAGS = { id: 'stad', key: 'vlag', from: 18, to: 18, name: 'Flag Heist', load: 'Loading terrain', out: true, kit: ['rifle', 'shotgun'] };
+/** And another one there: hold the hill, see hill.js. */
+export const HILLS = { id: 'stad', key: 'hill', from: 18, to: 18, name: 'King of the Hill', load: 'Loading terrain', out: true, kit: ['shotgun', 'axe'] };
 export const keyOf = (s) => s.key || s.id;
 const q = new URLSearchParams(location.search).get('deel');
-export const STAGE = q === FLAGS.key ? FLAGS : STAGES.find((s) => s.id === q) || STAGES[0], FLAG = STAGE === FLAGS;
+export const STAGE = q === FLAGS.key ? FLAGS : q === HILLS.key ? HILLS : STAGES.find((s) => s.id === q) || STAGES[0], FLAG = STAGE === FLAGS, HILL = STAGE === HILLS, FFA = FLAG || HILL; // FFA: one of the games in which everybody is on their own
 export const stageOf = (age) => STAGES.find((s) => age >= s.from && age <= s.to) || STAGES[STAGES.length - 1];
 const KEY = 'groei.reis';
 export const urlOf = (s) => location.pathname + (s === STAGES[0] ? '' : '?deel=' + keyOf(s));
