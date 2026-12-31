@@ -3,6 +3,7 @@ import { createParty } from './party.js';
 import { grow, setAge, stepGrow, NEW } from './grow.js';
 import * as THREE from 'three';
 import { BACK, GOAL, LIMIT, createHillView } from './hill.js';
+import { createTedView } from './ted.js';
 import { FFA, FLAG, HILL, STAGE, stageOf, travel, trip } from './stage.js';
 import { AT, HIDE, REVEAL, WHY, botColor, createFlagView, startSpots } from './flags.js';
 import { myFace } from './face.js';
@@ -125,6 +126,7 @@ async function boot() {
   const avatars = await createAvatars({ scene, world, quality, weaponModel });
   part.avatars = 1;
   const effects = createEffects({ scene, camera, quality });
+  const tedView = FFA ? null : await createTedView({ scene, world, quality, audio });
   const party = createParty({ scene, world }), banners = FLAG ? createFlagView({ scene }) : null, hillView = HILL ? createHillView({ scene, world }) : null;
   const net = createNet(), traps = createTraps({ scene, world, effects, audio });
   const crumbs = new THREE.Vector3(), crumble = (x, y, z) => { if (state.mode === 'menu') return; effects.impact(crumbs.set(x, y, z), crumbDir, 'concrete'); }, crumbDir = new THREE.Vector3(0, -1, 0);
@@ -181,7 +183,7 @@ async function boot() {
   const local = { g: 0, look: player, pos: player.eye, velocity: player.velocity, alive: true, lives: 1, safe: false, climb: false, ff: true, wait: false };
   const session = createSession({
     net, zombies, items, safehouses, world, local, weapons: weapon.defs,
-    hooks: { onBite: (damage, x, z, jump) => { if (!jump || !startScare(jump, damage)) bitten(damage, x, z); }, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Someone else was faster', 0), onDoor: doorSound, onHost: hostChanged, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged, onUpgrade: upgraded },
+    hooks: { onBite: (damage, x, z, jump) => { if (!jump || !startScare(jump, damage)) bitten(damage, x, z); }, onBang: zombieShot, onCredit: credited, onItem: received, onGone: () => hud.feed('Someone else was faster', 0), onDoor: doorSound, onHost: hostChanged, onTed: tedFound, onShare: shared, onReward: rewarded, onShot: shotByPlayer, onFrag: fragged, onUpgrade: upgraded },
   });
   const coop = () => net.status === 'joined';
 
@@ -604,6 +606,7 @@ async function boot() {
       else session.take(n.ref);
     } else if (n.type === 'flag') { if (session.flag.act(n.act, n.id)) { audio.pickup('locker'); if (n.act === 'trick') stuckTill = state.time + 0.7; } // until the host says so
     } else if (n.type === 'drop' || n.type === 'pack') { if (state.opening < 0) { state.opens = n; state.opening = 0; state.healing = -1; } }
+    else if (n.type === 'ted') { session.petTed(); petAt = state.time; }
     else if (n.type === 'door') session.toggleDoor(n.ref);
     else if (n.type === 'locker') openLocker();
     else if (n.type === 'station') useStation();
@@ -682,9 +685,10 @@ async function boot() {
     enterGame();
   }
   // Who is beaten does not start all over: every birthday is kept, with everything carried at that moment.
+  let keptIn = 0; // the game that the kept birthday belongs to
   let kept = null; try { kept = JSON.parse(store.get('verjaardag', 'null')); if (!(kept?.age > 1 && kept.age < 200)) kept = null; } catch { /* nothing kept */ }
-  function keep() { if (state.waits || state.life !== 'alive') return; const age = session.wave; if (age < 2) { kept = null; store.set('verjaardag', 'null'); return; }
-    kept = { age, guns: carried(), lives: Math.max(1, state.lives), medkits: Math.max(1, state.medkits), traps: [...state.traps], kills: state.kills, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score, code: coop() ? net.code : '' };
+  function keep() { if (state.waits || state.life !== 'alive') return; const age = session.wave; keptIn = session.g; if (age < 2) { kept = null; store.set('verjaardag', 'null'); return; }
+    kept = { age, guns: carried(), lives: Math.max(1, state.lives), medkits: Math.max(1, state.medkits), traps: [...state.traps], kills: state.kills, ted: tedMine(), score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score, code: coop() ? net.code : '' };
     store.set('verjaardag', JSON.stringify(kept)); }
   const keptHere = () => kept && stageOf(kept.age) === STAGE;
   /** Again from the last birthday. False when there is none to go back to. */
@@ -707,7 +711,7 @@ async function boot() {
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
-      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, seenWave: session.wave, seenIn: session.inWave,
+      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, waveAt: 0, tedTold: false, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
     if (FLAG) flagStart(); if (HILL) hillStart();
@@ -715,7 +719,8 @@ async function boot() {
     local.g = session.g; shotsSeen.clear(); swingsSeen.clear(); watching = null; specOn = false;
     if (weapon.object) weapon.object.visible = !waits;
     hud.hideOverlays(); hud.healProgress(null); hud.spectate(null); hud.setAds(0); hud.setPrompt(null);
-    if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills); came.again ? hud.banner(`Age ${session.wave + (session.inWave ? 0 : 1)} again`, 'Another chance, with everything you had back then') : hud.banner(STAGE.name, `Now age ${session.wave + (session.inWave ? 0 : 1)}`); }
+    if (came?.again) keptIn = session.g;
+    if (came) { equip(came.guns || [], came.lives, came.medkits); state.traps = FIRST_TRAPS.map((n, i) => clampInt(came.traps?.[i], 9)); state.kills = clampInt(came.kills, 9999); session.carry(clampInt(came.points, 1e6), state.kills, came.ted === 2 ? 2 : 0); if (came.ted && session.isHost && !session.ted?.found) session.ted?.join(myself()); came.again ? hud.banner(`Age ${session.wave + (session.inWave ? 0 : 1)} again`, 'Another chance, with everything you had back then') : hud.banner(STAGE.name, `Now age ${session.wave + (session.inWave ? 0 : 1)}`); }
     else if (FFA) { equip(STAGE.kit.map(id => ({ id })), 1, 2); weapon.select(HILL ? 2 : 1); }
     else if (STAGE.kit.length) equip(STAGE.kit.map(id => ({ id })), 2, 2); // who starts here gets what the others found on the way
     if (HILL) hud.banner('King of the Hill', session.hill.stage === 'fight' ? "You're in, follow the arrow to the hill" : coop() ? 'First to 60 points wins' : 'Hold the circle, keep the zombies out');
@@ -889,13 +894,13 @@ async function boot() {
     local.safe = !!house && !!house.door && !house.door.open && house.door.hp > 0;
     if (state.mode !== 'paused') session.update(dt, t);
     if (state.mode === 'playing') followSession(dt);
-    else if (state.wantsIn && session.phase === PHASE.play) { const t = journey; journey = null; enterGame(t); if (t) pause(); }
+    else if (state.wantsIn && session.phase === PHASE.play) { const t = journey, k = !FFA && !t && kept && kept.code === net.code && kept.age === session.wave + 1 && !session.inWave && kept.age > STAGE.from ? { ...kept, again: true } : null; journey = null; enterGame(t || k); if (t) pause(); }
 
     if (state.mode === 'playing' && carsAsked < 2) { const n = session.wave >= 3 || session.cars.some(c => c.kind !== 'tomos') ? 2 : session.wave >= 1 || session.cars.length ? 1 : 0; if (n > carsAsked) { carsAsked = n; cars.preload(n > 1 ? KINDS : ['tomos']); } }
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') { airdrop.update(dt, t, session.drop, session.hadDrop()); packdrop.update(dt, t, session.pack, false); mount.heat = Math.max(0, mount.heat - dt * MOUNTS.turret.cool); if (mount.heat < 0.3) mount.hot = false; }
-    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t); if (HILL) showHill(t);
+    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t); if (HILL) showHill(t); if (tedView && state.mode !== 'paused') tedView.update(dt, session.phase === PHASE.lobby ? null : session.ted, player.eye, state.mode === 'menu', !session.isHost);
     if (state.mode === 'playing') { stepScare(dt); stepDread(dt); } else endScare();
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
@@ -979,7 +984,7 @@ async function boot() {
   function mark() {
     if (FLAG) { markFlag(); return; } if (HILL) { markHill(); return; }
     let q = null, bd = 1e9; const see = (x, z) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; q = { x, z }; } };
-    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if (!q) { hud.setMark(null); return; }
+    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if ((!q || state.time % 12 < 6) && session.ted?.on && !session.ted.found && (session.wave > 1 || Math.hypot(session.ted.x - player.pos.x, session.ted.z - player.pos.z) < 14)) { bd = 1e9; see(session.ted.x, session.ted.z); } if (!q) { hud.setMark(null); return; }
     const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
   }
 
@@ -1071,6 +1076,7 @@ async function boot() {
       if (crate && !ridden && (!target || target.type !== 'item')) target = crate; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
       if (ridden) { target = ridden.car.seats[0] ? outTarget : wheelTarget; wheelTarget.ref = ridden.car; }
       if (FLAG) target = flagTarget(target); if (HILL && target && (target.type === 'locker' || (target.type === 'item' && target.ref.kind === 'life'))) target = null;
+      if (!target && !FFA && !ridden) target = tedNear();
       if (state.opening >= 0) {
         if (!crate || crate !== state.opens) { state.opening = -1; hud.healProgress(null); }
         else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); if (crate === packTarget) session.openPack(); else session.openDrop(); }
@@ -1095,6 +1101,14 @@ async function boot() {
     hud.setCompass(player.yaw);
     mark();
   }
+  // Ted: whoever finds him makes a friend, later on he likes to be petted in between
+  const tedTarget = { type: 'ted', ref: null, label: '' }; let petAt = -9;
+  const tedMine = () => (session.ted?.found ? (session.ted.owner === myself() ? 2 : 1) : 0);
+  function tedNear() {
+    const T = session.ted; if (!T?.on || state.time - petAt < 2.5 || !T.near(player.pos)) return null; const x = T.x - player.eye.x, z = T.z - player.eye.z; if (T.found && (T.foe || dir.x * x + dir.z * z < 0.35 * Math.hypot(x, z))) return null;
+    tedTarget.label = T.found ? 'Pet Ted' : 'Make friends with the dog'; return tedTarget;
+  }
+  function tedFound(mine, name) { if (state.mode !== 'playing') return; if (kept && keptIn === session.g) { kept.ted = mine ? 2 : 1; store.set('verjaardag', JSON.stringify(kept)); } audio.pickup('life'); hud.banner(mine ? 'You found Ted!' : `${name === 'Player' ? 'Your friend' : name} found Ted!`, 'He bites zombies and nothing can hurt him'); }
   const dropTarget = { type: 'drop', ref: null, label: 'Open airdrop' }, packTarget = { type: 'pack', ref: null, label: 'Open upgrade' }, bars = [];
   let reloadUntil = 0;
   const SLOTS = ['slot1', 'slot2', 'slot3'];
@@ -1110,7 +1124,7 @@ async function boot() {
   let leavingFor = null, leaveAt = 0, ferry = null, journey = trip;
   function go(S) {
     const age = session.wave + 1;
-    travel(S, { ...ferry, age, code: coop() ? net.code : '', guns: carried(), lives: Math.max(state.lives, 1), medkits: state.medkits, traps: state.traps, kills: state.kills });
+    travel(S, { ...ferry, age, code: coop() ? net.code : '', guns: carried(), lives: Math.max(state.lives, 1), medkits: state.medkits, traps: state.traps, kills: state.kills, ted: tedMine() });
   }
   /** After loading: go on where the place before stopped. */
   async function arrive() {
@@ -1140,6 +1154,7 @@ async function boot() {
       state.seenWave = session.wave; state.waveAt = state.time; keep();
     } else if (over) { birthday(session.wave + 1); const S = stageOf(session.wave + 1); if (S !== STAGE && !leavingFor) { leavingFor = S; leaveAt = 7.5; ferry = { first: session.isHost, seat: net.seat, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score }; } }
     if (leavingFor && (leaveAt -= dt) < 7.5) { if (leaveAt < 3.4 && !ferry.told) { ferry.told = true; hud.banner(`${leavingFor.go}!`, leavingFor.sub); } if (leaveAt < 0) { const S = leavingFor; leaveAt = 1e9; go(S); } }
+    if (session.ted?.on && !session.ted.found && !state.tedTold && session.wave >= STAGE.from - 1 && state.time - (state.waveAt || state.time) > 11) { state.tedTold = true; hud.banner('Do you hear that?', 'Somewhere a dog is barking'); }
     if (over) moreTraps();
     state.seenIn = session.inWave;
     if (state.life !== 'alive') {
@@ -1518,7 +1533,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = { grow, setAge, birthday,
-    get flags() { return session.flag; }, banners, get hill() { return session.hill; }, hillView, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    get flags() { return session.flag; }, get ted() { return session.ted; }, tedView, banners, get hill() { return session.hill; }, hillView, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);

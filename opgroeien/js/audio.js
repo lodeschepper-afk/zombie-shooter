@@ -74,6 +74,15 @@ function engine(sr, cycles, cyl, force, uneven, ring, drive, air = 0.12) {
 }
 
 /** A scream from a throat that is torn: the pitch jumps up, breaks and falls apart into rattling. */
+/** One bark: the voice jumps up and falls, through a throat that opens and closes. */
+function woof(a, sr, at, dur, v, amp) {
+  const n = dur * 1.6 * sr | 0, s0 = at * sr | 0; let p = 0, j = 1, b1 = 0, b2 = 0, c1 = 0, c2 = 0;
+  for (let i = 0; i < n && s0 + i < a.length; i++) {
+    const t = i / sr, u = t / dur, f = v * (230 + 260 * Math.exp(-(((u - 0.28) / 0.3) ** 2))), e = Math.min(1, t / 0.012) * (u < 0.45 ? 1 : Math.exp(-(u - 0.45) * 6.5)); if ((p % 1) + f / sr >= 1) j = 1 + rnd() * 0.06; p += f * j / sr;
+    const x = (((p % 1) - 0.5) * 1.5 + rnd() * 0.6) * e, k1 = 2 * Math.sin(Math.PI * v * (620 + 520 * Math.exp(-(((u - 0.3) / 0.28) ** 2))) / sr), k2 = 2 * Math.sin(Math.PI * v * 1900 / sr);
+    b1 += k1 * b2; b2 += k1 * (x - b1 - 0.5 * b2); c1 += k2 * c2; c2 += k2 * (x - c1 - 0.5 * c2); a[s0 + i] += (b2 + 0.9 * c2 + 0.15 * x) * amp;
+  }
+}
 function scream(a, sr, at, dur, amp, pitch = 1) {
   const n = dur * sr | 0, s0 = at * sr | 0; let p = 0, q = 0, w = 0, l = 0, h = 0, jit = 0, b1 = 0, b2 = 0, c1 = 0, c2 = 0;
   for (let i = 0; i < n && s0 + i < a.length; i++) {
@@ -249,6 +258,11 @@ const RECIPES = {
     noise(a, sr, { amp: 3, decay: 0.004, hp: 1200 }); metal(a, sr, 0.004, 720 + rnd() * 60, 1.3, 0.13); metal(a, sr, 0.012, 1490 + rnd() * 90, 0.8, 0.08); tone(a, sr, { amp: 1.8, f0: 210, f1: 70, sweep: 0.02, decay: 0.05 });
     for (let i = 0; i < 9; i++) noise(a, sr, { at: 0.012 + Math.random() * 0.05, amp: 1.3 * Math.random(), decay: 0.004, lp0: 3500, hp: 500 }); metal(a, sr, 0.11, 640, 0.3, 0.09); }), sr, 0.95, 1.5)],
   trapSpike: [3, sr => finish(make(sr, 0.5, a => { noise(a, sr, { amp: 1.6, decay: 0.01, lp0: 5000, hp: 900 }); metal(a, sr, 0, 1250 + rnd() * 120, 0.5, 0.06); noise(a, sr, { at: 0.012, amp: 2, decay: 0.035, lp0: 1100, lp1: 250 }); tone(a, sr, { at: 0.01, amp: 1, f0: 150, f1: 60, decay: 0.04 }); }), sr, 0.9, 1.3)],
+  // ---- Ted
+  bark: [4, sr => finish(make(sr, 0.42, a => { const v = 1 + rnd() * 0.1; woof(a, sr, 0, 0.2, v, 1); }), sr, 0.95, 2)],
+  barkTwo: [3, sr => finish(make(sr, 0.85, a => { const v = 1 + rnd() * 0.08; woof(a, sr, 0, 0.17, v, 0.8); woof(a, sr, 0.3 + rnd() * 0.03, 0.22, v * 1.05, 1); }), sr, 0.95, 2)],
+  snap: [3, sr => finish(make(sr, 0.42, (a, n) => { let p = 0, l = 0; for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / 0.03) * Math.exp(-Math.max(0, t - 0.2) / 0.05); p += (170 + 60 * Math.sin(t * 9)) / sr; const x = ((p % 1) - 0.5 + 0.6 * rnd()) * (0.6 + 0.4 * Math.sin(t * 6.283 * 31)); l += (x - l) * 0.35; a[i] = l * e; } noise(a, sr, { at: 0.12, amp: 1.1, decay: 0.006, lp0: 5000, hp: 700 }); }), sr, 0.85, 1.5)],
+  whine: [3, sr => finish(make(sr, 0.5, (a, n) => { let p = 0; const v = 1 + rnd() * 0.12; for (let i = 0; i < n; i++) { const t = i / sr, u = i / n, f = v * (820 + 420 * Math.sin(Math.PI * u) + 30 * Math.sin(t * 60) + 18 * Math.sin(t * 97)); p += f / sr; a[i] = (Math.sin(p * 6.283) + 0.3 * Math.sin(p * 12.566) + 0.15 * Math.sin(p * 18.85) + 0.25 * rnd()) * Math.sin(Math.PI * u) ** 1.4; } }), sr, 0.6)],
   // ---- the silent one
   breath: [4, sr => finish(make(sr, 1.7, (a, n) => { // in, a wet click, and out again with a voice that is hardly there
     let l = 0, h = 0, p = 0; const v = 1 + rnd() * 0.12; for (let i = 0; i < n; i++) { const t = i / sr, x = t < 0.62 ? Math.sin(Math.PI * t / 0.62) ** 1.5 * 0.55 : t > 0.74 ? Math.sin(Math.PI * Math.min(1, (t - 0.74) / 0.9)) ** 0.8 : 0, f = (t < 0.7 ? 0.30 : 0.17) * v; l += (rnd() - l) * f; h += (l - h) * 0.05; p += (62 + 9 * Math.sin(t * 31)) / sr; a[i] = (l - h) * x * (1 + (t > 0.74 ? 1.2 * (p % 1 < 0.2 ? 1 : 0) : 0)); }
@@ -485,6 +499,12 @@ export function createAudio({ context } = {}) {
     heartbeat(level) { if (level > 0.02 && every('heart', 1.05 - 0.45 * Math.min(1, level))) play('heart', { gain: 0.25 + 0.4 * Math.min(1, level), send: 0, pri: 2 }); },
     enemyShot(pos) { play('enemy', { gain: 1.1, pos, ref: 16, send: 0.3 }); },
     trap(kind, pos) { play(kind === 'set' ? 'trapSet' : kind === 'snap' ? 'trapSnap' : 'trapSpike', { gain: kind === 'snap' ? 1 : 0.7, pos, ref: kind === 'snap' ? 12 : 8, send: 0.2, pri: 1 }); },
+    /** Ted. 'call' carries far: that is how he is found. */
+    dog(kind, pos) {
+      if (kind === 'step') { step('dirt', 0.35, { pos, ref: 2.5, pri: 0, send: 0.03, rate: 1.7 }); return; }
+      if (kind === 'call') play('barkTwo', { gain: 1.1, pos, ref: 13, send: 0.3, pri: 1 }); else if (kind === 'bark') play(Math.random() < 0.6 ? 'bark' : 'barkTwo', { gain: 0.6, pos, ref: 6, send: 0.12, pri: 1 });
+      else if (kind === 'snap') { if (Math.random() < 0.6) play('snap', { gain: 0.7, pos, ref: 5, send: 0.08, pri: 1 }); } else { play('whine', { gain: 0.3, pos, ref: 4, send: 0.08, pri: 1 }); play('bark', { gain: 0.5, pos, ref: 5, send: 0.1, pri: 1, delay: 0.75, rate: 1.12 }); }
+    },
     /** Right in the listener's face, above everything else. */
     scare() { play('scare', { gain: 1, send: 0.25, pri: 2 }); },
     breath(pos, k) { play('breath', { gain: 0.5 + 0.7 * k, pos, ref: 4, send: 0.08, pri: 2 }); },
