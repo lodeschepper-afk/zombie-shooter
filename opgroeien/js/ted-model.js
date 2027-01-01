@@ -62,9 +62,9 @@ function dist(q, x, y, z) {
 }
 
 /** The distance to the skin on a grid, and the skin itself as a smooth mesh (surface nets). */
-function skinOf(h) {
-  const O = [-0.18, -0.03, -0.55], nx = floor(0.36 / h) + 2, ny = floor(0.72 / h) + 2, nz = floor(0.96 / h) + 2, F = new Float32Array(nx * ny * nz).fill(0.09), id = (i, j, k) => (k * ny + j) * nx + i;
-  for (const q of PRIMS) {
+function skinOf(h, prims = PRIMS, O = [-0.18, -0.03, -0.55], size = [0.36, 0.72, 0.96]) {
+  const nx = floor(size[0] / h) + 2, ny = floor(size[1] / h) + 2, nz = floor(size[2] / h) + 2, F = new Float32Array(nx * ny * nz).fill(0.09), id = (i, j, k) => (k * ny + j) * nx + i;
+  for (const q of prims) {
     const lo = [0, 0, 0], hi = [0, 0, 0], N = [nx, ny, nz]; for (let a = 0; a < 3; a++) { const A = q.r ? q.c[a] - q.R : min(q.a[a], q.b[a]) - max(q.ra, q.rb), B = q.r ? q.c[a] + q.R : max(q.a[a], q.b[a]) + max(q.ra, q.rb); lo[a] = max(0, floor((A - 0.075 - O[a]) / h)); hi[a] = min(N[a] - 1, floor((B + 0.075 - O[a]) / h) + 1); }
     for (let k = lo[2]; k <= hi[2]; k++) for (let j = lo[1]; j <= hi[1]; j++) for (let i = lo[0]; i <= hi[0]; i++) { const n = id(i, j, k), d = dist(q, O[0] + i * h, O[1] + j * h, O[2] + k * h), f = F[n], t = max(q.k - abs(f - d), 0) / q.k; F[n] = min(f, d) - t * t * q.k * 0.25; }
   }
@@ -357,3 +357,6 @@ export async function createTed({ quality } = {}) {
     dispose() { if (gone) return; gone = true; group.removeFromParent(); skel.dispose(); mats.forEach((m) => m.dispose()); if (--L.users === 0) { LIB.delete(tier); L.core.dispose(); L.fur.dispose(); L.wet.dispose(); L.tex.dispose(); } },
   };
 }
+
+/** For the other animals, see fred-model.js. */
+export const kit = { skinOf, dist, Build, wOut, hairTexture, furMaterial, skinMaterial, wetMaterial, clamp, mix, step, rgb, blend };

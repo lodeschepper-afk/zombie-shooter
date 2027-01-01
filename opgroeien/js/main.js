@@ -4,6 +4,7 @@ import { grow, setAge, stepGrow, NEW } from './grow.js';
 import * as THREE from 'three';
 import { BACK, GOAL, LIMIT, createHillView } from './hill.js';
 import { createTedView } from './ted.js';
+import { createFredView } from './fred.js';
 import { FFA, FLAG, HILL, STAGE, stageOf, travel, trip } from './stage.js';
 import { AT, HIDE, REVEAL, WHY, botColor, createFlagView, startSpots } from './flags.js';
 import { myFace } from './face.js';
@@ -126,7 +127,7 @@ async function boot() {
   const avatars = await createAvatars({ scene, world, quality, weaponModel });
   part.avatars = 1;
   const effects = createEffects({ scene, camera, quality });
-  const tedView = FFA ? null : await createTedView({ scene, world, quality, audio });
+  const tedView = FFA ? null : await createTedView({ scene, world, quality, audio }), fredView = STAGE.id === 'park' ? await createFredView({ scene, world, quality, audio }) : null;
   const party = createParty({ scene, world }), banners = FLAG ? createFlagView({ scene }) : null, hillView = HILL ? createHillView({ scene, world }) : null;
   const net = createNet(), traps = createTraps({ scene, world, effects, audio });
   const crumbs = new THREE.Vector3(), crumble = (x, y, z) => { if (state.mode === 'menu') return; effects.impact(crumbs.set(x, y, z), crumbDir, 'concrete'); }, crumbDir = new THREE.Vector3(0, -1, 0);
@@ -606,7 +607,7 @@ async function boot() {
       else session.take(n.ref);
     } else if (n.type === 'flag') { if (session.flag.act(n.act, n.id)) { audio.pickup('locker'); if (n.act === 'trick') stuckTill = state.time + 0.7; } // until the host says so
     } else if (n.type === 'drop' || n.type === 'pack') { if (state.opening < 0) { state.opens = n; state.opening = 0; state.healing = -1; } }
-    else if (n.type === 'ted') { session.petTed(); petAt = state.time; }
+    else if (n.type === 'ted') { session.petTed(); petAt = state.time; } else if (n.type === 'fred') petFred();
     else if (n.type === 'door') session.toggleDoor(n.ref);
     else if (n.type === 'locker') openLocker();
     else if (n.type === 'station') useStation();
@@ -711,7 +712,7 @@ async function boot() {
     endScare(); weapon.reset(); effects.reset(); rockets.reset(); leaveCar(); player.reset(); standApart(); input.reset();
     Object.assign(state, {
       mode: 'playing', life: waits ? 'out' : 'alive', waits, deathTimer: waits ? 9 : 0, overlay: false, wantsIn: false, kills: 0, shots: 0, hits: 0,
-      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, waveAt: 0, tedTold: false, seenWave: session.wave, seenIn: session.inWave,
+      lives: 1, medkits: 1, traps: [...FIRST_TRAPS], healing: -1, opening: -1, opens: null, shieldUntil: state.time + 2, stationAt: 0, waveAt: 0, tedTold: false, fredTold: false, fredAt: 0, fredFrom: session.inWave ? session.wave : session.wave + 1, seenWave: session.wave, seenIn: session.inWave,
     });
     if (state.locker) { state.locker = false; hud.hideLocker(); }
     if (FLAG) flagStart(); if (HILL) hillStart();
@@ -900,7 +901,7 @@ async function boot() {
     if (state.mode !== 'paused') cars.update(dt, t, session.cars, ridden?.car.n, state.mode === 'menu');
     if (coop()) { sendMe(dt); stepMates(dt); } stepSelf(); if (coop() || avatars.has('me')) avatars.update(dt);
     if (state.mode !== 'paused') { airdrop.update(dt, t, session.drop, session.hadDrop()); packdrop.update(dt, t, session.pack, false); mount.heat = Math.max(0, mount.heat - dt * MOUNTS.turret.cool); if (mount.heat < 0.3) mount.hot = false; }
-    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t); if (HILL) showHill(t); if (tedView && state.mode !== 'paused') tedView.update(dt, session.phase === PHASE.lobby ? null : session.ted, player.eye, state.mode === 'menu', !session.isHost);
+    if (state.mode !== 'paused') traps.update(dt, unseen() ? session.traps.filter(q => q.by === (coop() ? net.myId : 'me')) : session.traps, state.mode === 'menu'); if (FLAG) showFlags(t); if (HILL) showHill(t); if (tedView && state.mode !== 'paused') tedView.update(dt, session.phase === PHASE.lobby ? null : session.ted, player.eye, state.mode === 'menu', !session.isHost); if (fredView && state.mode !== 'paused') fredView.update(dt, session.phase === PHASE.lobby ? null : session.fred, player.eye, state.mode === 'menu');
     if (state.mode === 'playing') { stepScare(dt); stepDread(dt); } else endScare();
     safehouses.update(dt, camera); items.update(dt, t);
     if ((slowTick -= dt) <= 0) { slowTick = 0.2; showNet(); if (state.mode === 'playing') showStatus(); }
@@ -984,7 +985,7 @@ async function boot() {
   function mark() {
     if (FLAG) { markFlag(); return; } if (HILL) { markHill(); return; }
     let q = null, bd = 1e9; const see = (x, z) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; q = { x, z }; } };
-    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if ((!q || state.time % 12 < 6) && session.ted?.on && !session.ted.found && (session.wave > 1 || Math.hypot(session.ted.x - player.pos.x, session.ted.z - player.pos.z) < 14)) { bd = 1e9; see(session.ted.x, session.ted.z); } if (!q) { hud.setMark(null); return; }
+    for (const c of session.cars) if (!c.used) see(c.sx, c.sz); if (session.drop && !session.hadDrop()) see(session.drop.x, session.drop.z); if (session.pack) see(session.pack.x, session.pack.z); if ((!q || state.time % 12 < 6) && session.ted?.on && !session.ted.found && (session.wave > 1 || Math.hypot(session.ted.x - player.pos.x, session.ted.z - player.pos.z) < 14)) { bd = 1e9; see(session.ted.x, session.ted.z); } if (!q && session.fred?.on && fredOwes() && Math.hypot(session.fred.x - player.pos.x, session.fred.z - player.pos.z) < 35) see(session.fred.x, session.fred.z); if (!q) { hud.setMark(null); return; }
     const x = q.x - player.pos.x, z = q.z - player.pos.z, a = Math.atan2(x, -z) + player.yaw; hud.setMark(Math.atan2(Math.sin(a), Math.cos(a)), Math.hypot(x, z));
   }
 
@@ -1076,7 +1077,7 @@ async function boot() {
       if (crate && !ridden && (!target || target.type !== 'item')) target = crate; else if (!target || target.type !== 'item' || ridden) target = (ridden ? null : carNear()) || target;
       if (ridden) { target = ridden.car.seats[0] ? outTarget : wheelTarget; wheelTarget.ref = ridden.car; }
       if (FLAG) target = flagTarget(target); if (HILL && target && (target.type === 'locker' || (target.type === 'item' && target.ref.kind === 'life'))) target = null;
-      if (!target && !FFA && !ridden) target = tedNear();
+      if (!target && !FFA && !ridden) target = fredNear() || tedNear();
       if (state.opening >= 0) {
         if (!crate || crate !== state.opens) { state.opening = -1; hud.healProgress(null); }
         else if ((state.opening += dt) >= 1) { state.opening = -1; hud.healProgress(null); if (crate === packTarget) session.openPack(); else session.openDrop(); }
@@ -1109,6 +1110,17 @@ async function boot() {
     tedTarget.label = T.found ? 'Pet Ted' : 'Make friends with the dog'; return tedTarget;
   }
   function tedFound(mine, name) { if (state.mode !== 'playing') return; if (kept && keptIn === session.g) { kept.ted = mine ? 2 : 1; store.set('verjaardag', JSON.stringify(kept)); } audio.pickup('life'); hud.banner(mine ? 'You found Ted!' : `${name === 'Player' ? 'Your friend' : name} found Ted!`, 'He bites zombies and nothing can hurt him'); }
+  // Fred: whoever pets him gets an extra life, one a round for every player
+  const fredTarget = { type: 'fred', ref: null, label: '' }; let strokeAt = -9;
+  const fredRound = () => Math.max(session.wave, state.fredFrom || 0), fredOwes = () => state.fredAt !== fredRound() && state.lives < MAX_LIVES;
+  function fredNear() {
+    const F = session.fred; if (!F?.on || state.time - strokeAt < 2.6 || !fredView.near(player.pos)) return null; const x = fredView.pos.x - player.eye.x, z = fredView.pos.z - player.eye.z; if (dir.x * x + dir.z * z < 0.3 * Math.hypot(x, z)) return null;
+    fredTarget.label = fredOwes() ? 'Pet Fred for an extra life' : 'Pet Fred'; return fredTarget;
+  }
+  function petFred() {
+    strokeAt = state.time; session.petFred(); const again = state.fredAt === fredRound();
+    if (fredOwes()) { state.fredAt = fredRound(); state.lives++; audio.pickup('life'); hud.banner('Fred likes you!', 'You got an extra life'); } else hud.feed(again ? 'Fred: one extra life a round' : 'You already have 3 extra lives', 0);
+  }
   const dropTarget = { type: 'drop', ref: null, label: 'Open airdrop' }, packTarget = { type: 'pack', ref: null, label: 'Open upgrade' }, bars = [];
   let reloadUntil = 0;
   const SLOTS = ['slot1', 'slot2', 'slot3'];
@@ -1155,6 +1167,7 @@ async function boot() {
     } else if (over) { birthday(session.wave + 1); const S = stageOf(session.wave + 1); if (S !== STAGE && !leavingFor) { leavingFor = S; leaveAt = 7.5; ferry = { first: session.isHost, seat: net.seat, score: session.score, points: coop() ? session.tally.get(net.myId)?.points || 0 : session.score }; } }
     if (leavingFor && (leaveAt -= dt) < 7.5) { if (leaveAt < 3.4 && !ferry.told) { ferry.told = true; hud.banner(`${leavingFor.go}!`, leavingFor.sub); } if (leaveAt < 0) { const S = leavingFor; leaveAt = 1e9; go(S); } }
     if (session.ted?.on && !session.ted.found && !state.tedTold && session.wave >= STAGE.from - 1 && state.time - (state.waveAt || state.time) > 11) { state.tedTold = true; hud.banner('Do you hear that?', 'Somewhere a dog is barking'); }
+    if (session.fred?.on && !state.fredTold && fredOwes() && state.time - (state.waveAt || 0) > 18) { state.fredTold = true; hud.banner('That is Fred, the rabbit', 'Pet him in the playground for an extra life, once a round'); }
     if (over) moreTraps();
     state.seenIn = session.inWave;
     if (state.life !== 'alive') {
@@ -1533,7 +1546,7 @@ async function boot() {
   } catch { /* the host hands over when it falls silent */ }
 
   window.__game = { grow, setAge, birthday,
-    get flags() { return session.flag; }, get ted() { return session.ted; }, tedView, banners, get hill() { return session.hill; }, hillView, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
+    get flags() { return session.flag; }, get ted() { return session.ted; }, tedView, get fred() { return session.fred; }, fredView, banners, get hill() { return session.hill; }, hillView, flagTarget, state, step, render, player, weapon, zombies, world, effects, input, camera, renderer, post, scene, pause, resume, newGame, items, safehouses, avatars, net, session, local, hud, audio, comeBack, mount, boost, packdrop, toggleFriendly, useNearest, airdrop, cars, traps, putTrap, get scare() { return scare; }, get ridden() { return ridden; }, debugWave: n => session.debugWave(n),
     setManual(b) { manual = b; },
     setPlayer(x, z, yaw, pitch = 0) {
       player.pos.set(x, world.heightAt(x, z), z); player.velocity.set(0, 0, 0);
